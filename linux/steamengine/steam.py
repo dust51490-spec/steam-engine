@@ -278,6 +278,34 @@ def launch_detached(argv: list[str]) -> None:
     subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # noqa: S603
 
 
+# --- input caused by this side's own Steam calls --------------------------------------------------
+# A client start or a steam:// command makes the desktop see input although nobody is at the PC
+# (Steam sets up its virtual input devices and brings up its window; seen on KDE Plasma: "last input"
+# jumped to 3 s after a client start, while switching the screen on or off changed nothing). The
+# jobs note the time of such a call, and the agent does not report an input that comes up right
+# after one, so Home Assistant does not take a PC it woke itself for one used by hand.
+
+# How long after an own call an input still counts as caused by it
+OWN_CALL_WINDOW_SEC = 30
+
+
+def own_call_times(path: str | os.PathLike[str]) -> list[float]:
+    """The noted times of own calls (seconds since the epoch, oldest first)."""
+    times = []
+    for line in (read_text(path) or "").splitlines():
+        try:
+            times.append(float(line.strip()))
+        except ValueError:
+            continue
+    return times
+
+
+def caused_by_own_call(input_time: float, calls: list[float]) -> bool:
+    """True when an input came up right after an own Steam call: from 2 s before it (the clocks are
+    read in different processes) to OWN_CALL_WINDOW_SEC after it."""
+    return any(-2 <= input_time - call <= OWN_CALL_WINDOW_SEC for call in calls)
+
+
 def display_wake_command(setting: str = "") -> list[str]:
     """The command that switches the screen back on, [] for none: the setting ("off" for none, or a
     command of your own), else what this desktop has for it.
@@ -315,10 +343,24 @@ class Client:
     # busy with is not known, so the jobs also wait longer for the exit.)
     SETTLE_SEC = 25
 
-    def __init__(self, command: list[str], proc: str = "/proc", wake_command: list[str] | None = None) -> None:
+    def __init__(self, command: list[str], proc: str = "/proc", wake_command: list[str] | None = None, calls_file: str | os.PathLike[str] | None = None) -> None:
         self.command = list(command)
         self.proc = proc
         self.wake_command = list(wake_command or [])
+        # Where the times of this side's own client starts and steam:// commands are noted
+        # (own_call_times), None for nowhere
+        self.calls_file = calls_file
+
+    def _note_own_call(self) -> None:
+        if self.calls_file is None:
+            return
+        try:
+            now = time.time()
+            keep = [t for t in own_call_times(self.calls_file) if now - t < 3600][-9:]
+            with open(self.calls_file, "w", encoding="ascii") as f:
+                f.write("".join(f"{t:.3f}\n" for t in [*keep, now]))
+        except OSError:
+            pass
 
     def wake_display(self) -> None:
         """Switches the screen on (display_wake_command); the client signs in only with it on."""
@@ -369,11 +411,15 @@ class Client:
         if self.running():
             return False
         self.wake_display()
+        self._note_own_call()
         launch_detached(self.command + ["-silent"])
         return True
 
-    def open_url(self, url: str) -> None:
-        """Hands a steam:// command to the client (it starts first if it does not run)."""
+    def open_url(self, url: str, own: bool = True) -> None:
+        """Hands a steam:// command to the client (it starts first if it does not run). own: a
+        call of a job, not something a person asked for at the PC (see own_call_times)."""
+        if own:
+            self._note_own_call()
         launch_detached(self.command + [url])
 
 

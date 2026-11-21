@@ -99,6 +99,7 @@ class Agent:
         self._idle: idle.IdleSource = idle.IdleSource()
         self._last_input: float | None = None
         self._idle_retry_at = 0.0
+        self._own_call_input: float | None = None
         # Manifest data per file, read again only when the file changed (Steam rewrites a manifest
         # on every change of its state)
         self._manifest_cache: dict[str, tuple[tuple[int, int], str, int]] = {}
@@ -334,6 +335,15 @@ class Agent:
         # Smooth out rounding noise: less than 3 s apart = the same input, otherwise a new state in HA
         if last is not None and self._last_input is not None and abs(last - self._last_input) < 3:
             last = self._last_input
+        elif last is not None and self._last_input is not None and last > self._last_input and self.ctx.client.calls_file is not None:
+            # Steam's own doing after a job's client start or steam:// call, not a person
+            # (steam.own_call_times): keep reporting the input before it. A later real input is
+            # newer and is reported again.
+            if steam.caused_by_own_call(last, steam.own_call_times(self.ctx.client.calls_file)):
+                if self._own_call_input is None or abs(last - self._own_call_input) >= 3:
+                    self.log(f"Input at {utc_iso(last)} came with an own Steam call, not reported.")
+                self._own_call_input = last
+                last = self._last_input
         self._last_input = last
         rate = self._network.measure()
         self.log.problem("network", f"network rate not measured: {self._network.problem}" if self._network.problem else "", "Network rate measured again.")
@@ -514,7 +524,8 @@ class Agent:
             # Steam starts the game, and itself first if it does not run; HA sends this only while
             # no game runs
             self.log(f"Command launch: steam://rungameid/{m.group(1)}.")
-            self.ctx.client.open_url(f"steam://rungameid/{m.group(1)}")
+            # Not an "own call": somebody asked for the game, and its start may count as input
+            self.ctx.client.open_url(f"steam://rungameid/{m.group(1)}", own=False)
             return
         if command == "library":
             result = self._start_report()

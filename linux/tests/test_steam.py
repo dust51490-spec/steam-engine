@@ -319,3 +319,40 @@ def test_close_games_with_real_processes(ctx: context.Context, tmp_path: Path, m
             except OSError:
                 pass
             p.wait()
+
+
+def test_input_after_an_own_steam_call_is_not_reported(ctx: context.Context, tmp_path: Path, monkeypatch) -> None:
+    """A client start by a job makes the desktop see input; Home Assistant must not take that for
+    somebody at the PC."""
+    import time
+
+    calls = tmp_path / "own_steam_calls.txt"
+    client = steam.Client(["true"], calls_file=calls)
+    monkeypatch.setattr(steam, "launch_detached", lambda argv: None)
+    monkeypatch.setattr(steam, "client_running", lambda proc="/proc": False)
+    now = time.time()
+    client.start()
+    client.open_url("steam://validate/440")
+    client.open_url("steam://rungameid/440", own=False)
+    noted = steam.own_call_times(calls)
+    assert len(noted) == 2 and all(abs(t - now) < 5 for t in noted)
+    assert steam.caused_by_own_call(now + 3, noted) and steam.caused_by_own_call(now - 1, noted)
+    assert not steam.caused_by_own_call(now + 60, noted) and not steam.caused_by_own_call(now - 30, noted)
+    assert steam.own_call_times(tmp_path / "missing") == []
+
+    class Source:
+        name = "test"
+        value = now - 600.0
+
+        def last_input(self) -> float:
+            return self.value
+
+    ctx.client.calls_file = calls  # type: ignore[attr-defined]
+    a = agent.Agent(ctx, Log(tmp_path / "agent.log"))
+    a._idle = Source()  # type: ignore[assignment]
+    before = a._telemetry()["last_input"]
+    Source.value = now + 3  # Steam's start shows up as input
+    assert a._telemetry()["last_input"] == before
+    assert "came with an own Steam call" in (tmp_path / "agent.log").read_text()
+    Source.value = now + 120  # somebody really sits down later
+    assert a._telemetry()["last_input"] != before

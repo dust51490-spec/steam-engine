@@ -82,6 +82,7 @@ class FakeClient:
         self.calls: list[str] = []
         self.command = ["steam"]
         self.wake_command: list[str] = []
+        self.calls_file = None
         self.wakes = 0
 
     def running(self) -> bool:
@@ -102,7 +103,7 @@ class FakeClient:
         self.is_running = True
         return True
 
-    def open_url(self, url: str) -> None:
+    def open_url(self, url: str, own: bool = True) -> None:
         self.urls.append(url)
 
     def wake_display(self) -> None:
