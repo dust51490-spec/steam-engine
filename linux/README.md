@@ -45,12 +45,17 @@ Home Assistant                                Linux PC
 
 ## Installation
 
-Clone this repository or unpack a release, then run in the `linux` folder, as the user who plays on
-this PC (not as root):
+Download `SteamEngine-Linux-<version>.zip` from the
+[releases](https://github.com/dust51490-spec/steam-engine/releases) (the same version as the
+integration), unpack it and run in the unpacked folder, as the user who plays on this PC (not as
+root):
 
 ```sh
-./install.sh
+bash install.sh
 ```
+
+Instead of the zip you can use the `linux` folder of a clone of this repository: it holds the same
+files.
 
 It copies the agent to `~/.local/share/steam-engine`, asks for the MQTT broker address and login,
 tries the login with the broker before it saves it, and creates the systemd user service
@@ -58,10 +63,10 @@ tries the login with the broker before it saves it, and creates the systemd user
 reaches the broker, and what is left to do in Home Assistant. Run it again to update.
 
 ```sh
-./install.sh --mqtt-login            # enter a new MQTT login
-./install.sh --mqtt-host 192.168.1.10
-./install.sh --pc-name "Kids PC"     # a second PC on the same Home Assistant
-./uninstall.sh                       # take it away again (also clears the PC's entities in HA)
+bash install.sh --mqtt-login            # enter a new MQTT login
+bash install.sh --mqtt-host 192.168.1.10
+bash install.sh --pc-name "Kids PC"     # a second PC on the same Home Assistant
+bash uninstall.sh                       # take it away again (also clears the PC's entities in HA)
 ```
 
 The MQTT password is stored in `~/.config/steam-engine/mqtt_credentials`, readable by your user
