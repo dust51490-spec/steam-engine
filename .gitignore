@@ -26,3 +26,12 @@ move_final.json
 announced_plugins.txt
 space_test_free_gb.txt
 task_backup/
+
+# Local settings and runtime files of the Linux PC side, never commit
+mqtt_credentials
+settings.ini
+plugins.ini
+drives.json
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

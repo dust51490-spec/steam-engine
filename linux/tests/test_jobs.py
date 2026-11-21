@@ -1,0 +1,491 @@
+"""The install and the uninstall job, with a made-up Steam client: the job reads what Steam writes
+(its log, its manifests, the bytes it wrote), so the client here is a script of those."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any, Callable
+
+import pytest
+from conftest import FakeSteam, manifest_text
+
+from steamengine import context, install, steam, uninstall
+from steamengine.drives import Mount
+from steamengine.util import GB, Log
+
+
+class Clock:
+    """Time that only moves when the job sleeps; each sleep also lets "Steam" take a step."""
+
+    def __init__(self) -> None:
+        self.now = 1_800_000_000.0
+        self.steps: list[Callable[[], None]] = []
+        self.on_sleep: Callable[[], None] | None = None
+
+    def time(self) -> float:
+        return self.now
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        if seconds >= install.ROUND_SEC and self.steps:
+            self.steps.pop(0)()
+        if self.on_sleep:
+            self.on_sleep()
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(install, "time", clock)
+    return clock
+
+
+def tf2_info(size: int = 2 * GB, oslist: str = "windows,linux") -> dict[str, Any]:
+    return {
+        "installdir": "Team Fortress 2",
+        "name": "Team Fortress 2",
+        "app": {
+            "common": {"name": "Team Fortress 2", "oslist": oslist},
+            "depots": {
+                "441": {"config": {"oslist": "windows"}, "manifests": {"public": {"size": str(9 * GB)}}},
+                "442": {"config": {"oslist": "linux"}, "manifests": {"public": {"size": str(size)}}},
+                "443": {"config": {"language": "german"}, "manifests": {"public": {"size": str(GB)}}},
+                "444": {"dlcappid": "459", "manifests": {"public": {"size": str(GB)}}},
+                "branches": {"public": {"buildid": "1"}},
+            },
+        },
+    }
+
+
+def make_job(ctx: context.Context, clock: Clock, ids: str, tmp_path: Path, job_id: str = "j1", info: Any = None) -> install.InstallJob:
+    app_ids, targets = install.parse_app_ids(ids)
+    job = install.InstallJob(ctx, Log(tmp_path / "install.log"), app_ids, targets, job_id)
+    job.sleep = clock.sleep
+    job.app_info = lambda app_id: info
+    job.library_report = lambda: None  # type: ignore[method-assign]
+    return job
+
+
+def states(sent: list) -> list[str]:
+    return [body["state"] for _kind, topic, body, _retain in sent if topic == "steam/job"]
+
+
+def test_parse_app_ids() -> None:
+    assert install.parse_app_ids("440@e,570, 440@f,x,730@Z,") == (["440", "570", "730"], {"440": "E:", "730": "Z:"})
+    assert install.parse_app_ids("") == ([], {})
+
+
+def test_depot_size_by_platform() -> None:
+    app = tf2_info()["app"]
+    # A game with Linux depots: those count, not the Windows ones; no other language, no DLC
+    assert install.depot_platform(app) == "linux"
+    assert install.depot_size(app, [], False) == 2 * GB
+    assert install.depot_size(app, [], True) == 3 * GB
+    # Installed depots always count (an update of a game installed in German)
+    assert install.depot_size(app, ["443"], False) == 3 * GB
+    # A Windows game (run with Proton): its Windows depots
+    windows = tf2_info(oslist="windows")["app"]
+    assert install.depot_platform(windows) == "windows"
+    assert install.depot_size(windows, [], False) == 9 * GB
+    assert install.depot_size({"depots": {}}, [], False) is None
+    assert install.space_reserve(GB) == 5 * GB and install.space_reserve(100 * GB) == 10 * GB
+
+
+def test_held_for_game_and_phase() -> None:
+    assert install.held_for_game("Suspended", "") and install.held_for_game("Suspended", "Disabled (Suspended)")
+    assert not install.held_for_game("Suspended", "Priority (Suspended)")
+    assert not install.held_for_game("No Error", "")
+    assert install.client_phase("Running Update,Downloading,Staging,") == "download"
+    assert install.client_phase("Running Update,Verifying Staged,") == "verify"
+    assert install.client_phase("Running Update,Committing,") == "commit"
+    assert install.client_phase("None") is None
+
+
+def test_update(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An update of an installed game: steam://validate, progress from the bytes Steam writes, the
+    end from Steam's log."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+    io = {"written": 0}
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, io["written"], 0))
+
+    def started() -> None:
+        fake_steam.log("AppID 440 update started : download 0/1000000000, store 0/0, reuse 0/0, delta 0/0, stage 0/2000000000 ")
+        fake_steam.log("AppID 440 App update changed : Running Update,Downloading,Staging,")
+        fake_steam.log("AppID 441 update started : download 0/5, stage 0/5 ")  # another game: not ours
+
+    def half() -> None:
+        io["written"] = 1_000_000_000
+
+    def finished() -> None:
+        io["written"] = 2_000_000_000
+        fake_steam.log("AppID 440 App update changed : Running Update,Committing,")
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2", build="101"))
+
+    clock.steps = [started, half, finished]
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 0
+    assert ctx.client.urls == ["steam://validate/440"]  # type: ignore[attr-defined]
+    assert states(sent) == ["started", "downloading", "downloading", "downloading", "installed", "done"]
+    bodies = [body for _k, _t, body, _r in sent]
+    assert all(body["job"] == "j1" for body in bodies)
+    assert bodies[0]["appids"] == ["440"]
+    assert (bodies[2]["phase"], bodies[2]["percent"], bodies[2]["total_gb"]) == ("download", 0.0, 0.93)
+    assert (bodies[3]["percent"], bodies[3]["downloaded_gb"]) == (50.0, 0.47)
+    assert bodies[-1] == {"state": "done", "job": "j1", "count": 1, "ok": ["440"], "failed": [], "skipped": [], "no_space": [], "game_running": [], "new": []}
+    # Only the end is retained; the lock file is gone and the games are noted for a waiting copy
+    assert [retain for _k, _t, _b, retain in sent] == [False] * 5 + [True]
+    assert not ctx.install_lock.exists()
+    assert context.read_marker(ctx.file("install_last.txt")).app_ids == ["440"]
+    assert "OK: appid=440 " in (tmp_path / "install.log").read_text()
+
+
+def test_first_install(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first install: the client is closed, the manifest written into Steam's default library,
+    the client started again."""
+    fake_steam.add_game("570", "Dota 2")  # gives the manifest its owner
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    manifest = fake_steam.root / "steamapps" / "appmanifest_440.acf"
+    seen: dict[str, Any] = {}
+
+    def started() -> None:
+        seen["text"] = manifest.read_text()
+        seen["client_running"] = ctx.client.running()
+        fake_steam.log("AppID 440 update started : download 0/10, store 0/0, reuse 0/0, delta 0/0, stage 0/10 ")
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [started, finished]
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 0
+    assert ctx.client.calls == ["stop", "start"] and ctx.client.urls == []  # type: ignore[attr-defined]
+    assert seen["client_running"] is True
+    assert '"StateFlags"\t\t"1026"' in seen["text"] and '"installdir"\t\t"Team Fortress 2"' in seen["text"]
+    assert '"LastOwner"\t\t"76561190000000000"' in seen["text"]
+    assert sent[-1][2]["new"] == ["440"] and sent[-1][2]["ok"] == ["440"]
+
+
+def test_first_install_to_a_drive(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    steam.read_libraries(ctx.steam_root, ctx.drives)  # the letters as the agent gave them: C:, D:
+    # One more drive, without a Steam library
+    empty = tmp_path / "mnt" / "empty"
+    empty.mkdir()
+    fake_steam.mounts.append(Mount(str(empty), "ext4", "/dev/empty"))
+    ctx.drives.refresh()
+    assert ctx.drives.letter_of_path(str(empty)) == "E:"
+    manifest = fake_steam.second / "steamapps" / "appmanifest_440.acf"
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [finished]
+    # 440 goes to the library on D:, 570 names a drive without a library, 730 one that is not there
+    job = make_job(ctx, clock, "440@d,570@e,730@q", tmp_path, info=tf2_info())
+    assert job.run() == 1
+    end = sent[-1][2]
+    assert end["state"] == "done_with_errors" and end["ok"] == ["440"] and end["failed"] == ["570", "730"]
+    assert manifest.exists() and not (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
+    codes = {body["appid"]: body["reason_code"] for _k, _t, body, _r in sent if body["state"] == "error"}
+    assert codes == {"570": "drive_not_suitable", "730": "drive_unavailable"}
+    assert not (empty / "SteamLibrary").exists()
+
+
+def test_no_space_and_game_running(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    ctx.space_test.write_text("C:=3\n")
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 1
+    end = sent[-1][2]
+    # 2 GB of game plus the reserve of 5 GB do not fit into 3 GB
+    assert end["no_space"] == [{"appid": "440", "needed_gb": 7.0, "free_gb": 3.0, "drive": "C:"}]
+    assert states(sent) == ["started", "skipped", "done_with_errors"]
+    assert sent[1][2]["reason_code"] == "no_space" and not (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
+
+    # A game runs: a first install would need to restart Steam
+    sent.clear()
+    ctx.space_test.unlink()
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 570)
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 1
+    end = sent[-1][2]
+    assert end["game_running"] == ["440"] and end["game_appid"] == "570" and end["failed"] == []
+    assert ctx.client.calls == []  # type: ignore[attr-defined]
+
+
+def test_steam_never_starts_the_download(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Steam does not take a game (not owned, offline): the job gives up after 5 minutes and takes
+    its manifest back, so it does not look like a download for ever."""
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    began = clock.now
+    assert job.run() == 1
+    assert sent[-2][2]["reason_code"] == "download_not_started"
+    assert 300 < clock.now - began < 400
+    assert not (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
+    # Closed for the manifest, started, closed to take it back, started again
+    assert ctx.client.calls == ["stop", "start", "stop", "start"] and ctx.client.running()  # type: ignore[attr-defined]
+
+
+def test_steam_error_and_held_for_a_game(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+
+    def failing() -> None:
+        fake_steam.log("AppID 440 update canceled : Disk write failure (Disk Write Failure)")
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result Disk Write Failure, state 0x6) ")
+
+    clock.steps = [failing]
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    began = clock.now
+    assert job.run() == 1
+    error = sent[-2][2]
+    assert error["reason_code"] == "steam_error" and "Disk Write Failure" in error["reason"]
+    assert 600 < clock.now - began < 700
+
+    # Somebody starts a game during the download: Steam holds it, HA sends the game again later
+    sent.clear()
+    running = {"id": 0}
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": running["id"])
+
+    def held() -> None:
+        running["id"] = 570
+        fake_steam.log("AppID 440 update canceled : Disabled (Suspended)")
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result Suspended, state 0x6) ")
+
+    clock.steps = [held]
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 1
+    assert sent[-1][2]["game_running"] == ["440"] and sent[-1][2]["game_appid"] == "570"
+
+
+def test_the_pc_slept(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hours of standby in the middle of a job count for none of the time limits."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+
+    def started() -> None:
+        fake_steam.log("AppID 440 update started : download 0/10, store 0/0, reuse 0/0, delta 0/0, stage 0/10 ")
+
+    def sleep_through_the_night() -> None:
+        clock.now += 8 * 3600
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [started, sleep_through_the_night, lambda: None, finished]
+    assert make_job(ctx, clock, "440", tmp_path, info=tf2_info()).run() == 0
+    assert "the PC slept" in (tmp_path / "install.log").read_text()
+
+
+def test_update_without_app_info_and_unknown_game(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [finished]
+    # api.steamcmd.net is down: the installed game is updated all the same, the new one is not installed
+    job = make_job(ctx, clock, "440,999", tmp_path, info=None)
+    assert job.run() == 1
+    end = sent[-1][2]
+    assert end["ok"] == ["440"] and end["failed"] == ["999"]
+    assert [b["reason_code"] for _k, _t, b, _r in sent if b["state"] == "error"] == ["install_folder_unknown"]
+    # A game Steam works on already is left to Steam
+    sent.clear()
+    fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_RUNNING | steam.DOWNLOADING)
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 0
+    assert sent[-1][2]["skipped"] == ["440"] and sent[1][2]["reason_code"] == "steam_busy"
+
+
+def test_end_state_kept_when_mqtt_is_down(fake_steam: FakeSteam, ctx: context.Context, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from steamengine import mqtt
+
+    def down(self: context.Context, kind: str, topic: str, payload: str, retain: bool = False) -> None:
+        raise mqtt.MqttError("Cannot connect")
+
+    monkeypatch.setattr(context.Context, "publish", down)
+    fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_RUNNING)
+    job = make_job(ctx, clock, "440", tmp_path, job_id="abc", info=tf2_info())
+    assert job.run() == 0
+    # Kept for the report, which sends it instead of 'aborted' (install.lock stays for that)
+    assert '"state": "done"' in ctx.install_final.read_text() and '"job": "abc"' in ctx.install_final.read_text()
+    assert ctx.install_lock.exists()
+
+
+def test_a_second_copy_leaves_the_games(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path) -> None:
+    """HA sends a command again when it does not see the job start: the copy that waited for the
+    job lock finds its games handled and ends quietly."""
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    holder = ctx.job_lock()
+    assert holder.acquire(0)
+
+    def first_job_ends() -> None:
+        context.write_marker(ctx.file("install_last.txt"), ["440"])
+        os.utime(ctx.file("install_last.txt"), (clock.now + 100, clock.now + 100))
+        job.started_at = clock.now
+        holder.release()
+
+    clock.on_sleep = None
+    real_acquire = job.ctx.job_lock
+
+    class Lock:
+        def __init__(self) -> None:
+            self.inner = real_acquire()
+            self.tries = 0
+
+        def acquire(self, timeout: float = 0) -> bool:
+            self.tries += 1
+            if self.tries == 2:
+                first_job_ends()
+            return self.inner.acquire(0)
+
+        def release(self) -> None:
+            self.inner.release()
+
+    ctx.job_lock = lambda: Lock()  # type: ignore[method-assign,assignment]
+    assert job.run() == 0
+    assert sent == []
+    assert "Skipped: the job that just ended had these games" in (tmp_path / "install.log").read_text()
+
+
+def test_marker_of_a_running_job(tmp_path: Path) -> None:
+    """install.lock names a running job only while its process is one of ours and older than the
+    file (a PID is used again after a restart)."""
+    import subprocess
+    import sys
+    import time
+
+    marker = tmp_path / "install.lock"
+    marker.write_text("999999\n440,570\n3f9a0c1e\n")
+    found = context.read_marker(marker)
+    assert (found.pid, found.app_ids, found.job, found.running) == (999999, ["440", "570"], "3f9a0c1e", False)
+    ours = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "steamengine"])
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        time.sleep(0.2)
+        marker.write_text(f"{ours.pid}\n440\nBAD JOB ID\n")
+        found = context.read_marker(marker)
+        assert found.running and found.job == ""
+        marker.write_text(f"{other.pid}\n440\n\n")
+        assert not context.read_marker(marker).running
+        # A process that started after the file was written is not the job it names
+        marker.write_text(f"{ours.pid}\n440\n\n")
+        os.utime(marker, (time.time() - 3600, time.time() - 3600))
+        assert not context.read_marker(marker).running
+    finally:
+        ours.kill()
+        other.kill()
+    assert context.read_marker(tmp_path / "missing").pid == 0
+
+
+# --- uninstall ------------------------------------------------------------------------------------
+
+
+def run_uninstall(ctx: context.Context, tmp_path: Path, app_id: str, monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr(uninstall.time, "sleep", lambda seconds: None)
+    return uninstall.UninstallJob(ctx, Log(tmp_path / "uninstall.log"), app_id).run()
+
+
+def test_remove_folder_does_not_follow_links(tmp_path: Path) -> None:
+    keep = tmp_path / "saves"
+    keep.mkdir()
+    (keep / "save.dat").write_text("precious")
+    game = tmp_path / "game"
+    (game / "sub").mkdir(parents=True)
+    (game / "sub" / "file").write_text("x")
+    (game / "linked").symlink_to(keep)
+    locked = game / "readonly"
+    locked.mkdir()
+    (locked / "file").write_text("x")
+    os.chmod(locked, 0o500)
+    assert uninstall.remove_folder(str(game), retry_sec=0) == ""
+    assert not game.exists() and (keep / "save.dat").read_text() == "precious"
+    # A folder that is a link itself: only the link goes
+    link = tmp_path / "link"
+    link.symlink_to(keep)
+    assert uninstall.remove_folder(str(link)) == ""
+    assert not link.is_symlink() and keep.exists()
+    assert uninstall.remove_folder(str(tmp_path / "nothing")) == ""
+
+
+def test_uninstall(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest = fake_steam.add_game("440", "Team Fortress 2")
+    apps = fake_steam.root / "steamapps"
+    (apps / "shadercache" / "440").mkdir(parents=True)
+    (apps / "workshop" / "content" / "440").mkdir(parents=True)
+    (apps / "workshop" / "appworkshop_440.acf").write_text('"AppWorkshop"\n{\n}\n')
+    (apps / "compatdata" / "440").mkdir(parents=True)
+    assert run_uninstall(ctx, tmp_path, "440", monkeypatch) == 0
+    assert not manifest.exists() and not (apps / "common" / "Team Fortress 2").exists()
+    assert not (apps / "shadercache" / "440").exists() and not (apps / "workshop" / "content" / "440").exists()
+    assert not (apps / "workshop" / "appworkshop_440.acf").exists()
+    assert ctx.client.calls == ["stop", "start"]  # type: ignore[attr-defined]
+    _kind, topic, body, retain = sent[-1]
+    assert (topic, retain) == ("steam/uninstall", False)
+    assert body["result"] == "ok" and body["name"] == "Team Fortress 2" and body["reason"] is None and body["free_gb"] > 0
+    assert "OK: appid=440 " in (tmp_path / "uninstall.log").read_text()
+
+
+@pytest.mark.parametrize(
+    ("prepare", "code"),
+    [
+        ("nothing", "not_installed"),
+        ("busy", "steam_busy"),
+        ("shared", "shared_folder"),
+        ("link", "unexpected_folder"),
+        ("odd_folder", "unexpected_folder"),
+        ("game", "game_running"),
+        ("program", "game_running"),
+        ("install_job", "job_running"),
+        ("offline", "drive_unavailable"),
+    ],
+)
+def test_uninstall_refused(prepare: str, code: str, fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lock = None
+    if prepare != "nothing":
+        fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | (steam.DOWNLOADING if prepare == "busy" else 0))
+    game_dir = fake_steam.root / "steamapps" / "common" / "Team Fortress 2"
+    if prepare == "shared":
+        fake_steam.add_game("441", "TF2 Tools", "Team Fortress 2")
+    elif prepare == "link":
+        (game_dir / "game.bin").unlink()
+        game_dir.rmdir()
+        game_dir.symlink_to(tmp_path)
+    elif prepare == "odd_folder":
+        fake_steam.add_game("440", "Team Fortress 2", "../..")
+    elif prepare == "game":
+        monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 570)
+    elif prepare == "program":
+        monkeypatch.setattr(steam, "folder_processes", lambda folder, proc="/proc": [steam.Proc(5, "/x/tool", ("tool",))])
+    elif prepare == "install_job":
+        # An install job holds the job lock: answered at once, not waited for
+        lock = ctx.job_lock()
+        assert lock.acquire(0)
+        monkeypatch.setattr(context, "read_marker", lambda path, proc="/proc": context.Marker(4711, ["570"], "", True))
+    elif prepare == "offline":
+        os.rename(fake_steam.root / "steamapps" / "appmanifest_440.acf", fake_steam.second / "steamapps" / "appmanifest_440.acf")
+        steam.read_libraries(ctx.steam_root, ctx.drives)
+        fake_steam.write_folders({1: ["440"]})
+        fake_steam.mounts.pop()
+        os.rename(fake_steam.second, str(fake_steam.second) + ".away")
+    assert run_uninstall(ctx, tmp_path, "440", monkeypatch) == 1
+    if lock:
+        lock.release()
+    body = sent[-1][2]
+    assert (body["result"], body["reason"]) == ("error", code)
+    # Nothing was deleted and the client was not touched
+    assert ctx.client.calls == []  # type: ignore[attr-defined]
+    if prepare not in ("nothing", "link", "offline", "odd_folder"):
+        assert (game_dir / "game.bin").exists()

@@ -83,6 +83,9 @@ settings page (see below).
 
 ### 2. The PC
 
+On Linux (experimental): see [linux/README.md](linux/README.md). The rest of this section is about
+Windows.
+
 Download `SteamEngine-PC-<version>.zip` from the
 [releases](https://github.com/dust51490-spec/steam-engine/releases) (the same version as the
 integration), extract it into a folder under your user profile, e.g. `C:\Users\<you>\SteamEngine`,

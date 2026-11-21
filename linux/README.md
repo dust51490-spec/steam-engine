@@ -1,0 +1,172 @@
+# Steam Engine on a Linux PC
+
+The PC side of Steam Engine for Linux: the same job the PowerShell scripts in [`pc/`](../pc) do on
+Windows, speaking the same MQTT messages ([PROTOCOL.md](../PROTOCOL.md)). The Home Assistant
+integration does not know which of the two it talks to.
+
+> **Status: experimental.** Written and tried on one setup (Arch Linux, Hyprland, Steam from the
+> package, Btrfs on LUKS). The agent, the library report and the setup were run against a real Steam
+> installation and an MQTT broker; the install and the uninstall job so far only against a
+> simulated Steam client (`tests/`). Expect rough edges, and please report them.
+
+```
+Home Assistant                                Linux PC
+  Steam Engine integration  <---- MQTT ---->    Steam agent (systemd user service)
+  (logic, settings, pushes)                     install / uninstall job (Steam client)
+                                                library report (every 30 minutes)
+```
+
+## What works
+
+| | |
+|---|---|
+| Steam and PC state (Steam running, downloading, game running, free space, drives) | yes |
+| Last input and network rate | yes, see [Last input](#last-input) |
+| Library, depots and update history | yes |
+| Install and update games (`install`), also several in one job | yes |
+| Uninstall a game (`uninstall`) | yes |
+| Start a game (`launch`) | yes |
+| Shut down, restart, lock, close games | yes |
+| Plugins (commands and "busy" sensors) | yes, [`plugins.example.ini`](plugins.example.ini) |
+| A second PC on the same Home Assistant (PC name) | yes |
+| Move a game to another drive (`move`) | **not yet**: answered with an error at once |
+| First install to a drive without a Steam library (a new library) | **not yet**: add the library in Steam, then it is offered |
+| Automatic sign-in and the lock right after it, game start without the lock | **not yet**, see [Starting with the PC](#starting-with-the-pc) |
+
+## Requirements
+
+- Home Assistant with the Steam Engine integration and MQTT, as in the [main README](../README.md).
+- Steam for Linux (the distribution's package, the Flatpak or the Snap), started once and signed in
+  with the account remembered: the Steam client installs the games.
+- Python 3.9 or newer and systemd (any current desktop distribution).
+- `paho-mqtt` for Python. The setup uses the distribution's package when it is installed
+  (`python-paho-mqtt` on Arch, `python3-paho-mqtt` on Debian, Ubuntu and Fedora), else it puts a
+  private copy next to the agent (needs `python3-venv` and internet once).
+
+## Installation
+
+Clone this repository or unpack a release, then run in the `linux` folder, as the user who plays on
+this PC (not as root):
+
+```sh
+./install.sh
+```
+
+It copies the agent to `~/.local/share/steam-engine`, asks for the MQTT broker address and login,
+tries the login with the broker before it saves it, and creates the systemd user service
+`steam-engine-agent`, which starts with your desktop. At the end it says whether the agent runs and
+reaches the broker, and what is left to do in Home Assistant. Run it again to update.
+
+```sh
+./install.sh --mqtt-login            # enter a new MQTT login
+./install.sh --mqtt-host 192.168.1.10
+./install.sh --pc-name "Kids PC"     # a second PC on the same Home Assistant
+./uninstall.sh                       # take it away again (also clears the PC's entities in HA)
+```
+
+The MQTT password is stored in `~/.config/steam-engine/mqtt_credentials`, readable by your user
+only (mode 600). That keeps it from other accounts on the PC, not from programs running as you, and
+(unlike the Windows side, which encrypts it for the Windows user) not from a copy of the file, e.g.
+in a backup of your home folder. MQTT on port 1883 sends the login unencrypted over the network:
+use an MQTT user just for Steam Engine.
+
+To see what the agent sees, without sending anything:
+
+```sh
+~/.local/share/steam-engine/steam-engine status     # or just "steam-engine status" with ~/.local/bin in PATH
+```
+
+## Drives
+
+Home Assistant and the protocol name a drive by its letter. Linux has mount points, so every file
+system with a Steam library on it gets a letter here: the first one found is `C:`, the next `D:`,
+and so on. `steam-engine status` shows which is which, and each drive in Home Assistant carries its
+mount point as the attribute `mount`.
+
+- A letter belongs to the file system (its UUID), not to where it is mounted: a USB disk keeps its
+  letter when it comes back at another place.
+- The sub-volumes of one Btrfs file system (`/` and `/home`) are one drive: they share their space.
+- The letters are kept in `~/.config/steam-engine/drives.json`. Home Assistant stores letters too
+  (the overflow drive), so do not delete that file without need; you may edit it while the agent is
+  stopped.
+- A library whose disk is not mounted counts as "not there", like an unplugged drive on Windows:
+  its games keep their last known state and are not reported as removed.
+
+Only drives that already have a Steam library are offered. To use another disk, add a library on it
+in Steam (*Settings → Storage*) once.
+
+## Last input
+
+Home Assistant never shuts down a PC that had keyboard or mouse input a moment ago, so the agent
+must know when the last input was. Linux has no single place to ask:
+
+| Desktop | Source |
+|---|---|
+| Hyprland, Sway and other wlroots compositors, KDE Plasma 6, COSMIC, niri | `wayland`: the protocol ext-idle-notify-v1, asked directly, nothing to install |
+| GNOME | `gnome`: Mutter's idle monitor over D-Bus (`gdbus`) |
+| An X11 session | `x11`: the X screen saver extension (`libXss`) |
+| Anything else | `none`: unknown |
+
+`idle_backend = auto` (the default) takes the first that works. **With `none`, Home Assistant does
+not shut the PC down by itself** (it cannot tell an idle PC from one in use): the safe side. The
+agent's log says which source it uses, `steam-engine status` too.
+
+On a compositor that only has version 1 of ext-idle-notify, a playing video (an "idle inhibitor")
+counts as input as well; from version 2 on only real input does.
+
+## Starting with the PC
+
+The agent starts with your desktop session. For Home Assistant to wake the PC and have games
+updated while nobody is there, the PC must sign in by itself after it boots: set up automatic login
+in your display manager (GDM, SDDM, greetd, ...) and let Steam sign in by itself. If you want the
+screen locked right after that, start your lock screen from the session's autostart.
+
+What the Windows side does on top is not done here yet: setting up the automatic sign-in, locking
+right after it, and leaving the lock out once for a game started from Home Assistant
+(`steam/launch_pending`). A game started from Home Assistant on a locked PC runs behind the lock.
+
+## Differences from Windows
+
+- **Games running**: Steam starts every game through its launcher `reaper`; a game counts as running
+  while such a launcher is there. *Close games* asks the processes below it to end (`SIGTERM`) and
+  stops those still running after 10 seconds by force.
+- **Proton and the Steam Linux Runtime** have app manifests but are no games: they are left out of
+  the library (Steam updates them by itself).
+- **Sizes**: for the space check a game with Linux depots counts with those, a Windows game (run
+  with Proton) with its Windows depots. Home Assistant's own estimate, shown before an install,
+  always uses the Windows depots.
+- **Uninstall** leaves `steamapps/compatdata/<appid>` (the Wine prefix of a Windows game) alone: it
+  can hold saves that are not in the Steam Cloud.
+- **Shut down / restart** use `systemctl poweroff` / `reboot`, 10 seconds after a note on the
+  screen; **lock** uses `loginctl lock-session`, or `lock_command` from the settings when your
+  desktop does not listen to that.
+- **Plugins** are an INI file, `~/.config/steam-engine/plugins.ini`, and start any program; an
+  argument from Home Assistant comes as the program's last argument.
+
+## Files
+
+| | |
+|---|---|
+| `~/.local/share/steam-engine/` | the agent (`steamengine/`), and `venv/` when paho-mqtt came from pip |
+| `~/.config/steam-engine/settings.ini` | broker address, PC name, optional settings ([`settings.example.ini`](settings.example.ini)) |
+| `~/.config/steam-engine/mqtt_credentials` | the MQTT login |
+| `~/.config/steam-engine/drives.json` | the drive letters |
+| `~/.config/steam-engine/plugins.ini` | your plugins (optional) |
+| `~/.local/state/steam-engine/` | logs (`agent.log`, `report.log`, `install.log`, `uninstall.log`), the library cache and the update history |
+| `~/.config/systemd/user/steam-engine-agent.service` | the service |
+
+```sh
+systemctl --user status steam-engine-agent
+systemctl --user restart steam-engine-agent      # after editing settings.ini or plugins.ini
+tail -f ~/.local/state/steam-engine/agent.log
+```
+
+## Development
+
+```sh
+pip install paho-mqtt pytest
+cd linux && pytest
+```
+
+The tests need no Steam and no broker: they build a Steam folder in a temporary place and play the
+Steam client by writing what it would write (its log, its manifests, the bytes it wrote).

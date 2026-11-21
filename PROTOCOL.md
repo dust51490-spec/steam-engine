@@ -575,6 +575,32 @@ lock out at the next automatic sign-in. With the option or *Use streaming* on, g
 Home Assistant's MQTT user and the PC's user write this topic, and only Home Assistant's user
 `steam/agent/config` (a long lock wait keeps the desktop open longer).
 
+## Linux agent
+
+The Linux PC side (`linux/`, see [linux/README.md](linux/README.md)) sends the same messages on the
+same topics and announces the same entities. What differs:
+
+- **Drive letters.** Linux has mount points, so the agent gives every file system that holds a Steam
+  library a letter of its own (`C:`, `D:`, ... in the order found, kept in
+  `~/.config/steam-engine/drives.json` by the file system's UUID) and uses it wherever this document
+  says letter: `drives[].drive`, `games[].drive`, `no_space[].drive` and the `@<letter>` of a
+  command. Each entry of `drives` has one more field, `mount`: the mount point behind the letter
+  (e.g. `"/mnt/games"`), `null` when unknown. `library` is the library's path as Steam lists it.
+- **Drives without a library** are not listed, and a first install to one (`install:<appid>@<letter>`)
+  ends with `drive_not_suitable`: *New library* is not done yet.
+- **`move:<appid>@<letter>`** is answered at once on `steam/move` with the end state `error`,
+  `reason_code` `unexpected_error` (*Move* is not done yet); `steam_moving` is always `OFF`.
+- **`steam/launch_pending`** is not read: there is no lock at logon to leave out.
+- **`last_input`** is `null` while the desktop gives no time of the last input (no source for this
+  kind of session); Home Assistant then does not count the PC as idle.
+- **`game_running` / `game_appid`** come from the launchers Steam starts its games with
+  (`reaper SteamLaunch AppId=<id>`), `game_appid` being the oldest of them; `close_games` ends the
+  processes below these launchers (asked first, stopped by force after 10 s).
+- **`run:<name>[:<arg>]`** starts the program named in `plugins.ini`; the argument is its last
+  argument.
+- Proton versions and the Steam Linux Runtime (apps with a manifest that are no games) are left out
+  of `steam/library` and `steam/depots`, like the Steamworks Common Redistributables.
+
 ## PC names
 
 All topics and entities above belong to the PC without a name, the first and usual one. The scripts

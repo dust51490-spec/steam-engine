@@ -1,0 +1,233 @@
+"""Settings, names, Valve's text files and the drive letters."""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+from pathlib import Path
+
+import pytest
+
+from steamengine import config, discovery, drives, vdf
+from steamengine.config import Names
+from steamengine.drives import DriveMap, Mount
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_pc_id() -> None:
+    assert config.pc_id_of("") == ""
+    assert config.pc_id_of("Kinder-PC") == "kinderpc"
+    assert config.pc_id_of("Büro Mäx") == "bueromaex"
+    assert config.pc_id_of("A" * 30) == "a" * 16
+    with pytest.raises(ValueError):
+        config.pc_id_of("---")
+
+
+def test_names() -> None:
+    plain = Names("")
+    assert plain.agent_state == "steam/agent/state"
+    assert plain.unique_id("library") == "steam_pc_library"
+    assert plain.device_name == "Steam PC"
+    named = Names("Kinder-PC")
+    assert named.job == "steam/pc/kinderpc/job"
+    assert named.unique_id("library") == "steam_pc_kinderpc_library"
+    assert named.device_id == "steam_pc_kinderpc"
+
+
+def test_settings_roundtrip(tmp_path: Path) -> None:
+    file = tmp_path / "settings.ini"
+    assert config.load_settings(file).mqtt_host == "homeassistant.local"
+    config.save_settings({"mqtt": {"host": "10.0.0.5", "port": "1884"}, "pc": {"name": "Den"}}, file)
+    config.save_settings({"mqtt": {"host": "10.0.0.6"}}, file)
+    s = config.load_settings(file)
+    assert (s.mqtt_host, s.mqtt_port, s.pc_name, s.problem) == ("10.0.0.6", 1884, "Den", "")
+    file.write_text("[mqtt]\nport = nope\n[agent]\nidle_backend = psychic\n")
+    s = config.load_settings(file)
+    assert s.mqtt_port == 1883 and s.idle_backend == "auto" and "port" in s.problem
+    file.write_text("no section header\n")
+    s = config.load_settings(file)
+    assert s.unreadable
+    with pytest.raises(ValueError):
+        config.names_of(s)
+
+
+def test_credentials(tmp_path: Path) -> None:
+    file = tmp_path / "mqtt_credentials"
+    assert "missing" in config.load_credentials(file).problem
+    config.save_credentials("steam", "p=ss word ", file)
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    c = config.load_credentials(file)
+    assert (c.username, c.password, c.problem, c.usable) == ("steam", "p=ss word ", "", True)
+    os.chmod(file, 0o644)
+    assert "other users" in config.load_credentials(file).problem
+
+
+def test_vdf_values_and_parse() -> None:
+    text = '"AppState"\n{\n\t"appid"\t\t"440"\n\t"name"\t\t"Team \\"F\\" 2"\n\t"UserConfig"\n\t{\n\t\t"language"\t\t"english"\n\t}\n}\n'
+    assert vdf.value_of(text, "appid") == "440"
+    assert vdf.number_of(text, "appid") == 440
+    assert vdf.value_of(text, "missing") is None
+    assert vdf.parse(text)["AppState"]["UserConfig"]["language"] == "english"
+    assert vdf.is_complete(text, "AppState")
+    assert not vdf.is_complete(text[:-3], "AppState")
+
+
+def test_library_blocks() -> None:
+    text = '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"/home/u/Steam"\n\t\t"contentid"\t\t"7"\n\t\t"apps"\n\t\t{\n\t\t\t"440"\t\t"1"\n\t\t\t"570"\t\t"2"\n\t\t}\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"/mnt/a b/Lib"\n\t}\n}\n'
+    blocks = vdf.library_blocks(text)
+    assert blocks is not None
+    assert [(b["index"], b["path"], b["apps"]) for b in blocks] == [(0, "/home/u/Steam", ["440", "570"]), (1, "/mnt/a b/Lib", [])]
+    # A file Steam is just writing: cut off, or with something after its end
+    assert vdf.library_blocks(text[:-4]) is None
+    assert vdf.library_blocks(text + "x") is None
+    assert vdf.library_blocks("") is None
+
+
+def test_plain_folder_name() -> None:
+    assert vdf.plain_folder_name("Half-Life 2")
+    for bad in ("", "  ", "..", "a/b", "a\\b", "C:x", 'a"b', "a*b"):
+        assert not vdf.plain_folder_name(bad)
+
+
+def test_mounts(tmp_path: Path) -> None:
+    info = tmp_path / "mountinfo"
+    info.write_text(
+        "29 1 0:25 /@ / rw,relatime shared:1 - btrfs /dev/mapper/root rw,ssd\n"
+        "30 29 0:26 /@home /home rw shared:2 - btrfs /dev/mapper/root rw\n"
+        "40 29 8:17 / /mnt/My\\040Games rw shared:9 - ext4 /dev/sdb1 rw\n"
+        "broken line\n"
+    )
+    mounts = drives.read_mounts(str(info))
+    assert [m.mountpoint for m in mounts] == ["/", "/home", "/mnt/My Games"]
+    assert drives.mount_of("/home/u/.local/share/Steam", mounts).mountpoint == "/home"
+    assert drives.mount_of("/mnt/My Games/SteamLibrary", mounts).source == "/dev/sdb1"
+    assert drives.mount_of("/homework", mounts).mountpoint == "/"
+
+
+def test_normalize_letter() -> None:
+    assert [drives.normalize_letter(v) for v in ("e", "E:", "f:", "", "EE", None, "1")] == ["E:", "E:", "F:", "", "", "", ""]
+
+
+def test_drive_letters_follow_the_file_system(tmp_path: Path) -> None:
+    home = tmp_path / "home" / "Steam"
+    usb = tmp_path / "media" / "usb"
+    lib = usb / "SteamLibrary"
+    (home / "steamapps").mkdir(parents=True)
+    (lib / "steamapps").mkdir(parents=True)
+    mounts = [Mount("/", "btrfs", "/dev/root"), Mount(str(tmp_path / "home"), "btrfs", "/dev/root"), Mount(str(usb), "ext4", "/dev/usb")]
+    file = tmp_path / "drives.json"
+    dm = DriveMap(file, mounts=lambda: list(mounts), key=lambda m: m.source)
+    # Two sub-volumes of one file system are one drive
+    assert dm.library(str(home)).letter == "C:"
+    assert dm.letter_of_path("/etc") == "C:"
+    here = dm.library(str(lib))
+    assert (here.letter, here.drive_ready, here.ready) == ("D:", True, True)
+    # The letters are kept in the file
+    assert DriveMap(file, mounts=lambda: list(mounts), key=lambda m: m.source).library(str(lib)).letter == "D:"
+    # The disk is unplugged: its folder is gone and the root file system lies under the path
+    mounts.pop()
+    (lib / "steamapps").rmdir()
+    dm.refresh()
+    gone = dm.library(str(lib))
+    assert (gone.letter, gone.drive_ready, gone.ready) == ("D:", False, False)
+    assert dm.mount_of_key(dm.key_of_letter("d")) is None
+    # A library folder deleted on a drive that is there
+    (home / "steamapps").rmdir()
+    deleted = dm.library(str(home))
+    assert (deleted.letter, deleted.drive_ready, deleted.ready) == ("C:", True, False)
+
+
+def test_space_test_file(tmp_path: Path) -> None:
+    file = tmp_path / "space_test_free_gb.txt"
+    assert drives.space_test_gb(file, "C:") is None
+    file.write_text("F:=20\nd = 7\nnonsense\n50\n")
+    assert drives.space_test_gb(file, "F:") == 20
+    assert drives.space_test_gb(file, "D:") == 7
+    assert drives.space_test_gb(file, "C:") == 50
+    assert drives.free_bytes(file, str(tmp_path), "F:") == 20 * 1024**3
+    file.unlink()
+    assert drives.free_bytes(file, str(tmp_path), "F:") > 0
+
+
+def test_hardware(tmp_path: Path) -> None:
+    sys_block = tmp_path / "class" / "block"
+    devices = tmp_path / "devices"
+
+    def disk(name: str, path: str, rotational: str) -> None:
+        node = devices / path / name
+        (node / "queue").mkdir(parents=True)
+        (node / "queue" / "rotational").write_text(rotational + "\n")
+        (sys_block).mkdir(parents=True, exist_ok=True)
+        (sys_block / name).symlink_to(node)
+
+    def partition(name: str, parent: str) -> None:
+        node = (sys_block / parent).resolve() / name
+        node.mkdir()
+        (node / "partition").write_text("1\n")
+        (sys_block / name).symlink_to(node)
+
+    disk("nvme0n1", "pci0000:00/nvme/nvme0", "0")
+    partition("nvme0n1p2", "nvme0n1")
+    disk("sda", "pci0000:00/usb1/1-2/host4/target", "1")
+    partition("sda1", "sda")
+    # An encrypted volume on the NVMe partition
+    dm = devices / "virtual" / "block" / "dm-0"
+    (dm / "slaves").mkdir(parents=True)
+    (dm / "slaves" / "nvme0n1p2").symlink_to(sys_block / "nvme0n1p2")
+    (sys_block / "dm-0").symlink_to(dm)
+    dev = tmp_path / "dev"
+    dev.mkdir()
+    for name in ("dm-0", "sda1"):
+        (dev / name).write_text("")
+
+    def kind(name: str) -> tuple[str | None, str | None]:
+        return drives._disk_kind(drives._base_disks(name, str(sys_block))[0], str(sys_block))
+
+    assert drives._base_disks("dm-0", str(sys_block)) == ["nvme0n1"]
+    assert kind("dm-0") == ("nvme", "ssd")
+    assert kind("sda1") == ("usb", "hdd")
+    assert drives.hardware_of("server:/share") == (None, None)
+
+
+def test_discovery_matches_the_protocol() -> None:
+    """The entities and their unique IDs are the ones PROTOCOL.md lists: the integration finds the
+    agent's entities by them, whichever agent sent them."""
+    table = (REPO / "PROTOCOL.md").read_text(encoding="utf-8").split("## Entities by MQTT discovery")[1]
+    listed = set()
+    for row in re.findall(r"^\| [^|]+ \| (\w+) \| `(steam_pc_[a-z_]+)` \| `([a-z_.]+)` \|$", table, re.MULTILINE):
+        listed.add((row[0], row[1], row[2]))
+    assert len(listed) == 14
+    ours = set()
+    for topic, cfg in discovery.entities(Names("")):
+        component = topic.split("/")[1]
+        assert topic == f"homeassistant/{component}/{cfg['unique_id']}/config"
+        assert cfg["device"] == {"identifiers": ["steam_pc"], "name": "Steam PC", "manufacturer": "Steam Engine"}
+        ours.add((component, cfg["unique_id"], cfg["default_entity_id"]))
+    assert ours == listed
+    named = dict(discovery.entities(Names("Den")))
+    assert "homeassistant/sensor/steam_pc_den_library/config" in named
+    assert named["homeassistant/sensor/steam_pc_den_library/config"]["state_topic"] == "steam/pc/den/library"
+
+
+def test_discovery_matches_the_windows_agent() -> None:
+    """Every key and every plain value of our configs is in the PowerShell that announces the same
+    entities, so the two agents cannot drift apart unnoticed."""
+    source = (REPO / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
+    source = source[source.index("function Get-SteamEngineDiscovery") :]
+    for _topic, cfg in discovery.entities(Names("")) + discovery.plugin_entities(Names(""), ["backup"], ["backup"]):
+        for key, value in cfg.items():
+            if key in ("unique_id", "default_entity_id", "device", "state_topic", "json_attributes_topic", "command_topic", "availability_topic", "expire_after"):
+                continue
+            assert re.search(rf"\b{key}\s+=", source), key
+            if key in ("value_template", "json_attributes_template", "name", "payload_press"):
+                continue
+            assert f"'{value}'" in source, (key, value)
+
+
+def test_plugin_discovery() -> None:
+    names = Names("")
+    found = dict(discovery.plugin_entities(names, ["My_Backup"], ["My_Backup"]))
+    assert found[discovery.plugin_topic(names, "command", "My_Backup")]["payload_press"] == "run:my_backup"
+    assert found["homeassistant/binary_sensor/steam_pc_busy_my_backup/config"]["value_template"] == '{{ value_json.busy.my_backup | default("OFF") }}'
