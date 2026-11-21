@@ -324,7 +324,8 @@ class InstallJob:
         if not self.ctx.client.running():
             return True
         self.steam_stopped = True
-        return self.ctx.client.stop(90)
+        # A client asked to exit right after its start can take well over a minute
+        return self.ctx.client.stop(90) or self.ctx.client.wait_exit(60)
 
     def start_client(self) -> None:
         if self.ctx.client.start():

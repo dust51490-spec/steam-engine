@@ -310,8 +310,9 @@ class Client:
     """Starting and stopping the Steam client. Never closed by force: -shutdown asks it to exit. A
     job that closed it must start it again, also when it exits only after the wait."""
 
-    # A client that only just started is given this long before it is asked to exit again: one
-    # caught in the middle of its start takes over a minute to go
+    # A client that only just started is given this long before it is asked to exit again. (Asked
+    # 8 s and 25 s after its start, a client took 75 s to exit; asked after 40 s, 4 s. What it was
+    # busy with is not known, so the jobs also wait longer for the exit.)
     SETTLE_SEC = 25
 
     def __init__(self, command: list[str], proc: str = "/proc", wake_command: list[str] | None = None) -> None:
@@ -352,6 +353,8 @@ class Client:
         """Asks the client to exit and waits up to timeout seconds; True when it does not run."""
         if not self.running():
             return True
+        # With the screen on, as for a start: the jobs that stop the client start it again
+        self.wake_display()
         age = self.age()
         if age is not None and age < self.SETTLE_SEC:
             time.sleep(self.SETTLE_SEC - age)
