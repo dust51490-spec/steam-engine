@@ -65,6 +65,7 @@ _UPDATE_CHANGED = re.compile(r"App update changed : (.+)$")
 _UPDATE_CANCELED = re.compile(r"update canceled : (.+)$")
 _SCHEDULER_FINISHED = re.compile(r"scheduler finished : removed from schedule \(result ([^,)]+)")
 _STAYING = re.compile(r"staying in schedule \(result ([^,)]+)")
+_PREALLOCATED = re.compile(r"preallocated \d+ files \((\d+) MB\)")
 
 
 def space_reserve(size_bytes: int) -> int:
@@ -106,6 +107,21 @@ def held_for_game(result: str, cancel: str) -> bool:
     default; also when the client exits), or none. Not 'Priority (Suspended)' or 'Shader Priority
     (Suspended)': another download goes first, and Steam goes on with this one after it."""
     return result == "Suspended" and cancel in ("", "Disabled (Suspended)")
+
+
+def staged_bytes(folder: str) -> int:
+    """What lies in a game's download folder (steamapps/downloading/<appid>) right now, in bytes:
+    the sizes of its files, which grow as Steam fetches and unpacks them. (Not the blocks they
+    take on the disk: a file system that puts off writing, like Btrfs, shows those late.) 0 when
+    the folder is not there."""
+    total = 0
+    for root, _dirs, files in os.walk(folder):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                continue
+    return total
 
 
 def depot_platform(app: dict[str, Any]) -> str:
@@ -563,6 +579,14 @@ class InstallJob:
         base_w = base_r = acc_w = acc_r = last_w = last_r = 0
         written = read_bytes = last_written = last_read = 0
         last_activity = time.time()
+        # What lies in the game's download folder, the surest sign of progress on Linux: the bytes
+        # the kernel counts for the client came well after the files (seen on Btrfs: 16 % by the
+        # counter when 52 % were there)
+        download_folder = os.path.join(os.path.dirname(manifest), "downloading", app_id)
+        staged = last_staged = 0
+        # Steam reserved room for the files before the download (its log says so): then their
+        # sizes say nothing, and only the counter is left
+        reserved = False
         no_steam_since: float | None = None
         revalidated = 0
         round_at = time.time()
@@ -606,10 +630,15 @@ class InstallJob:
                     st_done = min(int(m.group(3)), st_total)
                     io_pid = None
                     acc_w = acc_r = last_written = last_read = 0
+                    last_staged = 0
                     if st_done > 0:
                         self.log(f"appid={app_id}: Steam goes on with the download ({st_done / GB:.2f} of {st_total / GB:.2f} GB written, {dl_total / GB:.2f} GB to download).")
                     else:
                         self.log(f"appid={app_id}: Steam started the download ({dl_total / GB:.2f} GB to download, {st_total / GB:.2f} GB to write).")
+                    continue
+                m = _PREALLOCATED.search(line)
+                if m:
+                    reserved = int(m.group(1)) > 0
                     continue
                 m = _UPDATE_CHANGED.search(line)
                 if m:
@@ -674,6 +703,10 @@ class InstallJob:
                 last_activity, last_written, fail_since = now, written, None
             if read_bytes - last_read >= CLIENT_PROGRESS_BYTES:
                 last_activity, last_read, fail_since = now, read_bytes, None
+            if started and not reserved:
+                staged = staged_bytes(download_folder)
+                if staged - last_staged >= CLIENT_PROGRESS_BYTES:
+                    last_activity, last_staged, fail_since = now, staged, None
 
             # Backstop for a missed end line: the manifest says installed, nothing pending, and
             # updated since the start
@@ -736,7 +769,9 @@ class InstallJob:
             attrs: dict[str, Any] = {"appid": app_id, "position": self.position, "count": len(self.app_ids)}
             if started and st_total > 0:
                 # Round down: 100 % is only reported as 'installed'
-                pct = math.floor(min(0.999, (st_done + written) / st_total) * 1000) / 10
+                # The download folder holds what was staged before too; the counter only what
+                # was written since
+                pct = math.floor(min(0.999, max(st_done + written, staged) / st_total) * 1000) / 10
                 max_pct = max(max_pct, pct)
                 attrs["downloaded_gb"] = round(dl_total * max_pct / 100 / GB, 2)
                 attrs["total_gb"] = round(dl_total / GB, 2)

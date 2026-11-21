@@ -144,6 +144,52 @@ def test_update(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: 
     assert "OK: appid=440 " in (tmp_path / "install.log").read_text()
 
 
+def test_progress_from_the_download_folder(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The percentage follows what lies in the download folder, also while the kernel's counter of
+    the client's writes has not moved yet, and a growing folder counts as progress."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    there = {"bytes": 0}
+    monkeypatch.setattr(install, "staged_bytes", lambda folder: there["bytes"] if folder.endswith("/downloading/440") else 0)
+
+    def started() -> None:
+        fake_steam.log("AppID 440 update started : download 0/1000000000, store 0/0, reuse 0/0, delta 0/0, stage 0/2000000000 ")
+        fake_steam.log("AppID 440 App update changed : Running Update,Downloading,Staging,")
+        there["bytes"] = 500_000_000
+
+    def more() -> None:
+        there["bytes"] = 1_500_000_000
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [started, more, finished]
+    assert make_job(ctx, clock, "440", tmp_path, info=tf2_info()).run() == 0
+    assert [body["percent"] for _k, _t, body, _r in sent if body["state"] == "downloading"] == [0, 25.0, 75.0]
+
+    # Steam reserved room for the files first: their sizes say nothing, the folder is not used
+    sent.clear()
+    fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+
+    def started_reserved() -> None:
+        fake_steam.log("AppID 440 preallocated 120 files (1900 MB) ")
+        started()
+
+    clock.steps = [started_reserved, more, finished]
+    assert make_job(ctx, clock, "440", tmp_path, info=tf2_info()).run() == 0
+    assert [body["percent"] for _k, _t, body, _r in sent if body["state"] == "downloading"] == [0, 0.0, 0.0]
+
+
+def test_staged_bytes(tmp_path: Path) -> None:
+    folder = tmp_path / "downloading" / "440"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "a.bin").write_bytes(b"x" * 200_000)
+    (folder / "sub" / "b.bin").write_bytes(b"x" * 100_000)
+    assert install.staged_bytes(str(folder)) == 300_000
+    assert install.staged_bytes(str(tmp_path / "missing")) == 0
+
+
 def test_first_install(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A first install: the client is closed, the manifest written into Steam's default library,
     the client started again."""
