@@ -580,7 +580,7 @@ class Agent:
             self.log(f"Warning: MQTT login: {ctx.creds.problem}.")
         if ctx.settings.problem:
             self.log(f"Warning: {ctx.settings.problem}.")
-        self.log(f"Steam folder: {ctx.steam_root}; client: {shlex.join(ctx.client.command)}.")
+        self.log(f"Steam folder: {ctx.steam_root}; client: {shlex.join(ctx.client.command)}; screen on before a client start: {shlex.join(ctx.client.wake_command) if ctx.client.wake_command else 'no command for this desktop'}.")
         self._plugins = plugins.load(plugins_file(), self.names, self.log)
         self.log(f"Plugins: commands [{', '.join(self._plugins.commands)}], busy [{', '.join(self._plugins.busy)}]")
         self._idle = idle.make_source(ctx.settings.idle_backend, self.log)

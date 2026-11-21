@@ -346,7 +346,13 @@ class InstallJob:
         """The client is ready for steam:// commands once connection_log shows "[Logged On" after
         since (the log has local time)."""
         deadline = time.monotonic() + timeout
+        tries = 0
         while time.monotonic() < deadline:
+            # The client signs in only while the screen is on, and an idle PC's screen may go off
+            # again meanwhile
+            if tries % 5 == 0:
+                self.ctx.client.wake_display()
+            tries += 1
             self.sleep(3)
             for line in (read_tail(self.ctx.connection_log, 65536) or "").splitlines():
                 m = _LOGGED_ON.match(line)
@@ -522,6 +528,11 @@ class InstallJob:
             log_offset = file_size(ctx.content_log)
             self.sleep(2)
             self.start_client()
+            # Steam takes the manifest once it is signed in (with the screen switched on, see
+            # steam.display_wake_command). Not signed in after 3 minutes: said in the log, and the
+            # start timeout below decides.
+            if self.steam_started and not self.wait_logged_on(self.steam_started - 1, 180):
+                self.log(f"Warning: appid={app_id} - the Steam client has not signed in 3 minutes after its start (is the screen off, or Steam waiting for a login?).")
             # The start timeout counts from the client start, not from before the shutdown
             trigger = time.time()
         else:

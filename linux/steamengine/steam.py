@@ -278,13 +278,65 @@ def launch_detached(argv: list[str]) -> None:
     subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # noqa: S603
 
 
+def display_wake_command(setting: str = "") -> list[str]:
+    """The command that switches the screen back on, [] for none: the setting ("off" for none, or a
+    command of your own), else what this desktop has for it.
+
+    Why: a Steam client started while the display is powered off (the idle PC's screen sleeps, the
+    TV is off) starts up but does not sign in until the screen comes back, so nothing would be
+    installed on a PC nobody sits at. Seen on KDE Plasma (Wayland): signed in 4 s after its start
+    with the screen on, not at all within 2 minutes with it off, and 1 s after it came on."""
+    text = setting.strip()
+    if text.lower() in ("off", "no", "none", "false"):
+        return []
+    if text and text.lower() != "auto":
+        return shlex.split(text)
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+    if "KDE" in desktop and shutil.which("kscreen-doctor"):
+        return ["kscreen-doctor", "--dpms", "on"]
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+        return ["hyprctl", "dispatch", "dpms", "on"]
+    if os.environ.get("SWAYSOCK") and shutil.which("swaymsg"):
+        return ["swaymsg", "output", "*", "power", "on"]
+    if "GNOME" in desktop and shutil.which("busctl"):
+        mutter = "org.gnome.Mutter.DisplayConfig"
+        return ["busctl", "--user", "set-property", mutter, "/org/gnome/Mutter/DisplayConfig", mutter, "PowerSaveMode", "i", "0"]
+    if os.environ.get("XDG_SESSION_TYPE", "").lower() == "x11" and shutil.which("xset"):
+        return ["xset", "dpms", "force", "on"]
+    return []
+
+
 class Client:
     """Starting and stopping the Steam client. Never closed by force: -shutdown asks it to exit. A
     job that closed it must start it again, also when it exits only after the wait."""
 
-    def __init__(self, command: list[str], proc: str = "/proc") -> None:
+    # A client that only just started is given this long before it is asked to exit again: one
+    # caught in the middle of its start takes over a minute to go
+    SETTLE_SEC = 25
+
+    def __init__(self, command: list[str], proc: str = "/proc", wake_command: list[str] | None = None) -> None:
         self.command = list(command)
         self.proc = proc
+        self.wake_command = list(wake_command or [])
+
+    def wake_display(self) -> None:
+        """Switches the screen on (display_wake_command); the client signs in only with it on."""
+        if not self.wake_command:
+            return
+        try:
+            subprocess.run(self.wake_command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def age(self) -> float | None:
+        """Seconds since the client started, None when it does not run."""
+        ages = []
+        for pid in client_pids(self.proc):
+            try:
+                ages.append(time.time() - os.stat(os.path.join(self.proc, str(pid))).st_mtime)
+            except OSError:
+                pass
+        return max(ages) if ages else None
 
     def running(self) -> bool:
         return client_running(self.proc)
@@ -300,6 +352,9 @@ class Client:
         """Asks the client to exit and waits up to timeout seconds; True when it does not run."""
         if not self.running():
             return True
+        age = self.age()
+        if age is not None and age < self.SETTLE_SEC:
+            time.sleep(self.SETTLE_SEC - age)
         launch_detached(self.command + ["-shutdown"])
         return self.wait_exit(timeout)
 
@@ -310,6 +365,7 @@ class Client:
             self.wait_exit(wait_exit)
         if self.running():
             return False
+        self.wake_display()
         launch_detached(self.command + ["-silent"])
         return True
 

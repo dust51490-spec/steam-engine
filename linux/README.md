@@ -114,6 +114,19 @@ agent's log says which source it uses, `steam-engine status` too.
 On a compositor that only has version 1 of ext-idle-notify, a playing video (an "idle inhibitor")
 counts as input as well; from version 2 on only real input does.
 
+## The screen
+
+A Steam client started while the display is powered off (the screen of an idle PC sleeps, the TV of
+a living-room PC is off) starts up but **does not sign in** until the screen comes back, and a
+client that is not signed in installs nothing. So the agent's jobs switch the screen on before they
+start the client and keep doing so until it has signed in: with `kscreen-doctor` on KDE Plasma,
+`hyprctl` on Hyprland, `swaymsg` on Sway, Mutter on GNOME and `xset` on X11. The agent's log says at
+its start which command it uses. The desktop's own idle timer switches the screen off again.
+
+`wake_display` in `settings.ini` takes a command of your own, or `off`. A TV that switches itself on
+when its HDMI input wakes up (HDMI-CEC) will do so for a job; a display that is always there (an
+HDMI dummy plug, as often used for game streaming) avoids that, and then `wake_display = off` fits.
+
 ## Starting with the PC
 
 The agent starts with your desktop session. For Home Assistant to wake the PC and have games

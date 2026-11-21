@@ -169,6 +169,37 @@ def test_first_install(fake_steam: FakeSteam, ctx: context.Context, sent: list, 
     assert '"StateFlags"\t\t"1026"' in seen["text"] and '"installdir"\t\t"Team Fortress 2"' in seen["text"]
     assert '"LastOwner"\t\t"76561190000000000"' in seen["text"]
     assert sent[-1][2]["new"] == ["440"] and sent[-1][2]["ok"] == ["440"]
+    # The screen was switched on while the job waited for the client to sign in
+    assert ctx.client.wakes >= 1  # type: ignore[attr-defined]
+
+
+def test_first_install_while_steam_does_not_sign_in(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The client starts but stays signed out (seen with the screen off): the job keeps switching
+    the screen on, says so in its log and ends with download_not_started."""
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    (fake_steam.root / "logs" / "connection_log.txt").write_text("")
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 1
+    assert sent[-2][2]["reason_code"] == "download_not_started"
+    assert ctx.client.wakes >= 10  # type: ignore[attr-defined]
+    assert "has not signed in" in (tmp_path / "install.log").read_text()
+
+
+def test_display_wake_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/" + name)
+    for name in ("HYPRLAND_INSTANCE_SIGNATURE", "SWAYSOCK"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "KDE")
+    assert steam.display_wake_command("auto") == ["kscreen-doctor", "--dpms", "on"]
+    assert steam.display_wake_command("off") == []
+    assert steam.display_wake_command("my-wake --now") == ["my-wake", "--now"]
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "Hyprland")
+    monkeypatch.setenv("HYPRLAND_INSTANCE_SIGNATURE", "x")
+    assert steam.display_wake_command("") == ["hyprctl", "dispatch", "dpms", "on"]
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    assert steam.display_wake_command("auto") == []
 
 
 def test_first_install_to_a_drive(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

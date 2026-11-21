@@ -48,6 +48,8 @@ class FakeSteam:
         (self.root / "config").mkdir()
         (self.root / "logs").mkdir()
         (self.root / "logs" / "content_log.txt").write_text("")
+        # This client is always signed in
+        (self.root / "logs" / "connection_log.txt").write_text("[2099-01-01 00:00:00] [Logged On, 4, 7] [U:1:1] RecvMsgClientLogOnResponse() : processing complete\n")
         (self.root / "userdata" / "42" / "config").mkdir(parents=True)
         (self.root / "userdata" / "42" / "config" / "localconfig.vdf").write_text('"UserLocalConfigStore"\n{\n}\n')
         self.mounts = [Mount("/", "ext4", "/dev/root"), Mount(str(tmp / "mnt" / "games"), "ext4", "/dev/games")]
@@ -79,6 +81,8 @@ class FakeClient:
         self.urls: list[str] = []
         self.calls: list[str] = []
         self.command = ["steam"]
+        self.wake_command: list[str] = []
+        self.wakes = 0
 
     def running(self) -> bool:
         return self.is_running
@@ -100,6 +104,9 @@ class FakeClient:
 
     def open_url(self, url: str) -> None:
         self.urls.append(url)
+
+    def wake_display(self) -> None:
+        self.wakes += 1
 
 
 @pytest.fixture

@@ -59,6 +59,9 @@ class Settings:
     lock_command: str = ""
     # Where the last input comes from: auto, wayland, gnome, x11 or none (idle.py)
     idle_backend: str = "auto"
+    # What switches the screen on before the Steam client is started: auto, off, or a command
+    # (steam.display_wake_command)
+    wake_display: str = "auto"
     # Why the file could not be used, fully or in part; '' when it is fine or missing
     problem: str = ""
     # The file is there but could not be read at all: which PC this is, is then unknown
@@ -90,6 +93,7 @@ def load_settings(path: Path | None = None) -> Settings:
     s.steam_root = parser.get("steam", "root", fallback="").strip()
     s.steam_command = parser.get("steam", "command", fallback="").strip()
     s.lock_command = parser.get("agent", "lock_command", fallback="").strip()
+    s.wake_display = parser.get("agent", "wake_display", fallback="auto").strip() or "auto"
     backend = parser.get("agent", "idle_backend", fallback="auto").strip().lower() or "auto"
     if backend in ("auto", "wayland", "gnome", "x11", "none"):
         s.idle_backend = backend

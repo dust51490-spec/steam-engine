@@ -49,7 +49,7 @@ class Context:
             names=names,
             creds=load_credentials(),
             steam_root=root,
-            client=steam.Client(steam.steam_command(settings, root)),
+            client=steam.Client(steam.steam_command(settings, root), wake_command=steam.display_wake_command(settings.wake_display)),
             drives=DriveMap(config_dir() / "drives.json"),
             state=state,
         )
