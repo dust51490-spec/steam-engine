@@ -84,6 +84,10 @@ class FakeClient:
         self.wake_command: list[str] = []
         self.calls_file = None
         self.wakes = 0
+        # What this client does with a steam:// command (None: nothing, like Big Picture mode)
+        self.on_url: Any = None
+        # What this client does right when it starts
+        self.on_start: Any = None
 
     def running(self) -> bool:
         return self.is_running
@@ -101,10 +105,14 @@ class FakeClient:
             return False
         self.calls.append("start")
         self.is_running = True
+        if self.on_start:
+            self.on_start()
         return True
 
     def open_url(self, url: str, own: bool = True) -> None:
         self.urls.append(url)
+        if self.on_url:
+            self.on_url(url)
 
     def wake_display(self) -> None:
         self.wakes += 1
@@ -140,12 +148,15 @@ def ctx(tmp_path: Path, fake_steam: FakeSteam, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(steam, "folder_processes", lambda folder, proc="/proc": [])
     state = tmp_path / "state"
     state.mkdir()
+    client = FakeClient()
+    # A client in desktop mode: it names the game in its log as soon as it gets steam://validate
+    client.on_url = lambda url: fake_steam.log(f"Start validating appID {url.rsplit('/', 1)[1]} on BuildID 1") if "/validate/" in url else None
     return context.Context(
         settings=Settings(),
         names=Names(""),
         creds=Credentials("user", "secret"),
         steam_root=str(fake_steam.root),
-        client=FakeClient(),  # type: ignore[arg-type]
+        client=client,  # type: ignore[arg-type]
         drives=DriveMap(tmp_path / "drives.json", mounts=lambda: list(fake_steam.mounts), key=lambda m: m.source),
         state=state,
     )

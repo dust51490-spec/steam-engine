@@ -59,6 +59,7 @@ RESERVE_MIN = 5 * GB
 # StateFlags of a manifest written for a first install: Steam starts the download right away
 NEW_MANIFEST_FLAGS = steam.UPDATE_REQUIRED | steam.UPDATE_STARTED
 
+_CLIENT_VERSION = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] Client version:")
 _LOGGED_ON = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] \[Logged On")
 _UPDATE_STARTED = re.compile(r"update started : download (\d+)/(\d+),.* stage (\d+)/(\d+)")
 _UPDATE_CHANGED = re.compile(r"App update changed : (.+)$")
@@ -216,6 +217,8 @@ class InstallJob:
         # The library for first installs, found once per job before it stops the Steam client
         self.new_game_library: str | None = None
         self.new_game_library_problem = ""
+        # The length of Steam's content log right before update_by_manifest started the client
+        self.restart_log_offset = 0
         self.pending_cleanup = ctx.file("pending_manifest_cleanup.txt")
         # The games of the last job that ended, written before it frees the job lock: a copy of
         # this job that waited sees by its time which games were handled meanwhile
@@ -377,6 +380,65 @@ class InstallJob:
                     return True
         return False
 
+    def client_start_time(self) -> float | None:
+        """When the running client last started and whether it has signed in since, from
+        connection_log: the time of its last "Client version" line when no "[Logged On" line
+        follows it, None when it is signed in (or the log does not tell)."""
+        started: float | None = None
+        for line in (read_tail(self.ctx.connection_log, 262144) or "").splitlines():
+            m = _CLIENT_VERSION.match(line)
+            if m:
+                started = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").timestamp()
+            elif started is not None and _LOGGED_ON.match(line):
+                started = None
+        return started
+
+    def client_took_command(self, app_pattern: "re.Pattern[str]", manifest: str, log_offset: int, timeout: float = 30) -> bool:
+        """After steam://validate: does the client work on the game? Its log names the game within
+        seconds then ("Start validating appID ..."), or the manifest shows it busy."""
+        waited = 0.0
+        while True:
+            lines, _ = read_new_lines(self.ctx.content_log, log_offset)
+            if any(app_pattern.search(line) for line in lines):
+                return True
+            flags = vdf.file_number(manifest, "StateFlags")
+            if flags is not None and flags & steam.ACTIVE:
+                return True
+            if waited >= timeout:
+                return False
+            self.sleep(3)
+            waited += 3
+
+    def update_by_manifest(self, app_id: str, manifest: str) -> tuple[str, str, str] | None:
+        """Asks for an update the way a first install does: with the client closed, the manifest
+        gets "update required" and "update started", and the client takes it up when it starts.
+        Works whatever the client shows (desktop or Big Picture); a game without changes ends at
+        once. None when the client was started with it, else the result for the game."""
+        running = steam.running_app_id()
+        if running:
+            return "game_running", f"a game is running (appid={running}), the Steam client cannot restart for the update", "game_running"
+        self.log(f"appid={app_id}: the Steam client did not act on steam://validate, asking for the update in the manifest (the client is restarted).")
+        if not self.stop_client():
+            return "error", "the Steam client did not exit", "steam_did_not_exit"
+        text = read_text(manifest)
+        flags = vdf.number_of(text, "StateFlags")
+        if not text or flags is None:
+            self.start_client()
+            return "error", "the manifest of the game cannot be read", "unexpected_error"
+        wanted = flags | steam.UPDATE_REQUIRED | steam.UPDATE_STARTED
+        changed = re.sub(r'("StateFlags"\s+)"\d+"', lambda m: f'{m.group(1)}"{wanted}"', text, count=1)
+        try:
+            write_atomic(manifest, changed)
+        except OSError as err:
+            self.start_client()
+            return "error", f"manifest not written: {err}", "manifest_not_written"
+        self.restart_log_offset = file_size(self.ctx.content_log)
+        self.sleep(2)
+        self.start_client()
+        if self.steam_started and not self.wait_logged_on(self.steam_started - 1, 180):
+            self.log(f"Warning: appid={app_id} - the Steam client has not signed in 3 minutes after its start (is the screen off, or Steam waiting for a login?).")
+        return None
+
     # --- manifests written by this job ------------------------------------------------------------
 
     def add_pending_cleanup(self, app_id: str, manifest: str) -> None:
@@ -516,6 +578,7 @@ class InstallJob:
         trigger = time.time()
         trigger_unix = int(trigger)
         created_manifest = False
+        app_pattern = re.compile(r"appid " + re.escape(app_id) + r"\b", re.IGNORECASE)
 
         if not was_installed:
             # First install: Steam reads new manifests only when it starts
@@ -561,11 +624,31 @@ class InstallJob:
                 if not self.wait_logged_on(self.steam_started - 1, 180):
                     return "error", "the Steam client did not log on", "steam_not_logged_on"
                 self.sleep(5)
+            else:
+                # A client somebody else started (with the desktop, after Home Assistant woke the
+                # PC) that has not signed in yet: with the screen off it never does, and a
+                # steam:// command would go nowhere. Wait for it, with the screen switched on.
+                waiting_since = self.client_start_time()
+                if waiting_since is not None:
+                    self.log(f"appid={app_id}: the Steam client is running but has not signed in yet, waiting for it.")
+                    if not self.wait_logged_on(waiting_since - 1, 180):
+                        return "error", "the Steam client did not log on", "steam_not_logged_on"
+                    self.sleep(5)
             # The log is read from before the client start: Steam may have begun the update by
             # itself right after starting. Only the start timeout counts from the validate.
             trigger = time.time()
             ctx.client.open_url(f"steam://validate/{app_id}")
             self.log(f"Update of appid={app_id} started with steam://validate.")
+            if not self.client_took_command(app_pattern, manifest, log_offset):
+                # The client's Big Picture mode takes the command and does nothing with it (seen
+                # on a living-room PC): then the update is asked for in the manifest instead
+                failed = self.update_by_manifest(app_id, manifest)
+                if failed:
+                    return failed
+                # Read from before the client's start: it takes the update up within seconds of
+                # signing in, and a game without changes is done right then
+                log_offset = self.restart_log_offset
+                trigger = time.time()
 
         # run_cancel: the reason of the last 'update canceled' line, until its 'scheduler finished'
         activity = started = suspend_logged = held = False
@@ -591,7 +674,6 @@ class InstallJob:
         revalidated = 0
         round_at = time.time()
         size_on_disk = vdf.file_number(manifest, "SizeOnDisk") or 0
-        app_pattern = re.compile(r"appid " + re.escape(app_id) + r"\b", re.IGNORECASE)
         # Steam is on it already (e.g. started the update by itself after the client start): no
         # start timeout
         flags_now = vdf.file_number(manifest, "StateFlags")

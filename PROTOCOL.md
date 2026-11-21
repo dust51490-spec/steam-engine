@@ -591,6 +591,10 @@ same topics and announces the same entities. What differs:
 - **`move:<appid>@<letter>`** is answered at once on `steam/move` with the end state `error`,
   `reason_code` `unexpected_error` (*Move* is not done yet); `steam_moving` is always `OFF`.
 - **`steam/launch_pending`** is not read: there is no lock at logon to leave out.
+- **Updates when the client ignores `steam://validate`** (Big Picture mode): no sign of the game in
+  `content_log.txt` within 30 s of the command, and the job closes the client, sets *Update Required*
+  and *Update Started* in the game's manifest and starts the client again (`game_running` while a
+  game runs, `steam_did_not_exit` as for a first install).
 - **Input after an own Steam call**: as on Windows, a job's client start or `steam://` command
   shows up as input (seen on KDE Plasma 3 s after a client start), and the agent does not report an
   input within 30 s of one (noted in `own_steam_calls.txt`). `launch:<appid>` is not such a call.

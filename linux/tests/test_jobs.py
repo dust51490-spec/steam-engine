@@ -190,6 +190,74 @@ def test_staged_bytes(tmp_path: Path) -> None:
     assert install.staged_bytes(str(tmp_path / "missing")) == 0
 
 
+def test_update_waits_for_a_client_that_has_not_signed_in(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After a start of the PC the client runs but is not signed in yet (with the screen off it
+    never gets there): the job switches the screen on and waits before it sends steam://validate."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    log = fake_steam.root / "logs" / "connection_log.txt"
+    log.write_text("[2026-11-21 16:00:00] [Logged On, 4, 7] [U:1:1] RecvMsgClientLogOnResponse() : processing complete\n[2027-01-15 08:00:00] Client version: 1\n")
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.client_start_time() is not None
+    urls_when_signed_in: list[int] = []
+
+    def sign_in_later() -> None:
+        # the screen was switched on three times by then: only now the client signs in
+        if ctx.client.wakes == 3 and "[2099" not in log.read_text():  # type: ignore[attr-defined]
+            urls_when_signed_in.append(len(ctx.client.urls))  # type: ignore[attr-defined]
+            with open(log, "a") as f:
+                f.write("[2099-01-01 00:00:00] [Logged On, 4, 7] [U:1:1] RecvMsgClientLogOnResponse() : processing complete\n")
+
+    clock.on_sleep = sign_in_later
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [finished]
+    assert job.run() == 0
+    # Nothing was sent to the client before it had signed in
+    assert urls_when_signed_in == [0] and ctx.client.urls == ["steam://validate/440"]  # type: ignore[attr-defined]
+    assert "has not signed in yet" in (tmp_path / "install.log").read_text()
+    assert job.client_start_time() is None
+
+
+def test_update_when_the_client_ignores_validate(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Steam in Big Picture mode takes steam://validate and does nothing: the job asks for the
+    update in the manifest and restarts the client instead."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    ctx.client.on_url = None  # type: ignore[attr-defined]
+    seen: dict[str, Any] = {}
+
+    def at_start() -> None:
+        # The client takes the update up as soon as it runs, and a game without changes is done
+        # at once: all of it is in the log before the job has seen the client sign in
+        seen["flags"] = int(manifest.read_text().split('"StateFlags"')[1].split('"')[1])
+        fake_steam.log("AppID 440 has no changes, 1 active: 441 (1), 1 target: 441 (1),")
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    ctx.client.on_start = at_start  # type: ignore[attr-defined]
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    began = clock.now
+    assert job.run() == 0
+    assert clock.now - began < 120
+    assert ctx.client.urls == ["steam://validate/440"] and ctx.client.calls == ["stop", "start"]  # type: ignore[attr-defined]
+    assert seen["flags"] == steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED | steam.UPDATE_STARTED
+    assert '"installdir"\t\t"Team Fortress 2"' in manifest.read_text()
+    assert sent[-1][2]["ok"] == ["440"] and sent[-1][2]["new"] == []
+    assert "did not act on steam://validate" in (tmp_path / "install.log").read_text()
+
+    # While a game runs the client cannot be restarted: the game waits in Home Assistant
+    sent.clear()
+    ctx.client.calls.clear()  # type: ignore[attr-defined]
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 570)
+    job = make_job(ctx, clock, "440", tmp_path, info=tf2_info())
+    assert job.run() == 1
+    assert sent[-1][2]["game_running"] == ["440"] and ctx.client.calls == []  # type: ignore[attr-defined]
+
+
 def test_first_install(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A first install: the client is closed, the manifest written into Steam's default library,
     the client started again."""

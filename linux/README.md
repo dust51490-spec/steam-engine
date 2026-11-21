@@ -132,6 +132,14 @@ its start which command it uses. The desktop's own idle timer switches the scree
 when its HDMI input wakes up (HDMI-CEC) will do so for a job; a display that is always there (an
 HDMI dummy plug, as often used for game streaming) avoids that, and then `wake_display = off` fits.
 
+## Big Picture mode
+
+A Steam client that starts in Big Picture mode (usual on a living-room PC) takes the command the
+update job sends it, `steam://validate/<appid>`, and does nothing with it. The job notices within
+30 seconds and asks for the update the way a first install does instead: it closes the client,
+marks the game as "update required" in its manifest and starts the client again, which then
+updates the game at once. So an update restarts Steam there, and waits while a game runs.
+
 ## Starting with the PC
 
 The agent starts with your desktop session. For Home Assistant to wake the PC and have games
