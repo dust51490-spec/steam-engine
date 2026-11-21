@@ -60,6 +60,13 @@ def test_processes_and_running_apps(tmp_path: Path) -> None:
     assert steam.client_io(proc) is None
     (Path(proc) / "11" / "io").write_text("rchar: 5\nwchar: 9\nread_bytes: 4096\nwrite_bytes: 8192\n")
     assert steam.client_io(proc) == (11, 8192, 4096)
+    # A second process of the client (as on Bazzite): its bytes count too
+    second = Path(proc) / "13"
+    second.mkdir()
+    (second / "cmdline").write_bytes(b"steam\0")
+    (second / "exe").symlink_to("/home/u/.local/share/Steam/steamrt64/steam")
+    (second / "io").write_text("read_bytes: 4\nwrite_bytes: 8\n")
+    assert steam.client_io(proc) == (11, 8200, 4100)
 
 
 def test_libraries(fake_steam: FakeSteam, ctx: context.Context) -> None:

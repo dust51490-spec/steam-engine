@@ -238,7 +238,11 @@ def folder_processes(folder: str, proc: str = "/proc") -> list[Proc]:
 
 def client_io(proc: str = "/proc") -> tuple[int, int, int] | None:
     """(PID, bytes written, bytes read) of the Steam client, None when it does not run. Steam does
-    not write the download progress anywhere, but the bytes it writes match what it has to stage."""
+    not write the download progress anywhere, but the bytes it writes match what it has to stage.
+    The client can be more than one process named "steam" (a launcher and the client itself): their
+    bytes are added up, and the PID is the oldest one's (a new one means the client restarted)."""
+    first: int | None = None
+    written = read = 0
     for pid in client_pids(proc):
         values: dict[str, int] = {}
         for line in (read_text(os.path.join(proc, str(pid), "io")) or "").splitlines():
@@ -247,12 +251,13 @@ def client_io(proc: str = "/proc") -> tuple[int, int, int] | None:
                 values[key.strip()] = int(value.strip())
         if not values:
             continue
+        if first is None:
+            first = pid
         # What went to and came from the disk; where the kernel does not count that, what was
         # written and read at all
-        written = values.get("write_bytes") or values.get("wchar", 0)
-        read = values.get("read_bytes") or values.get("rchar", 0)
-        return pid, written, read
-    return None
+        written += values.get("write_bytes") or values.get("wchar", 0)
+        read += values.get("read_bytes") or values.get("rchar", 0)
+    return None if first is None else (first, written, read)
 
 
 # --- the client -----------------------------------------------------------------------------------
