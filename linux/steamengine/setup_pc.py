@@ -152,10 +152,16 @@ def setup(args: argparse.Namespace) -> int:
                 return 1
 
     save_settings({"mqtt": {"host": host, "port": str(port)}, "pc": {"name": names.pc_name}})
-    if ask_login or not credentials_file().exists():
-        save_credentials(creds.username, creds.password)
+    # Also a login that lies there in plain text: written again, encrypted where this system can
+    if ask_login or not credentials_file().exists() or not creds.encrypted:
+        encrypted = save_credentials(creds.username, creds.password)
+    else:
+        encrypted = True
     print(f"Settings: {settings_file()}")
-    print(f"MQTT login: {credentials_file()} (readable by you only)")
+    if encrypted:
+        print(f"MQTT login: {credentials_file()} (password encrypted for your user on this PC)")
+    else:
+        print(f"MQTT login: {credentials_file()} (readable by you only; in plain text, this system cannot encrypt it for a user)")
 
     if args.no_service:
         print("\nNo service created (--no-service). Start the agent with: steam-engine agent")

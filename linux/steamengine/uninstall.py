@@ -203,14 +203,18 @@ class UninstallJob:
                 except OSError as err:
                     failure = str(err)
             if not failure:
-                # Also what Proton keeps for a Windows game (its Wine prefix with saves that are not
-                # in the Steam Cloud stays out of this on purpose: compatdata is left alone)
+                # What Proton keeps for a Windows game (compatdata: its Wine prefix, with saves that
+                # are not in the Steam Cloud) stays unless the settings say otherwise
                 for rest in (os.path.join(apps, "downloading", self.app_id), os.path.join(apps, "shadercache", self.app_id), workshop_dir):
                     remove_folder(rest, retry_sec=0)
                 try:
                     os.unlink(os.path.join(apps, "workshop", f"appworkshop_{self.app_id}.acf"))
                 except OSError:
                     pass
+                prefix = os.path.join(apps, "compatdata", self.app_id)
+                if ctx.settings.delete_proton_prefix and os.path.lexists(prefix):
+                    left = remove_folder(prefix, retry_sec=0)
+                    self.log(f"Proton folder {prefix} {'not fully deleted: ' + left if left else 'deleted (delete_proton_prefix)'}.")
             space = space_of(library.path)
             free_gb = round(space[0] / GB, 1) if space else None
             if failure:

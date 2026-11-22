@@ -69,11 +69,13 @@ bash install.sh --pc-name "Kids PC"     # a second PC on the same Home Assistant
 bash uninstall.sh                       # take it away again (also clears the PC's entities in HA)
 ```
 
-The MQTT password is stored in `~/.config/steam-engine/mqtt_credentials`, readable by your user
-only (mode 600). That keeps it from other accounts on the PC, not from programs running as you, and
-(unlike the Windows side, which encrypts it for the Windows user) not from a copy of the file, e.g.
-in a backup of your home folder. MQTT on port 1883 sends the login unencrypted over the network:
-use an MQTT user just for Steam Engine.
+The MQTT login is stored in `~/.config/steam-engine/mqtt_credentials`, readable by your user only
+(mode 600). With systemd 256 or newer the password in it is encrypted for your user on this PC
+(`systemd-creds`, with the PC's key and its TPM chip where there is one), like DPAPI on Windows:
+that keeps it from other accounts and from copies of the file (a backup, another PC), not from
+programs running as you. On an older systemd it is in plain text; the setup says which. After a
+reinstall of the system or a move to another PC the login is entered again (`--mqtt-login`). MQTT
+on port 1883 sends the login unencrypted over the network: use an MQTT user just for Steam Engine.
 
 To see what the agent sees, without sending anything:
 
@@ -162,7 +164,8 @@ right after it, and leaving the lock out once for a game started from Home Assis
   with Proton) with its Windows depots. Home Assistant's own estimate, shown before an install,
   always uses the Windows depots.
 - **Uninstall** leaves `steamapps/compatdata/<appid>` (the Wine prefix of a Windows game) alone: it
-  can hold saves that are not in the Steam Cloud.
+  can hold saves that are not in the Steam Cloud. `delete_proton_prefix = yes` in `settings.ini`
+  makes an uninstall delete it too.
 - **Shut down / restart** use `systemctl poweroff` / `reboot`, 10 seconds after a note on the
   screen; **lock** uses `loginctl lock-session`, or `lock_command` from the settings when your
   desktop does not listen to that.

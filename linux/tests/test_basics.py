@@ -53,15 +53,46 @@ def test_settings_roundtrip(tmp_path: Path) -> None:
         config.names_of(s)
 
 
-def test_credentials(tmp_path: Path) -> None:
+def test_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A system that cannot encrypt for a user: plain text, readable by this user only
+    monkeypatch.setattr(config, "_systemd_creds", lambda action, text: None)
     file = tmp_path / "mqtt_credentials"
     assert "missing" in config.load_credentials(file).problem
-    config.save_credentials("steam", "p=ss word ", file)
+    assert config.save_credentials("steam", "p=ss word ", file) is False
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
     c = config.load_credentials(file)
     assert (c.username, c.password, c.problem, c.usable) == ("steam", "p=ss word ", "", True)
     os.chmod(file, 0o644)
     assert "other users" in config.load_credentials(file).problem
+
+
+def test_credentials_encrypted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where systemd can encrypt for a user, the password is not in the file in plain text."""
+    key = {"ok": True}
+
+    def creds(action: str, text: str) -> str | None:
+        if not key["ok"]:
+            return None
+        if action == "encrypt":
+            return "ENC:" + text.encode().hex() + "\n"
+        return bytes.fromhex(text[4:]).decode() if text.startswith("ENC:") else None
+
+    monkeypatch.setattr(config, "_systemd_creds", creds)
+    file = tmp_path / "mqtt_credentials"
+    assert config.save_credentials("steam", "s3cret word", file) is True
+    text = file.read_text()
+    assert "s3cret" not in text and "password_encrypted=ENC:" in text and "\npassword=" not in text
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    c = config.load_credentials(file)
+    assert (c.username, c.password, c.encrypted, c.problem) == ("steam", "s3cret word", True, "")
+    # The file on another PC (or after this PC lost its key): no login, and it says why
+    key["ok"] = False
+    c = config.load_credentials(file)
+    assert not c.usable and "cannot be decrypted" in c.problem
+    # What cannot be read back is never written: plain text then
+    monkeypatch.setattr(config, "_systemd_creds", lambda action, text: "garbage" if action == "encrypt" else "something else")
+    assert config.save_credentials("steam", "pw", file) is False
+    assert config.load_credentials(file).password == "pw"
 
 
 def test_vdf_values_and_parse() -> None:

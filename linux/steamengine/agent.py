@@ -44,8 +44,13 @@ DOWNLOAD_ACTIVE_SEC = 180
 QUEUED_ACTIVE_SEC = 900
 # The kind of disk behind the drives is looked up at most this often
 HARDWARE_EVERY_SEC = 300
-# close_games: the games are asked to end (SIGTERM); those still running after this are stopped
-# by force (SIGKILL)
+# close_games: the games are asked to end (SIGTERM, which a game takes like a click on its close
+# button: SDL and most engines turn it into their "quit" event); those still running after this
+# are stopped by force (SIGKILL).
+# Not done: asking the game's window to close through the desktop. Tried on KDE Plasma with the
+# screen off (how a PC is when Home Assistant closes its games): the game did not answer, KWin put
+# up its "not responding" dialog and left it on the screen, and the signal had to close the game
+# after all.
 CLOSE_GAMES_WAIT_SEC = 10
 # Never touched by close_games, whatever they are a child of
 NEVER_CLOSE = frozenset({"steam", "steamwebhelper", "steam.sh", "steamerrorreporter", "gameoverlayui", "reaper"})

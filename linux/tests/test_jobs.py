@@ -581,6 +581,14 @@ def test_uninstall(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_
     assert (topic, retain) == ("steam/uninstall", False)
     assert body["result"] == "ok" and body["name"] == "Team Fortress 2" and body["reason"] is None and body["free_gb"] > 0
     assert "OK: appid=440 " in (tmp_path / "uninstall.log").read_text()
+    # The Proton folder (saves of a Windows game) stays ...
+    assert (apps / "compatdata" / "440").exists()
+    # ... unless the settings say it goes too
+    fake_steam.add_game("440", "Team Fortress 2")
+    (apps / "compatdata" / "440" / "pfx").mkdir()
+    ctx.settings.delete_proton_prefix = True
+    assert run_uninstall(ctx, tmp_path, "440", monkeypatch) == 0
+    assert not (apps / "compatdata" / "440").exists() and (apps / "compatdata").exists()
 
 
 @pytest.mark.parametrize(
