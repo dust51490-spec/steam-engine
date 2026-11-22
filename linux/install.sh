@@ -16,13 +16,13 @@ fi
 # The system's Python where there is one: a service must not depend on a version manager's shim
 python=""
 for candidate in /usr/bin/python3 "$(command -v python3 || true)"; do
-    if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+    if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
         python="$candidate"
         break
     fi
 done
 if [ -z "$python" ]; then
-    echo "Python 3.9 or newer is needed (python3 not found)." >&2
+    echo "Python 3.10 or newer is needed (python3 not found)." >&2
     exit 1
 fi
 

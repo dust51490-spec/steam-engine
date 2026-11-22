@@ -38,7 +38,7 @@ Home Assistant                                Linux PC
 - Home Assistant with the Steam Engine integration and MQTT, as in the [main README](../README.md).
 - Steam for Linux (the distribution's package, the Flatpak or the Snap), started once and signed in
   with the account remembered: the Steam client installs the games.
-- Python 3.9 or newer and systemd (any current desktop distribution).
+- Python 3.10 or newer and systemd (any current desktop distribution).
 - `paho-mqtt` for Python. The setup uses the distribution's package when it is installed
   (`python-paho-mqtt` on Arch, `python3-paho-mqtt` on Debian, Ubuntu and Fedora), else it puts a
   private copy next to the agent (needs `python3-venv` and internet once).

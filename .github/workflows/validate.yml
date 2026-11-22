@@ -20,8 +20,9 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
-    # The HACS action only validates public repositories
-    if: ${{ !github.event.repository.private }}
+    # The HACS action only validates public repositories. Not in a fork: it checks the repository's
+    # own settings (issues enabled, topics), which a fork does not have
+    if: ${{ !github.event.repository.private && !github.event.repository.fork }}
     runs-on: ubuntu-latest
     steps:
       # The checks of the HACS catalog (hacs/default) except "license": HACS accepts only OSI-approved
@@ -119,7 +120,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - python-version: "3.9"
+          - python-version: "3.10"
             paho: "paho-mqtt==1.6.1"
           - python-version: "3.14"
             paho: "paho-mqtt"
