@@ -77,11 +77,15 @@ async def _pick(hass: HomeAssistant, entity_id: str, option: str) -> None:
 
 
 async def test_entities_on_the_device(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    # Every entity ID in const.py exists, belongs to this entry and sits on the one device
+    # Every entity ID in const.py exists, belongs to this entry and sits on the one device; the
+    # stream entities only exist with TVs on the settings page (test_stream_tv.py)
+    stream = {const.ENTITY_STREAM_START, const.ENTITY_STREAM_STOP, const.ENTITY_STREAM_ON, const.ENTITY_PLAY_ON}
     entity_ids = [
         value
         for name, value in vars(const).items()
-        if isinstance(value, str) and (name.startswith("ENTITY_") or name.endswith("_ENTITY_ID"))
+        if isinstance(value, str)
+        and (name.startswith("ENTITY_") or name.endswith("_ENTITY_ID"))
+        and value not in stream
     ]
     assert len(entity_ids) == 20
     registry = er.async_get(hass)

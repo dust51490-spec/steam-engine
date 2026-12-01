@@ -140,6 +140,9 @@ class _TargetSelect(SteamEngineEntity, SelectEntity, RestoreEntity):
         self._targets = targets  # entity IDs ("pc" for the PC), never empty
         self._attr_icon = icon
         self._target = targets[0]
+        # Real labels need the TVs' states; the select platform reads options before the entity is added
+        self._attr_options = list(targets)
+        self._attr_current_option = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
