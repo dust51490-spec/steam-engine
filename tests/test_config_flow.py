@@ -17,6 +17,7 @@ from custom_components.steam_engine.const import (
     CONF_ACTIVE_END,
     CONF_ACTIVE_START,
     CONF_API_KEY,
+    CONF_APP_SOURCE,
     CONF_LAUNCH_UNLOCKED,
     CONF_LAUNCH_WAITS,
     CONF_NOTIFY_SERVICE,
@@ -24,9 +25,12 @@ from custom_components.steam_engine.const import (
     CONF_PUSH_KINDS,
     CONF_QUIET_AUTO_UPDATES,
     CONF_REACHABLE_ENTITY,
+    CONF_START_ACTION,
     CONF_STEAM_ID,
+    CONF_STOP_ACTION,
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
+    CONF_TVS,
     CONF_WAIT_MINUTES,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
@@ -47,10 +51,10 @@ OWNED_OK = {"response": {"game_count": 1, "games": [{"appid": 10}]}}
 
 
 def _form_input(api_key: str = "", steam_id: str = "", options: dict | None = None) -> dict[str, Any]:
-    """What the form sends: every section, without the empty entity fields."""
+    """What the form sends: every section, without the empty entity and text fields."""
     data = merged_options(options or DEFAULT_OPTIONS)
     data[SECTION_PC] = {k: v for k, v in data[SECTION_PC].items() if v}
-    data[SECTION_STREAMING] = {k: v for k, v in data[SECTION_STREAMING].items() if v != ""}
+    data[SECTION_STREAMING] = {k: v for k, v in data[SECTION_STREAMING].items() if v not in ("", [])}
     data[SECTION_STEAM][CONF_API_KEY] = api_key
     data[SECTION_STEAM][CONF_STEAM_ID] = steam_id
     data[SECTION_STEAM][CONF_OVERFLOW_DRIVE] = data[SECTION_STEAM][CONF_OVERFLOW_DRIVE] or "none"
@@ -212,6 +216,10 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_STREAM_ENTITY: "",
         CONF_LAUNCH_WAITS: False,
         CONF_WAIT_MINUTES: 5,
+        CONF_TVS: [],
+        CONF_APP_SOURCE: "",
+        CONF_START_ACTION: "",
+        CONF_STOP_ACTION: "",
     }
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
     entry.add_to_hass(hass)
@@ -236,6 +244,10 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_STREAM_ENTITY: "input_boolean.remote_play",
         CONF_LAUNCH_WAITS: True,
         CONF_WAIT_MINUTES: 10,
+        CONF_TVS: [],
+        CONF_APP_SOURCE: "",
+        CONF_START_ACTION: "",
+        CONF_STOP_ACTION: "",
     }
     assert isinstance(result["data"][SECTION_STREAMING][CONF_WAIT_MINUTES], int)
 
@@ -256,7 +268,57 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_STREAM_ENTITY: "",
         CONF_LAUNCH_WAITS: True,
         CONF_WAIT_MINUTES: 10,
+        CONF_TVS: [],
+        CONF_APP_SOURCE: "",
+        CONF_START_ACTION: "",
+        CONF_STOP_ACTION: "",
     }
+
+
+async def test_options_stream_tvs(hass: HomeAssistant) -> None:
+    """TVs, app or source and the start and stop actions: saved as entered (a TV only once, the
+    source without spaces around it), shown again, and emptied fields are saved empty."""
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    form = _form_input()
+    form[SECTION_STREAMING] = {
+        CONF_STREAMING_ENABLED: True,
+        CONF_LAUNCH_WAITS: False,
+        CONF_WAIT_MINUTES: 5,
+        CONF_TVS: ["media_player.living_room", "media_player.bedroom", "media_player.living_room"],
+        CONF_APP_SOURCE: " Moonlight ",
+        CONF_START_ACTION: "script.tv_stream_start",
+        CONF_STOP_ACTION: "script.tv_stream_stop",
+    }
+    with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    saved = result["data"][SECTION_STREAMING]
+    assert saved[CONF_TVS] == ["media_player.living_room", "media_player.bedroom"]
+    assert saved[CONF_APP_SOURCE] == "Moonlight"
+    assert saved[CONF_START_ACTION] == "script.tv_stream_start"
+    assert saved[CONF_STOP_ACTION] == "script.tv_stream_stop"
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    shown = _shown(result, SECTION_STREAMING)
+    assert shown[CONF_TVS] == ["media_player.living_room", "media_player.bedroom"]
+    assert shown[CONF_APP_SOURCE] == "Moonlight"
+    assert shown[CONF_START_ACTION] == "script.tv_stream_start"
+    assert shown[CONF_STOP_ACTION] == "script.tv_stream_stop"
+    form = _form_input(options=dict(entry.options))
+    for key in (CONF_TVS, CONF_APP_SOURCE, CONF_START_ACTION, CONF_STOP_ACTION):
+        del form[SECTION_STREAMING][key]
+    with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    saved = result["data"][SECTION_STREAMING]
+    assert (saved[CONF_TVS], saved[CONF_APP_SOURCE], saved[CONF_START_ACTION], saved[CONF_STOP_ACTION]) == (
+        [],
+        "",
+        "",
+        "",
+    )
 
 
 async def test_options_launch_unlocked(hass: HomeAssistant) -> None:
@@ -367,7 +429,12 @@ async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -
             },
             SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: "mobile_app_phone"},
             SECTION_STEAM: {CONF_OVERFLOW_DRIVE: "e"},
-            SECTION_STREAMING: {CONF_STREAMING_ENABLED: True, CONF_STREAM_ENTITY: "input_boolean.remote_play"},
+            SECTION_STREAMING: {
+                CONF_STREAMING_ENABLED: True,
+                CONF_STREAM_ENTITY: "input_boolean.remote_play",
+                CONF_TVS: ["media_player.living_room"],
+                CONF_START_ACTION: "script.tv_stream_start",
+            },
         }
     )
     MockConfigEntry(domain=DOMAIN, data={}, options=first_options).add_to_hass(hass)

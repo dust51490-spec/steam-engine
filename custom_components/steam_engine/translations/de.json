@@ -111,13 +111,21 @@
               "enabled": "Streaming nutzen",
               "launch_waits": "Spiel starten wartet auf den Stream, wenn der PC dafür geweckt wird",
               "wait_minutes": "So lange auf die Stream-Verbindung warten",
-              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
+              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)",
+              "tvs": "Fernseher",
+              "app_source": "App oder Quelle am Fernseher (optional)",
+              "start_action": "Start-Aktion (optional)",
+              "stop_action": "Stopp-Aktion (optional)"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
               "launch_waits": "Braucht „Streaming nutzen“. Muss der PC für einen Spielstart eingeschaltet werden, startet das Spiel erst, wenn ein Stream zum PC verbunden ist (Moonlight, Steam Link), und erscheint so am Fernseher; ohne Stream rechtzeitig startet es nicht. Ohne Sunshine oder Apollo und ohne eigenen Stream-Sensor startet das Spiel wie gewohnt. Am besten zusammen mit „Spiele ohne Sperre starten“: Ein gesperrter PC ist über den Stream nicht erreichbar.",
               "wait_minutes": "Braucht „Streaming nutzen“ und die Option darüber. 1 bis 15 Minuten.",
-              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
+              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst.",
+              "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
+              "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
+              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc und appid.",
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc und appid. Spiel und PC werden dabei nie beendet."
             }
           }
         }
@@ -239,13 +247,21 @@
               "enabled": "Streaming nutzen",
               "launch_waits": "Spiel starten wartet auf den Stream, wenn der PC dafür geweckt wird",
               "wait_minutes": "So lange auf die Stream-Verbindung warten",
-              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
+              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)",
+              "tvs": "Fernseher",
+              "app_source": "App oder Quelle am Fernseher (optional)",
+              "start_action": "Start-Aktion (optional)",
+              "stop_action": "Stopp-Aktion (optional)"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
               "launch_waits": "Braucht „Streaming nutzen“. Muss der PC für einen Spielstart eingeschaltet werden, startet das Spiel erst, wenn ein Stream zum PC verbunden ist (Moonlight, Steam Link), und erscheint so am Fernseher; ohne Stream rechtzeitig startet es nicht. Ohne Sunshine oder Apollo und ohne eigenen Stream-Sensor startet das Spiel wie gewohnt. Am besten zusammen mit „Spiele ohne Sperre starten“: Ein gesperrter PC ist über den Stream nicht erreichbar.",
               "wait_minutes": "Braucht „Streaming nutzen“ und die Option darüber. 1 bis 15 Minuten.",
-              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
+              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst.",
+              "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
+              "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
+              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc und appid.",
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc und appid. Spiel und PC werden dabei nie beendet."
             }
           }
         }
@@ -384,13 +400,21 @@
               "enabled": "Streaming nutzen",
               "launch_waits": "Spiel starten wartet auf den Stream, wenn der PC dafür geweckt wird",
               "wait_minutes": "So lange auf die Stream-Verbindung warten",
-              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
+              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)",
+              "tvs": "Fernseher",
+              "app_source": "App oder Quelle am Fernseher (optional)",
+              "start_action": "Start-Aktion (optional)",
+              "stop_action": "Stopp-Aktion (optional)"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
               "launch_waits": "Braucht „Streaming nutzen“. Muss der PC für einen Spielstart eingeschaltet werden, startet das Spiel erst, wenn ein Stream zum PC verbunden ist (Moonlight, Steam Link), und erscheint so am Fernseher; ohne Stream rechtzeitig startet es nicht. Ohne Sunshine oder Apollo und ohne eigenen Stream-Sensor startet das Spiel wie gewohnt. Am besten zusammen mit „Spiele ohne Sperre starten“: Ein gesperrter PC ist über den Stream nicht erreichbar.",
               "wait_minutes": "Braucht „Streaming nutzen“ und die Option darüber. 1 bis 15 Minuten.",
-              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
+              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst.",
+              "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
+              "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
+              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc und appid.",
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc und appid. Spiel und PC werden dabei nie beendet."
             }
           }
         }
@@ -533,6 +557,42 @@
         "pc": {
           "name": "PC",
           "description": "Nur bei mehreren PCs an einem Home Assistant: der Name des PCs (wie am PC eingerichtet). Leer: der einzige PC oder der PC ohne Namen."
+        },
+        "target": {
+          "name": "Ziel",
+          "description": "Nur mit Streaming und Fernsehern: pc (Standard) oder ein Fernseher der Einstellungsseite; auf einem Fernseher startet das Spiel in einem Stream dorthin (siehe Stream starten). Ohne startet das Spiel auf dem PC, egal was bei „Spielen auf“ gewählt ist."
+        }
+      }
+    },
+    "stream_start": {
+      "name": "Stream starten",
+      "description": "Nur mit eingeschaltetem Streaming: schaltet den Fernseher ein und weckt den PC bei Bedarf (ohne Sperre nach der Anmeldung), führt die Start-Aktion aus und wartet auf die Stream-Verbindung; mit appid startet danach das Spiel im Stream. Antwort: connected, sent (mit appid), reason.",
+      "fields": {
+        "media_player": {
+          "name": "Fernseher",
+          "description": "Ein Fernseher der Einstellungsseite. Leer: der bei „Stream auf“ gewählte."
+        },
+        "appid": {
+          "name": "App-ID",
+          "description": "Optional: das Spiel, das startet, sobald der Stream verbunden ist."
+        },
+        "pc": {
+          "name": "PC",
+          "description": "Nur bei mehreren PCs an einem Home Assistant: der Name des PCs (wie am PC eingerichtet). Leer: der einzige PC oder der PC ohne Namen."
+        }
+      }
+    },
+    "stream_stop": {
+      "name": "Stream beenden",
+      "description": "Führt die Stopp-Aktion aus, sonst wird der Fernseher ausgeschaltet. Das Spiel läuft weiter und der PC bleibt an (die automatische Abschaltung entscheidet später). Antwort: stopped, reason.",
+      "fields": {
+        "media_player": {
+          "name": "Fernseher",
+          "description": "Der Fernseher, der ausgeschaltet wird. Leer: der des letzten Stream-Starts."
+        },
+        "pc": {
+          "name": "PC",
+          "description": "Nur bei mehreren PCs an einem Home Assistant: der Name des PCs (wie am PC eingerichtet). Leer: der einzige PC oder der PC ohne Namen."
         }
       }
     },
@@ -611,6 +671,12 @@
       },
       "launch_game": {
         "name": "Spiel starten"
+      },
+      "stream_start": {
+        "name": "Stream starten"
+      },
+      "stream_stop": {
+        "name": "Stream beenden"
       }
     },
     "select": {
@@ -619,6 +685,12 @@
       },
       "installed_game": {
         "name": "Installiertes Spiel"
+      },
+      "stream_on": {
+        "name": "Stream auf"
+      },
+      "play_on": {
+        "name": "Spielen auf"
       }
     },
     "sensor": {
@@ -683,6 +755,12 @@
     },
     "pc_needed": {
       "message": "Es gibt mehrere PCs ({pcs}): im Feld PC angeben, welcher gemeint ist."
+    },
+    "streaming_off": {
+      "message": "Streaming ist ausgeschaltet (Steam Engine > Konfigurieren > Streaming)."
+    },
+    "unknown_tv": {
+      "message": "{tv} gehört nicht zu den Fernsehern der Steam Engine (Konfigurieren > Streaming)."
     }
   },
   "issues": {

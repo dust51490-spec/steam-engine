@@ -109,11 +109,12 @@ from .game_size import known_game_bytes
 from .parts import Part, start_task, wait_until
 from .pc_power import PcPower
 from .pc import UNNAMED, PcNames
-from .push import TAG_LAUNCH, TAG_MOVE, TAG_PROGRESS, TAG_UNINSTALL, send_push
+from .push import TAG_LAUNCH, TAG_MOVE, TAG_PROGRESS, TAG_STREAM, TAG_UNINSTALL, send_push
 from .space import drive_letter, drives_of, find_drive, needed_gb
 from .steam_move import SteamMove
 from .steam_progress import SteamProgress
 from .steam_updates import EVENT_CHECK_DONE, SteamUpdates
+from .stream_tv import TARGET_PC, StreamTvs
 from .texts import Texts
 from .values import number
 
@@ -124,6 +125,8 @@ SEND_TRIES = 3
 SEND_WAIT = timedelta(seconds=60)  # per try: the agent must report a state of the job
 # A clear of the launch note the broker did not take is sent again after this time
 LAUNCH_NOTE_RETRY = timedelta(minutes=1)
+# The app ID of the note for the lock script when a stream starts without a game
+NO_GAME = "0"
 QUEUE_DELAY = 20  # seconds after the end of a job before the queue moves on (unless a job starts)
 # Seconds after an end naming a running game the agent does not show yet: it reads the running game
 # once a round (20 s), so it shows it by then; one closed before that it never shows
@@ -187,12 +190,14 @@ class SteamJobs(Part):
         agent: AgentEntities,
         hours: ActiveHours,
         move: SteamMove,
+        tvs: StreamTvs,
         names: PcNames = UNNAMED,
     ) -> None:
         super().__init__(hass)
         self.names = names
         self._entry = entry
         self.move = move
+        self.tvs = tvs
         self.tx = Texts(hass)
         self.agent = agent
         self.hours = hours
@@ -203,14 +208,15 @@ class SteamJobs(Part):
         self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
         # Start a game on a switched-off PC without the lock at logon (see async_launch)
         self.launch_unlocked = bool(options[SECTION_PC][CONF_LAUNCH_UNLOCKED])
-        # A start that has to wake the PC waits this long for a stream (None: it starts at once)
+        # How long a start waits for a stream; a start that has to wake the PC waits only with the
+        # option launch_waits (stream_wait None: it starts at once)
         streaming = options[SECTION_STREAMING]
+        self.stream_timeout = timedelta(minutes=int(streaming[CONF_WAIT_MINUTES]))
         self.stream_wait: timedelta | None = (
-            timedelta(minutes=int(streaming[CONF_WAIT_MINUTES]))
-            if streaming[CONF_STREAMING_ENABLED] and streaming[CONF_LAUNCH_WAITS]
-            else None
+            self.stream_timeout if streaming[CONF_STREAMING_ENABLED] and streaming[CONF_LAUNCH_WAITS] else None
         )
         self.launch_wait = ""  # the game whose start waits for a stream right now (for the card)
+        self._stream_starting = False  # a stream start runs (async_stream_start)
         overflow = str(options[SECTION_STEAM].get(CONF_OVERFLOW_DRIVE) or "")
         self.overflow_drive = overflow if protocol.valid_drive(overflow) else ""
         self._note_timer: CALLBACK_TYPE | None = None
@@ -1191,7 +1197,7 @@ class SteamJobs(Part):
 
     # --- launch ----------------------------------------------------------------------------
 
-    async def async_launch(self, appid: str) -> dict[str, Any]:
+    async def async_launch(self, appid: str, target: str | None = None) -> dict[str, Any]:
         """Start a game on the PC (steam://rungameid through the agent), waking the PC first. Steam
         starts itself if it does not run yet. Not while a game runs.
 
@@ -1203,7 +1209,10 @@ class SteamJobs(Part):
         With the option "game start waits for the stream" (streaming switched on) a start that has
         to wake the PC sends the command only once a stream is connected and SETTLE old (stream.py),
         within wait_minutes; without one in time nothing starts (stream_not_connected, a push). An
-        unload during the wait ends it quietly (cancelled). Without any stream detection, or with the PC already on, it starts as usual."""
+        unload during the wait ends it quietly (cancelled). Without any stream detection, or with the PC already on, it starts as usual.
+
+        With a TV as target (steam_engine.launch with target, the card) the game starts in a stream to
+        that TV (async_stream_start). Without a target, or with "pc", none of that."""
         appid = str(appid).strip()
         if not protocol.valid_appid(appid):
             return {"sent": False, "reason": "invalid_appid"}
@@ -1211,6 +1220,8 @@ class SteamJobs(Part):
             return {"sent": False, "reason": "game_running"}
         if self.move.active:
             return {"sent": False, "reason": "moving"}  # Steam is closed for a moment during a move
+        if target and target != TARGET_PC:
+            return await self.async_stream_start(target, appid)
         noted = woken = False
 
         async def before_wake() -> None:
@@ -1250,17 +1261,126 @@ class SteamJobs(Part):
             if noted:
                 await self._clear_launch_note()
 
-    async def _wait_for_stream(self, appid: str, timeout: timedelta) -> bool:
-        """Wait until a stream is connected and settled; the card shows the wait (launch_wait)."""
+    async def _wait_for_stream(
+        self, appid: str, timeout: timedelta, cancelled: Callable[[], bool] = lambda: False
+    ) -> bool:
+        """Wait until a stream is connected, and settled for a game; the card shows the wait of a
+        game (launch_wait). True at once after an unload (stream.stopped) or when cancelled."""
+        stream = self.power.stream
+        if not appid:
+            return await wait_until(lambda: stream.stopped or cancelled() or stream.connected, timeout)
         self.launch_wait = appid
         self._notify_listeners()
         try:
-            stream = self.power.stream
-            return await wait_until(lambda: stream.stopped or stream.settled(), timeout)
+            return await wait_until(lambda: stream.stopped or cancelled() or stream.settled(), timeout)
         finally:
             if self.launch_wait == appid:
                 self.launch_wait = ""
                 self._notify_listeners()
+
+    async def async_stream_start(self, media_player: str | None = None, appid: str | None = None) -> dict[str, Any]:
+        """Start a stream to a TV (the one asked for, else the one chosen in stream_on; none without
+        TVs) and, with appid, the game in it. Answer: connected (a stream is connected), with appid
+        sent (the game was started), and reason when something did not happen.
+
+        A game goes into a stream that is connected already once that is SETTLE old. Otherwise the
+        TV is switched on (stream_tv.py) while the PC is woken if it is off: with the note for the
+        lock script whatever the option launch_unlocked says, as the stream was asked for and a locked
+        PC cannot open Big Picture in it, and with the wake flag (pc_power.py). Once the agent and the
+        TV are ready (a push when the TV does not come, the rest goes on) the start action runs, then
+        it waits up to wait_minutes for the stream (a push when none comes) and starts the game;
+        without a stream nothing starts. Without any stream detection it does not wait: a game
+        starts at once (Steam Link and others show it in the stream), without one the answer is
+        no_stream_detection. A move stops it (Steam is closed for a moment). While a game runs the
+        stream still starts, without the game (game_running). One start at a time (stream_starting);
+        a stop meanwhile (stream_tv.py) ends it quietly (cancelled)."""
+        game = str(appid).strip() if appid is not None else ""
+        stream = self.power.stream
+
+        def answer(reason: str = "", sent: bool = False) -> dict[str, Any]:
+            result: dict[str, Any] = {"connected": stream.connected}
+            if appid is not None:
+                result["sent"] = sent
+            if reason:
+                result["reason"] = reason
+            return result
+
+        if appid is not None and not protocol.valid_appid(game):
+            return answer("invalid_appid")
+        if self.move.active:
+            return answer("moving")
+        if self._stream_starting:
+            return answer("stream_starting")
+        # The stream starts anyway; the game that runs shows in it
+        skipped = "game_running" if game and self.game_running() else ""
+        if skipped:
+            game = ""
+        tv = media_player or self.tvs.stream_on
+        stops = self.tvs.stops
+
+        def stopped() -> bool:
+            return self.tvs.stops != stops
+
+        title, tag, icon = (
+            ("launch_failed_title", TAG_LAUNCH, "mdi:gamepad-variant-outline")
+            if game
+            else ("stream_failed_title", TAG_STREAM, "mdi:television-off")
+        )
+        noted = False
+
+        async def before_wake() -> None:
+            nonlocal noted
+            if not noted:
+                noted = await self._set_launch_note(game or NO_GAME)
+
+        tv_on: asyncio.Task[bool] | None = None
+        self._stream_starting = True
+        try:
+            if not (game and stream.connected):
+                if tv:
+                    tv_on = asyncio.create_task(self.tvs.async_turn_on(tv))
+                if not stream.connected and not await self._agent_ready(title, tag, icon, before_wake):
+                    return answer("agent_offline")
+                tv_ready = tv_on is None or await tv_on
+                if stopped():
+                    return answer("cancelled")
+                if not tv_ready:
+                    self._push_failed(
+                        "stream_tv_title",
+                        self.tx("stream_tv_unavailable", tv=self.tvs.name(tv)),
+                        TAG_STREAM,
+                        "mdi:television-off",
+                    )
+                if self.tvs.start_action:
+                    await self.tvs.async_run(self.tvs.start_action, tv, game)
+            if not stream.detects:
+                if not game:
+                    return answer(skipped or "no_stream_detection")
+            else:
+                connected = await self._wait_for_stream(game, self.stream_timeout, stopped)
+                if stream.stopped or stopped():
+                    return answer("cancelled")  # unloaded (a reload) or stopped during the wait
+                if not connected:
+                    self._push_failed(title, self.tx("stream_not_connected"), tag, icon)
+                    return answer("stream_not_connected")
+            if not game:
+                _LOGGER.info("Stream connected (%s)", tv or "no TV")
+                return answer(skipped)
+            # Checked again: the wait may have taken minutes
+            if self.game_running():
+                return answer("game_running")
+            if self.move.active:
+                return answer("moving")
+            if not await self._try_publish(f"launch:{game}"):
+                return answer("publish_failed")
+            _LOGGER.info("Game %s started in the stream (%s)", game, tv or "no TV")
+            return answer(sent=True)
+        finally:
+            self._stream_starting = False
+            if tv_on is not None and not tv_on.done():
+                tv_on.cancel()
+            if noted:
+                await self._clear_launch_note()
 
     async def _publish_launch_note(self, payload: str) -> bool:
         try:

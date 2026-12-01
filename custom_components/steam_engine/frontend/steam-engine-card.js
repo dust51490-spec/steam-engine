@@ -80,6 +80,10 @@ export const TEXTS = {
     pc_shutdown: 'Shut down the PC',
     pc_restart: 'Restart the PC',
     pc_lock: 'Lock the PC',
+    pc_stream: 'Start a stream on {name}',
+    pc_stream_stop: 'End the stream',
+    pick_stream_on: 'Stream on',
+    pick_play_on: 'Play on',
     action_shutdown: 'Shut down',
     action_restart: 'Restart',
     confirm_shutdown_title: 'Shut down the PC?',
@@ -222,6 +226,10 @@ export const TEXTS = {
     confirm_pc_off: 'The PC is switched on for it.',
     msg_waking: 'Switching the PC on for {name} …',
     msg_stream_wait: 'Waiting for a stream for {name}: open Moonlight or Steam Link on the TV and pick the PC …',
+    msg_stream_starting: 'Starting the stream on {name} …',
+    msg_stream_connected: 'Stream on {name} connected',
+    msg_stream_no_detection: '{name} is switched on: open Moonlight or Steam Link there and pick the PC.',
+    msg_stream_stopped: 'Stream ended',
     msg_install_sent: 'Installation of {name} started',
     msg_update_sent: 'Update of {name} started',
     msg_uninstall_sent: 'Uninstalling {name} started',
@@ -246,7 +254,11 @@ export const TEXTS = {
     reason_game_running: 'a game is running',
     reason_agent_offline: 'the Steam agent on the PC cannot be reached',
     reason_stream_not_connected: 'no stream connected (open Moonlight or Steam Link on the TV and pick the PC)',
-    reason_cancelled: 'the integration was reloaded during the wait',
+    reason_stream_tv_unavailable: 'the TV did not switch on',
+    reason_no_stream_detection: 'no stream detection (neither Sunshine or Apollo nor an own stream sensor)',
+    reason_no_tv: 'no TV switched on from Home Assistant since its restart',
+    reason_cancelled: 'ended during the wait (stream ended or integration reloaded)',
+    reason_stream_starting: 'a stream is starting already',
     reason_already_queued: 'already in the running job or the queue',
     reason_already_sent: 'sent a moment ago already',
     reason_publish_failed: 'the command could not be sent over MQTT',
@@ -309,6 +321,8 @@ export const TEXTS = {
     btn_shutdown: 'Shut down',
     btn_restart: 'Restart',
     btn_lock: 'Lock',
+    btn_stream: 'Stream',
+    btn_stream_stop: 'End stream',
     btn_close_games: 'Close games',
     chip_downloading: 'Downloading {percent} %',
     chip_steam_downloading: 'Steam downloading',
@@ -354,6 +368,10 @@ export const TEXTS = {
     pc_shutdown: 'PC herunterfahren',
     pc_restart: 'PC neu starten',
     pc_lock: 'PC sperren',
+    pc_stream: 'Stream auf {name} starten',
+    pc_stream_stop: 'Stream beenden',
+    pick_stream_on: 'Stream auf',
+    pick_play_on: 'Spielen auf',
     action_shutdown: 'Herunterfahren',
     action_restart: 'Neu starten',
     confirm_shutdown_title: 'PC herunterfahren?',
@@ -496,6 +514,10 @@ export const TEXTS = {
     confirm_pc_off: 'Der PC wird dafür eingeschaltet.',
     msg_waking: 'PC wird für {name} eingeschaltet …',
     msg_stream_wait: 'Warte auf den Stream für {name}: am Fernseher Moonlight oder Steam Link öffnen und den PC wählen …',
+    msg_stream_starting: 'Stream auf {name} wird gestartet …',
+    msg_stream_connected: 'Stream auf {name} verbunden',
+    msg_stream_no_detection: '{name} ist eingeschaltet: dort Moonlight oder Steam Link öffnen und den PC wählen.',
+    msg_stream_stopped: 'Stream beendet',
     msg_install_sent: 'Installation von {name} gestartet',
     msg_update_sent: 'Update von {name} gestartet',
     msg_uninstall_sent: 'Deinstallation von {name} gestartet',
@@ -520,7 +542,11 @@ export const TEXTS = {
     reason_game_running: 'es läuft gerade ein Spiel',
     reason_agent_offline: 'der Steam-Agent auf dem PC ist nicht erreichbar',
     reason_stream_not_connected: 'kein Stream verbunden (am Fernseher Moonlight oder Steam Link öffnen und den PC wählen)',
-    reason_cancelled: 'die Integration wurde während des Wartens neu geladen',
+    reason_stream_tv_unavailable: 'der Fernseher hat sich nicht eingeschaltet',
+    reason_no_stream_detection: 'keine Stream-Erkennung (weder Sunshine oder Apollo noch ein eigener Stream-Sensor)',
+    reason_no_tv: 'seit dem Neustart von Home Assistant wurde kein Fernseher eingeschaltet',
+    reason_cancelled: 'während des Wartens beendet (Stream beendet oder Integration neu geladen)',
+    reason_stream_starting: 'ein Stream startet schon',
     reason_already_queued: 'schon im laufenden Auftrag oder in der Warteschlange',
     reason_already_sent: 'wurde gerade erst gesendet',
     reason_publish_failed: 'der Befehl konnte nicht über MQTT gesendet werden',
@@ -583,6 +609,8 @@ export const TEXTS = {
     btn_shutdown: 'Aus',
     btn_restart: 'Neustart',
     btn_lock: 'Sperren',
+    btn_stream: 'Stream',
+    btn_stream_stop: 'Stream beenden',
     btn_close_games: 'Spiele beenden',
     chip_downloading: 'Lädt {percent} %',
     chip_steam_downloading: 'Steam lädt',
@@ -1282,6 +1310,31 @@ export function moveResultOf(progress) {
   };
 }
 
+/** The choice of a target select (stream_on, play_on, only with streaming switched on and TVs):
+ * its options as { target, label } (target: the entity ID of a TV, 'pc' for the PC; label: the
+ * option the select shows) and the chosen target. null while the select is missing or unavailable. */
+export function targetChoice(state) {
+  if (!hasState(state)) return null;
+  const a = attrs(state);
+  const labels = Array.isArray(a.options) ? a.options : [];
+  const targets = Array.isArray(a.targets) ? a.targets : [];
+  if (!labels.length || labels.length !== targets.length) return null;
+  const options = labels.map((label, i) => ({ target: String(targets[i]), label: String(label) }));
+  const target = options.some((o) => o.target === String(a.target)) ? String(a.target) : options[0].target;
+  return { options, target };
+}
+
+/** The option of a choice that is chosen. */
+export function chosenOption(choice) {
+  return choice.options.find((o) => o.target === choice.target) || choice.options[0];
+}
+
+/** The data of steam_engine.launch: with a TV chosen in Play on its target, without (the PC, or
+ * streaming off) none, so the start is the one on the PC as before. */
+export function launchData(appid, playOn) {
+  return playOn && playOn.target !== 'pc' ? { appid, target: playOn.target } : { appid };
+}
+
 /** The game whose start waits for a stream (attribute launch_wait), '' when none. */
 export function launchWaitOf(progress) {
   const appid = attrs(progress).launch_wait;
@@ -1664,6 +1717,11 @@ export function buildModel(states, ids, timeZone = '', images = null) {
     free: freeSpace(st(agent.library_free)),
     names,
     images: imageMap,
+    // Streaming with TVs (null without): the TV of the button Stream, where a game starts, and
+    // whether a stream is connected (the button then ends it)
+    streamOn: targetChoice(st(own.stream_on)),
+    playOn: targetChoice(st(own.play_on)),
+    streamConnected: attrs(st(own.stream_on)).stream_connected === true,
   };
 }
 
@@ -1677,7 +1735,7 @@ export function watchedIds(ids) {
     agent.agent_online, agent.steam_downloading, agent.game_running, agent.restart_button,
     agent.lock_button, own.auto_off_enabled, own.safe_to_shut_down, own.plugin_busy,
     agent.steam_running, agent.last_input, agent.network, agent.history, agent.shutdown_button,
-    agent.close_games_button,
+    agent.close_games_button, own.stream_on, own.play_on,
   ].filter(Boolean);
 }
 
@@ -2300,6 +2358,12 @@ export function responseMessage(lang, action, name, response) {
     if (typeof r[action] === 'boolean') return null;
     return { type: 'error', text: t(lang, 'msg_rejected', { name, reason: reasonText(lang, r.reason) }), track: false };
   }
+  if (action === 'stream') {
+    if (r.connected === true) return { type: 'success', text: t(lang, 'msg_stream_connected', { name }), track: false };
+    // Nothing on the PC tells when a stream connects: the TV is on, the rest is up to the user
+    if (r.reason === 'no_stream_detection') return { type: 'info', text: t(lang, 'msg_stream_no_detection', { name }), track: false };
+  }
+  if (action === 'stream_stop' && r.stopped === true) return { type: 'success', text: t(lang, 'msg_stream_stopped'), track: false };
   if (r.queued === true) return { type: 'success', text: t(lang, 'msg_queued', { name }), track: true };
   if (r.sent === true) return { type: 'success', text: t(lang, SENT_KEYS[action] || 'msg_install_sent', { name }), track: action !== 'launch' };
   if (r.reason) return { type: 'error', text: t(lang, 'msg_rejected', { name, reason: reasonText(lang, r.reason) }), track: false };
@@ -2674,6 +2738,33 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .ib.plain { background: transparent; color: var(--se-text2); }
 .ib.plain:hover { background: var(--se-surface-2); }
 .pill:disabled, .ib:disabled, .cb:disabled, .sw:disabled { cursor: default; opacity: 0.55; filter: none; transform: none; }
+/* a button with a choice inside (split): the action, and the choice as a native select on top of
+   its label */
+.split { padding: 0; gap: 0; overflow: hidden; }
+.split > .go {
+  appearance: none; border: 0; margin: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: inherit; min-width: 0;
+}
+.split > .go:disabled { cursor: default; opacity: 0.55; }
+.split .pick {
+  position: relative; display: flex; align-items: center; justify-content: center; min-width: 0;
+  font-size: 0.6875rem; font-weight: 500; --mdc-icon-size: 16px;
+}
+.split .pv { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.split select {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+  font-size: 16px; /* no zoom on phones */
+}
+.split .pick:focus-within { outline: 2px solid currentColor; outline-offset: -3px; border-radius: inherit; }
+.cb.split { justify-content: stretch; }
+.cb.split > .go { flex: 1; flex-direction: column; gap: 4px; padding: 6px 4px 2px; width: 100%; }
+.cb.split .pick { width: 100%; padding: 2px 4px 5px; color: var(--se-text2); }
+.pill.split { padding: 0; gap: 0; }
+.pill.split > .go { flex: 1; gap: 6px; min-height: inherit; padding: 0 8px 0 16px; border-radius: inherit; font-size: inherit; }
+.pill.split .pick {
+  align-self: stretch; max-width: 50%; padding: 0 10px 0 8px;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+}
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
 /* tabs */
@@ -2937,10 +3028,38 @@ function factIcon(f) {
   return f.warn && f.key === 'safe' ? 'mdi:alert-outline' : FACT_ICONS[f.key];
 }
 
-/** The PC buttons but the forced shut down, as tinted buttons with icon and short label. */
+/** A choice inside a button (the target selects): the chosen option and a menu mark, with a native
+ * select lying invisibly on top, so a tap opens the platform's own list (data-pick: the select's key). */
+function targetPicker(pick, choice, label) {
+  const options = choice.options.map((o) => `<option value="${escapeHtml(o.target)}"${o.target === choice.target ? ' selected' : ''}>${
+    escapeHtml(o.label)}</option>`).join('');
+  return `<label class="pick"><span class="pv" aria-hidden="true">${escapeHtml(chosenOption(choice).label)}</span>${icon('mdi:menu-down')}
+    <select data-pick="${pick}" data-key="pick:${pick}" aria-label="${escapeHtml(label)}">${options}</select></label>`;
+}
+
+/** The button Stream (streaming with TVs): starts a stream on the TV chosen in Stream on, with that
+ * choice inside the button when there are several TVs; while a stream is connected it ends it. */
+function streamButton(view) {
+  const { lang, m } = view;
+  const stop = m.streamConnected;
+  const key = stop ? 'stream_stop' : 'stream';
+  const busy = view.busy(key);
+  const label = stop ? t(lang, 'pc_stream_stop') : t(lang, 'pc_stream', { name: chosenOption(m.streamOn).label });
+  const inner = `${icon(busy ? 'mdi:loading' : (stop ? 'mdi:television-off' : 'mdi:television-play'), busy)}
+    <span aria-hidden="true">${escapeHtml(t(lang, stop ? 'btn_stream_stop' : 'btn_stream'))}</span>`;
+  const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}`;
+  if (stop || m.streamOn.options.length < 2) return `<button type="button" class="cb" ${act}>${inner}</button>`;
+  return `<div class="cb split"><button type="button" class="go" ${act}>${inner}</button>
+    ${targetPicker('stream_on', m.streamOn, t(lang, 'pick_stream_on'))}</div>`;
+}
+
+/** The PC buttons but the forced shut down, as tinted buttons with icon and short label; with TVs
+ * for streaming the button Stream after Lock. */
 function pcButtons(view, shown) {
   const lang = view.lang;
-  return ['wake', 'shutdown', 'restart', 'lock', 'close_games'].filter((a) => shown[a]).map((a) => {
+  const offered = (a) => (a === 'stream' ? !!view.m.streamOn : shown[a]);
+  return ['wake', 'shutdown', 'restart', 'lock', 'stream', 'close_games'].filter(offered).map((a) => {
+    if (a === 'stream') return streamButton(view);
     const key = `pc:${a}`;
     const busy = view.busy(key) || pcActionPending(view.m, a);
     const label = t(lang, `pc_${a}`);
@@ -3739,7 +3858,14 @@ const LIBRARY = {
         ${icon(busy ? 'mdi:loading' : mdi, busy)}<span>${escapeHtml(t(lang, labelKey))}</span></button>`;
     };
     const primary = [];
-    if (actions.includes('launch')) primary.push(button('launch', 'fill', 'mdi:play', 'action_launch'));
+    // With TVs for streaming: where the game starts, inside the button (Play on, for all games)
+    const playOn = view.m && view.m.playOn;
+    if (actions.includes('launch')) {
+      primary.push(playOn
+        ? `<div class="pill fill split" data-k="launch">${button('launch', 'go', 'mdi:play', 'action_launch')}
+          ${targetPicker('play_on', playOn, t(lang, 'pick_play_on'))}</div>`
+        : button('launch', 'fill', 'mdi:play', 'action_launch'));
+    }
     if (actions.includes('update')) primary.push(button('update', actions.includes('launch') ? 'quiet' : 'fill', 'mdi:update', 'action_update'));
     if (actions.includes('install')) primary.push(button('install', 'fill', 'mdi:download', 'action_install'));
     const rows = [];
@@ -4206,6 +4332,10 @@ function defineElements() {
         root.addEventListener('change', (ev) => {
           const target = ev.target;
           const request = this._confirm;
+          if (target && target.dataset && target.dataset.pick) {
+            this._pickTarget(target.dataset.pick, target.value);
+            return;
+          }
           if (!target || target.name !== 'drive' || !request || !['install', 'move'].includes(request.action)) return;
           request.drive = target.value;
           this._refreshDialog();
@@ -4581,7 +4711,18 @@ function defineElements() {
           this._run(`update:${appid}`, 'update', 'install', { appid }, [{ appid, name }]);
           break;
         case 'launch':
-          this._run(`launch:${appid}`, 'launch', 'launch', { appid }, [{ appid, name }]);
+          // Only the sheet shows Play on; a start from anywhere else is on the PC
+          this._run(`launch:${appid}`, 'launch', 'launch', launchData(appid, fromSheet && m ? m.playOn : null), [{ appid, name }]);
+          break;
+        case 'stream': {
+          // On the TV the button shows; the answer names it
+          if (!m || !m.streamOn) return;
+          const tv = chosenOption(m.streamOn);
+          this._run('stream', 'stream', 'stream_start', { media_player: tv.target }, [{ appid: '', name: tv.label }]);
+          break;
+        }
+        case 'stream_stop':
+          this._run('stream_stop', 'stream_stop', 'stream_stop', {}, [{ appid: '', name: t(this._lang, 'pc_stream_stop') }]);
           break;
         case 'auto': {
           const enabled = target.getAttribute('aria-checked') !== 'true';
@@ -4761,7 +4902,10 @@ function defineElements() {
       this._lastBody = '';
       this._renderBody();
       let waking = 0;
-      if (this._model && !this._model.pcOn && ['install', 'update', 'uninstall', 'launch', 'move'].includes(action)) {
+      if (action === 'stream') {
+        // Switching on the TV and the PC and waiting for the connection takes minutes
+        waking = this._addMessage('info', t(lang, 'msg_stream_starting', { name }), 0);
+      } else if (this._model && !this._model.pcOn && ['install', 'update', 'uninstall', 'launch', 'move'].includes(action)) {
         waking = this._addMessage('info', t(lang, 'msg_waking', { name }), 0);
       }
       // A move's end is told by the download progress sensor, a job's by the job state
@@ -4805,6 +4949,29 @@ function defineElements() {
         this._lastBody = '';
         this._renderBody();
         this._checkTracked();
+      }
+    }
+
+    /** A target picked inside a button (pick: stream_on or play_on): stored in the select of
+     * Home Assistant, so every device shows the same; the card follows its state. */
+    async _pickTarget(pick, target) {
+      const m = this._model;
+      const choice = m && (pick === 'stream_on' ? m.streamOn : m.playOn);
+      const option = choice && choice.options.find((o) => o.target === target);
+      const entityId = this._ids && this._ids.entities && this._ids.entities[pick];
+      if (!option || !entityId || !this._hass) return;
+      try {
+        await this._hass.callWS({
+          type: 'call_service',
+          domain: 'select',
+          service: 'select_option',
+          target: { entity_id: entityId },
+          service_data: { option: option.label },
+        });
+      } catch (err) {
+        this._addMessage('error', t(this._lang, 'msg_error', { name: t(this._lang, `pick_${pick}`), error: errorText(err) }));
+        // The select shows the choice that was not stored: back to the one that is
+        for (const select of this.shadowRoot.querySelectorAll(`select[data-pick="${pick}"]`)) select.value = choice.target;
       }
     }
 

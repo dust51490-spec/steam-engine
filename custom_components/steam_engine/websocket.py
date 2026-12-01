@@ -5,8 +5,9 @@ Entity IDs can be renamed by the user, so a card cannot rely on the default ones
 from the entity registry by unique ID (the same lookup the logic uses). Keys of "entities" are the
 keys of the unique IDs (<entry_id>_<key>, frozen), keys of "agent" the fields of AgentEntities plus
 the keys of CARD_AGENT_ENTITIES (library_free, lock_button, close_games_button).
-An agent entity that is not in the registry yet is answered with its default entity ID. The states
-themselves the card reads from hass.states as usual.
+An agent entity that is not in the registry yet is answered with its default entity ID, and so is
+a stream entity (stream_tv.py: only with streaming switched on and TVs), so a card shows them once
+they come without asking again. The states themselves the card reads from hass.states as usual.
 
 steam_engine/images: the image URLs the Steam store gave for the games the integration knows
 (steam_images.py), {"images": {"<appid>": {"header": "<url>", "capsule": "<url>"}}}. Only resolved
@@ -44,7 +45,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .agent_entities import PLATFORM as AGENT_PLATFORM
-from .const import DOMAIN
+from .const import DOMAIN, STREAM_ENTITY_KEYS
 from .game_size import async_game_sizes
 from .pc import CARD_AGENT_ENTITIES, entry_pc_names, pick_entry
 from .steam_images import images_signal
@@ -98,6 +99,8 @@ def ws_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         for item in er.async_entries_for_config_entry(registry, entry.entry_id)
         if item.unique_id.startswith(prefix)
     }
+    for key, domain in STREAM_ENTITY_KEYS.items():
+        own.setdefault(key, entry.runtime_data.names.own_entity_id(domain, key))
     agent = asdict(entry.runtime_data.agent)
     for key in CARD_AGENT_ENTITIES:
         unique_id, default_entity_id = entry.runtime_data.names.agent_entity(key)

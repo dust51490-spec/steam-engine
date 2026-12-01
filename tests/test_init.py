@@ -237,12 +237,15 @@ async def test_agent_down_hint_after_the_wait(hass: HomeAssistant) -> None:
 
 
 async def test_every_key_is_an_entity(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    """Each KEY_* of const.py is the unique ID key of one entity (own_entities.py relies on them)."""
+    """Each KEY_* of const.py is the unique ID key of one entity (own_entities.py relies on them);
+    the stream entities exist only with streaming and TVs (test_stream_tv.py)."""
     keys = [value for name, value in vars(const).items() if name.startswith("KEY_")]
-    assert len(keys) == 20
+    assert len(keys) == 24
+    assert set(const.STREAM_ENTITY_KEYS) <= set(keys)
     registry = er.async_get(hass)
     unique_ids = {e.unique_id for e in er.async_entries_for_config_entry(registry, entry.entry_id)}
-    assert {const.unique_id(entry.entry_id, key) for key in keys} == unique_ids
+    always = [key for key in keys if key not in const.STREAM_ENTITY_KEYS]
+    assert {const.unique_id(entry.entry_id, key) for key in always} == unique_ids
 
 
 async def test_actions_pick_the_pc(hass: HomeAssistant, entry: MockConfigEntry) -> None:

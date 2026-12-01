@@ -30,6 +30,7 @@ TAG_MOVE = UNNAMED.tag("steam_engine_move")  # start and result of moving a game
 # "not enough space" with its buttons and the pushes that follow them (no_space.py)
 TAG_NO_SPACE = UNNAMED.tag("steam_engine_no_space")
 TAG_LAUNCH = UNNAMED.tag("steam_engine_launch")
+TAG_STREAM = UNNAMED.tag("steam_engine_stream")  # a stream start without a game, a TV that did not switch on
 TAG_PURCHASE = UNNAMED.tag("steam_engine_new_purchase")
 
 

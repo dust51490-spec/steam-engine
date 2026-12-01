@@ -56,10 +56,13 @@ async def test_entities_by_unique_id(hass: HomeAssistant, hass_ws_client: WebSoc
     msg = await _entities(hass_ws_client, hass)
     assert msg["success"]
     own, agent = msg["result"]["entities"], msg["result"]["agent"]
-    assert len(own) == 20
+    assert len(own) == 24
     assert own["pc"] == ENTITY_PC
     assert own["updates"] == UPDATES_SENSOR_ENTITY_ID
     assert own["installed_game"] == ENTITY_INSTALLED_GAME
+    # Streaming off: the stream entities with their default entity IDs (the card waits for them)
+    assert own["stream_on"] == "select.steam_engine_stream_on"
+    assert own["play_on"] == "select.steam_engine_play_on"
     # The agent has not reported: its default entity IDs
     assert agent["library"] == "sensor.steam_pc_library"
     assert agent["library_free"] == "sensor.steam_pc_library_free"

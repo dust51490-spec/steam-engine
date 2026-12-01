@@ -119,6 +119,40 @@ launch:
       example: "440"
       selector:
         text:
+    target:
+      required: false
+      example: "media_player.living_room_tv"
+      selector:
+        text:
+stream_start:
+  fields:
+    pc:
+      required: false
+      example: "Kids PC"
+      selector:
+        text:
+    media_player:
+      required: false
+      selector:
+        entity:
+          domain: media_player
+    appid:
+      required: false
+      example: "440"
+      selector:
+        text:
+stream_stop:
+  fields:
+    pc:
+      required: false
+      example: "Kids PC"
+      selector:
+        text:
+    media_player:
+      required: false
+      selector:
+        entity:
+          domain: media_player
 set_auto_update:
   fields:
     pc:

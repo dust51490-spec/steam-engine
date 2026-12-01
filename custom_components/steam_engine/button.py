@@ -1,8 +1,11 @@
-"""Buttons that install, uninstall or start the game picked in the matching select (select.py).
+"""Buttons that install, uninstall or start the game picked in the matching select (select.py),
+and with TVs for streaming (stream_tv.py) the buttons that start and stop a stream.
 
-They start the same jobs as the actions steam_engine.install, steam_engine.uninstall and
-steam_engine.launch, without waiting for the PC to wake (up to 6 min), and clear the pick. The job
-belongs to the config entry: a reload cancels it, and its errors are logged (parts.start_task).
+They start the same jobs as the actions steam_engine.install, steam_engine.uninstall,
+steam_engine.launch (always on the PC), steam_engine.stream_start (to the TV chosen in stream_on)
+and steam_engine.stream_stop, without waiting for the PC to wake (up to 6 min), and clear the pick.
+The job belongs to the config entry: a reload cancels it, and its errors are logged
+(parts.start_task).
 """
 
 from __future__ import annotations
@@ -20,9 +23,13 @@ from .const import (
     DOMAIN,
     ENTITY_INSTALL_GAME,
     ENTITY_LAUNCH_GAME,
+    ENTITY_STREAM_START,
+    ENTITY_STREAM_STOP,
     ENTITY_UNINSTALL_GAME,
     KEY_INSTALL_GAME,
     KEY_LAUNCH_GAME,
+    KEY_STREAM_START,
+    KEY_STREAM_STOP,
     KEY_UNINSTALL_GAME,
 )
 from .entity import SteamEngineEntity
@@ -36,19 +43,20 @@ Action = Callable[[SteamJobs, str], Coroutine[Any, Any, Any]]
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities(
-        [
-            GameButton(
-                entry, KEY_INSTALL_GAME, PICK_INSTALL, ENTITY_INSTALL_GAME, "mdi:download",
-                lambda jobs, appid: jobs.async_install([appid]),
-            ),
-            GameButton(
-                entry, KEY_UNINSTALL_GAME, PICK_INSTALLED, ENTITY_UNINSTALL_GAME, "mdi:trash-can-outline",
-                lambda jobs, appid: jobs.async_uninstall(appid),
-            ),
-            LaunchButton(entry),
-        ]
-    )
+    buttons: list[ButtonEntity] = [
+        GameButton(
+            entry, KEY_INSTALL_GAME, PICK_INSTALL, ENTITY_INSTALL_GAME, "mdi:download",
+            lambda jobs, appid: jobs.async_install([appid]),
+        ),
+        GameButton(
+            entry, KEY_UNINSTALL_GAME, PICK_INSTALLED, ENTITY_UNINSTALL_GAME, "mdi:trash-can-outline",
+            lambda jobs, appid: jobs.async_uninstall(appid),
+        ),
+        LaunchButton(entry),
+    ]
+    if entry.runtime_data.tvs.tvs:
+        buttons += [StreamStartButton(entry), StreamStopButton(entry)]
+    async_add_entities(buttons)
 
 
 class GameButton(SteamEngineEntity, ButtonEntity):
@@ -93,3 +101,33 @@ class LaunchButton(GameButton):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="game_running")
         if self._jobs.move.active:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="moving")
+
+
+class StreamStartButton(SteamEngineEntity, ButtonEntity):
+    """stream_start: starts a stream to the TV chosen in stream_on (waking the PC); not while a game
+    is being moved."""
+
+    _attr_icon = "mdi:television-play"
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, KEY_STREAM_START, ENTITY_STREAM_START)
+        self._entry = entry
+        self._jobs = entry.runtime_data.jobs
+
+    async def async_press(self) -> None:
+        if self._jobs.move.active:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="moving")
+        start_task(self.hass, self._entry, self._jobs.async_stream_start(), KEY_STREAM_START)
+
+
+class StreamStopButton(SteamEngineEntity, ButtonEntity):
+    """stream_stop: the stop action, else turns off the TV of the last stream start."""
+
+    _attr_icon = "mdi:television-off"
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        super().__init__(entry, KEY_STREAM_STOP, ENTITY_STREAM_STOP)
+        self._tvs = entry.runtime_data.tvs
+
+    async def async_press(self) -> None:
+        await self._tvs.async_stop_stream()

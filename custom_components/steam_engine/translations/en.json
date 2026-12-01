@@ -111,13 +111,21 @@
               "enabled": "Use streaming",
               "launch_waits": "Game start waits for the stream when the PC is woken for it",
               "wait_minutes": "Wait this long for the stream to connect",
-              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)"
+              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)",
+              "tvs": "TVs",
+              "app_source": "App or source on the TV (optional)",
+              "start_action": "Start action (optional)",
+              "stop_action": "Stop action (optional)"
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
               "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
               "wait_minutes": "Needs *Use streaming* and the option above. 1 to 15 minutes.",
-              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself."
+              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
+              "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
+              "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
+              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc and appid.",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc and appid. The game and the PC are never stopped by this."
             }
           }
         }
@@ -239,13 +247,21 @@
               "enabled": "Use streaming",
               "launch_waits": "Game start waits for the stream when the PC is woken for it",
               "wait_minutes": "Wait this long for the stream to connect",
-              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)"
+              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)",
+              "tvs": "TVs",
+              "app_source": "App or source on the TV (optional)",
+              "start_action": "Start action (optional)",
+              "stop_action": "Stop action (optional)"
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
               "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
               "wait_minutes": "Needs *Use streaming* and the option above. 1 to 15 minutes.",
-              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself."
+              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
+              "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
+              "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
+              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc and appid.",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc and appid. The game and the PC are never stopped by this."
             }
           }
         }
@@ -384,13 +400,21 @@
               "enabled": "Use streaming",
               "launch_waits": "Game start waits for the stream when the PC is woken for it",
               "wait_minutes": "Wait this long for the stream to connect",
-              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)"
+              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)",
+              "tvs": "TVs",
+              "app_source": "App or source on the TV (optional)",
+              "start_action": "Start action (optional)",
+              "stop_action": "Stop action (optional)"
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
               "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
               "wait_minutes": "Needs *Use streaming* and the option above. 1 to 15 minutes.",
-              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself."
+              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
+              "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
+              "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
+              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc and appid.",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc and appid. The game and the PC are never stopped by this."
             }
           }
         }
@@ -533,6 +557,42 @@
         "pc": {
           "name": "PC",
           "description": "Only with several PCs on one Home Assistant: the name of the PC (as set on the PC). Empty: the only PC, or the PC without a name."
+        },
+        "target": {
+          "name": "Target",
+          "description": "Only with streaming and TVs: pc (the default) or a TV of the settings page; on a TV the game starts in a stream to it (see Start stream). Without it the game starts on the PC, whatever is chosen in Play on."
+        }
+      }
+    },
+    "stream_start": {
+      "name": "Start stream",
+      "description": "Only with streaming switched on: switches the TV on and wakes the PC if needed (without the lock at logon), runs the start action and waits for the stream to connect; with appid the game then starts in the stream. Response: connected, sent (with appid), reason.",
+      "fields": {
+        "media_player": {
+          "name": "TV",
+          "description": "A TV of the settings page. Empty: the one chosen in Stream on."
+        },
+        "appid": {
+          "name": "App ID",
+          "description": "Optional: the game to start once the stream is connected."
+        },
+        "pc": {
+          "name": "PC",
+          "description": "Only with several PCs on one Home Assistant: the name of the PC (as set on the PC). Empty: the only PC, or the PC without a name."
+        }
+      }
+    },
+    "stream_stop": {
+      "name": "Stop stream",
+      "description": "Runs the stop action, else turns the TV off. The game keeps running and the PC stays on (auto off decides later). Response: stopped, reason.",
+      "fields": {
+        "media_player": {
+          "name": "TV",
+          "description": "The TV to turn off. Empty: the one of the last stream start."
+        },
+        "pc": {
+          "name": "PC",
+          "description": "Only with several PCs on one Home Assistant: the name of the PC (as set on the PC). Empty: the only PC, or the PC without a name."
         }
       }
     },
@@ -611,6 +671,12 @@
       },
       "launch_game": {
         "name": "Launch game"
+      },
+      "stream_start": {
+        "name": "Start stream"
+      },
+      "stream_stop": {
+        "name": "Stop stream"
       }
     },
     "select": {
@@ -619,6 +685,12 @@
       },
       "installed_game": {
         "name": "Installed game"
+      },
+      "stream_on": {
+        "name": "Stream on"
+      },
+      "play_on": {
+        "name": "Play on"
       }
     },
     "sensor": {
@@ -683,6 +755,12 @@
     },
     "pc_needed": {
       "message": "There are several PCs ({pcs}): say which one in the field PC."
+    },
+    "streaming_off": {
+      "message": "Streaming is switched off (Steam Engine > Configure > Streaming)."
+    },
+    "unknown_tv": {
+      "message": "{tv} is not one of the TVs of Steam Engine (Configure > Streaming)."
     }
   },
   "issues": {

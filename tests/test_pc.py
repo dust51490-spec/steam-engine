@@ -35,6 +35,10 @@ OWN_ENTITY_IDS = {
     "ENTITY_UNINSTALL_GAME": "button.steam_engine_uninstall_game",
     "ENTITY_LAUNCH_GAME": "button.steam_engine_launch_game",
     "ENTITY_AUTO_UPDATE_PICKED": "switch.steam_engine_auto_update_picked_game",
+    "ENTITY_STREAM_START": "button.steam_engine_stream_start",
+    "ENTITY_STREAM_STOP": "button.steam_engine_stream_stop",
+    "ENTITY_STREAM_ON": "select.steam_engine_stream_on",
+    "ENTITY_PLAY_ON": "select.steam_engine_play_on",
 }
 
 AGENT_UNIQUE_IDS = {
@@ -64,6 +68,7 @@ TAGS = {
     "TAG_MOVE": "steam_engine_move",
     "TAG_NO_SPACE": "steam_engine_no_space",
     "TAG_LAUNCH": "steam_engine_launch",
+    "TAG_STREAM": "steam_engine_stream",
     "TAG_PURCHASE": "steam_engine_new_purchase",
 }
 

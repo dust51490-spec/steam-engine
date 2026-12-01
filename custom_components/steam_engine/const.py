@@ -32,6 +32,10 @@ ENTITY_INSTALL_GAME = UNNAMED.own_entity_id("button", "install_game")
 ENTITY_UNINSTALL_GAME = UNNAMED.own_entity_id("button", "uninstall_game")
 ENTITY_LAUNCH_GAME = UNNAMED.own_entity_id("button", "launch_game")
 ENTITY_AUTO_UPDATE_PICKED = UNNAMED.own_entity_id("switch", "auto_update_picked_game")
+ENTITY_STREAM_START = UNNAMED.own_entity_id("button", "stream_start")
+ENTITY_STREAM_STOP = UNNAMED.own_entity_id("button", "stream_stop")
+ENTITY_STREAM_ON = UNNAMED.own_entity_id("select", "stream_on")
+ENTITY_PLAY_ON = UNNAMED.own_entity_id("select", "play_on")
 # Keys of the entities: unique ID "<entry ID>_<key>" (unique_id()) and translation key
 KEY_PC = "pc"
 KEY_PC_STATE = "pc_state"
@@ -53,6 +57,18 @@ KEY_INSTALLED_GAME = "installed_game"
 KEY_INSTALL_GAME = "install_game"
 KEY_UNINSTALL_GAME = "uninstall_game"
 KEY_LAUNCH_GAME = "launch_game"
+KEY_STREAM_START = "stream_start"
+KEY_STREAM_STOP = "stream_stop"
+KEY_STREAM_ON = "stream_on"
+KEY_PLAY_ON = "play_on"
+# The stream entities exist only with streaming switched on and at least one TV (stream_tv.py);
+# otherwise these unique IDs are removed from the registry
+STREAM_ENTITY_KEYS = {
+    KEY_STREAM_START: "button",
+    KEY_STREAM_STOP: "button",
+    KEY_STREAM_ON: "select",
+    KEY_PLAY_ON: "select",
+}
 
 
 def unique_id(entry_id: str, key: str) -> str:
@@ -172,6 +188,14 @@ CONF_STREAM_ENTITY = "stream_entity"
 # shows in the stream (steam_jobs.py async_launch); only with the switch on
 CONF_LAUNCH_WAITS = "launch_waits"
 CONF_WAIT_MINUTES = "wait_minutes"  # how long it waits
+# TVs (media_player entities) a stream can be started on (stream_tv.py); only with the switch on
+CONF_TVS = "tvs"
+# The app or source a TV is switched to, only when it is in the TV's source list; "" = none
+CONF_APP_SOURCE = "app_source"
+# Entities run when a stream starts (once the PC is ready) and when it stops, as the wake entity;
+# scripts get the variables media_player, pc and appid. "" = none (stop: the TV is turned off)
+CONF_START_ACTION = "start_action"
+CONF_STOP_ACTION = "stop_action"
 
 DEFAULT_OPTIONS: dict[str, dict] = {
     SECTION_PC: {
@@ -218,6 +242,10 @@ DEFAULT_OPTIONS: dict[str, dict] = {
         CONF_STREAM_ENTITY: "",
         CONF_LAUNCH_WAITS: False,
         CONF_WAIT_MINUTES: 5,
+        CONF_TVS: [],
+        CONF_APP_SOURCE: "",
+        CONF_START_ACTION: "",
+        CONF_STOP_ACTION: "",
     },
 }
 

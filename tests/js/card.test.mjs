@@ -2001,3 +2001,106 @@ test('a core entity missing right after steam_engine/entities does not ask again
   // The images are subscribed again once nothing fresh is missing any more
   assert.equal(card.imagesResubscribeDue(true, card.splitMissing(known, known).fresh.length > 0, false), true);
 });
+
+test('the target selects of streaming: their options, the chosen one and the launch data', () => {
+  const streamOn = state('Bedroom', {
+    options: ['Living room', 'Bedroom'], targets: ['media_player.living', 'media_player.bed'],
+    target: 'media_player.bed', stream_connected: true,
+  });
+  const playOn = state('PC', { options: ['PC', 'Living room'], targets: ['pc', 'media_player.living'], target: 'pc' });
+  assert.deepEqual(card.targetChoice(streamOn), {
+    options: [{ target: 'media_player.living', label: 'Living room' }, { target: 'media_player.bed', label: 'Bedroom' }],
+    target: 'media_player.bed',
+  });
+  assert.equal(card.chosenOption(card.targetChoice(streamOn)).label, 'Bedroom');
+  // Missing, unavailable or broken: no choice (streaming off or no TVs, the card looks as before)
+  assert.equal(card.targetChoice(undefined), null);
+  assert.equal(card.targetChoice(state('unavailable', {})), null);
+  assert.equal(card.targetChoice(state('PC', { options: ['PC'], targets: [] })), null);
+  // A target that is not among the options: the first option
+  assert.equal(card.targetChoice(state('PC', { options: ['PC'], targets: ['pc'], target: 'media_player.gone' })).target, 'pc');
+  // The PC: the launch data of today, no target; a TV: its entity ID as target
+  assert.deepEqual(card.launchData('10', card.targetChoice(playOn)), { appid: '10' });
+  assert.deepEqual(card.launchData('10', null), { appid: '10' });
+  const onTv = card.targetChoice(state('Living room', { ...playOn.attributes, target: 'media_player.living' }));
+  assert.deepEqual(card.launchData('10', onTv), { appid: '10', target: 'media_player.living' });
+
+  const ids = { entities: { stream_on: 'select.on', play_on: 'select.play' }, agent: {} };
+  const m = card.buildModel({ 'select.on': streamOn, 'select.play': playOn }, ids);
+  assert.equal(m.streamOn.target, 'media_player.bed');
+  assert.equal(m.playOn.target, 'pc');
+  assert.equal(m.streamConnected, true);
+  assert.ok(card.watchedIds(ids).includes('select.on'));
+  assert.ok(card.watchedIds(ids).includes('select.play'));
+  const without = card.buildModel({}, { entities: {}, agent: {} });
+  assert.deepEqual([without.streamOn, without.playOn, without.streamConnected], [null, null, false]);
+});
+
+test('the answers of stream start and stop', () => {
+  assert.deepEqual(card.responseMessage('en', 'stream', 'Living room', { connected: true }),
+    { type: 'success', text: 'Stream on Living room connected', track: false });
+  assert.deepEqual(card.responseMessage('de', 'stream', 'Wohnzimmer', { connected: false, reason: 'no_stream_detection' }),
+    { type: 'info', text: 'Wohnzimmer ist eingeschaltet: dort Moonlight oder Steam Link öffnen und den PC wählen.', track: false });
+  assert.deepEqual(card.responseMessage('en', 'stream', 'Living room', { connected: false, reason: 'stream_not_connected' }), {
+    type: 'error',
+    text: 'Living room: not done, no stream connected (open Moonlight or Steam Link on the TV and pick the PC)',
+    track: false,
+  });
+  assert.deepEqual(card.responseMessage('en', 'stream_stop', 'End the stream', { stopped: true }),
+    { type: 'success', text: 'Stream ended', track: false });
+  assert.equal(card.responseMessage('en', 'stream_stop', 'End the stream', { stopped: false, reason: 'no_tv' }).type, 'error');
+  // A game started on a TV answers as a start on the PC
+  assert.deepEqual(card.responseMessage('en', 'launch', 'Raft', { connected: true, sent: true }),
+    { type: 'success', text: 'Raft is starting', track: false });
+  for (const code of ['stream_tv_unavailable', 'no_stream_detection', 'no_tv', 'stream_starting', 'cancelled']) {
+    assert.notEqual(card.reasonText('en', code), code);
+    assert.notEqual(card.reasonText('de', code), code);
+  }
+});
+
+test('the button Stream: with the TV choice inside for several TVs, ending a connected stream', () => {
+  const choice = (n) => ({
+    options: [{ target: 'media_player.living', label: 'Living room' }, { target: 'media_player.bed', label: 'Bedroom' }].slice(0, n),
+    target: 'media_player.living',
+  });
+  const base = {
+    pcOn: true, agentOnline: true, pcEntity: 'switch.pc', restartEntity: 'button.r', lockEntity: 'button.l',
+    forceShutdownEntity: 'button.f', steamRunning: true, steamBusy: false, jobRunning: false, steamDownloading: false,
+    lastInput: '', safe: true, offAt: '', pluginBusy: false, autoOffKnown: true, autoOffOn: true,
+    network: { value: 1200, unit: 'B/s' },
+  };
+  const view = (m) => ({ lang: 'en', locale: 'en', m: { ...base, ...m }, details: false, busy: () => false, failed: () => false });
+  for (const style of ['tiles', 'library']) {
+    // Without TVs: as before
+    assert.doesNotMatch(card.RENDERERS[style].pc(view({ streamOn: null })), /data-action="stream/);
+    // One TV: a plain button, no choice
+    const one = card.RENDERERS[style].pc(view({ streamOn: choice(1) }));
+    assert.match(one, /data-action="stream" data-key="stream" aria-label="Start a stream on Living room"/);
+    assert.doesNotMatch(one, /data-pick/);
+    // Several: the choice inside the button
+    const two = card.RENDERERS[style].pc(view({ streamOn: choice(2) }));
+    assert.match(two, /<div class="cb split"><button type="button" class="go" data-action="stream"/);
+    assert.match(two, /<select data-pick="stream_on" data-key="pick:stream_on" aria-label="Stream on"><option value="media_player.living" selected>Living room<\/option><option value="media_player.bed">Bedroom<\/option><\/select>/);
+    // Connected: it ends the stream
+    const stop = card.RENDERERS[style].pc(view({ streamOn: choice(2), streamConnected: true }));
+    assert.match(stop, /data-action="stream_stop"/);
+    assert.doesNotMatch(stop, /data-pick/);
+  }
+});
+
+test('the sheet: Start with the choice of where inside the button, only with TVs', () => {
+  const m = libModel();
+  const config = card.normalizeConfig({ style: 'library', show_images: false });
+  const view = (model) => ({ lang: 'de', locale: 'de', m: model, config, busy: () => false, failed: () => false, gameSize: () => undefined });
+  const sheet = (model) => {
+    const d = card.gameDetail('de', '5', model);
+    return card.RENDERERS.library.sheet(view(model), d, card.sheetActions(d, model, config));
+  };
+  assert.doesNotMatch(sheet(m), /data-pick/);
+  assert.match(sheet(m), /class="pill fill" data-action="launch"/);
+  const playOn = { options: [{ target: 'pc', label: 'PC' }, { target: 'media_player.living', label: 'Wohnzimmer' }], target: 'media_player.living' };
+  const html = sheet({ ...m, playOn });
+  assert.match(html, /<div class="pill fill split" data-k="launch"><button type="button" class="pill go" data-action="launch"/);
+  assert.match(html, /<span class="pv" aria-hidden="true">Wohnzimmer<\/span>/);
+  assert.match(html, /<select data-pick="play_on" data-key="pick:play_on" aria-label="Spielen auf">/);
+});

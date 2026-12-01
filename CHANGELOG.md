@@ -33,6 +33,26 @@
   stream detection, or with the PC already on, the start is as before. The card shows the wait for a
   start made from it; `sensor.steam_engine_download_progress` has the new attribute `launch_wait` (the game
   whose start waits).
+- TVs for streaming: new settings *TVs*, *App or source on the TV*, *Start action* and *Stop action*
+  in the section *Streaming* (all optional, only with *Use streaming*; a further PC does not take them
+  over). With TVs set there are four new entities, `button.steam_engine_stream_start`,
+  `button.steam_engine_stream_stop`, `select.steam_engine_stream_on` (the TV of *Stream*) and
+  `select.steam_engine_play_on` (where the card starts games: *PC* or a TV), and the new actions
+  `steam_engine.stream_start` (`media_player`, `appid`) and `steam_engine.stream_stop`
+  (`media_player`). Without TVs, or with *Use streaming* off, the four entities are removed.
+- A stream start switches the TV on while it wakes the PC (without the lock at logon and with the
+  wake flag), picks the app or source when the TV lists it, runs the start action (scripts get
+  `media_player`, `pc`, `appid`) and waits for the stream; a push when the TV does not come on within
+  30 seconds (*TV not switched on*) or no stream connects in time. A stream connected already wakes
+  nothing; one start runs at a time; a stop ends a start that still waits. While a game runs a stream
+  start still switches the TV on, without its game. New answer reasons `no_stream_detection`,
+  `no_tv` and `stream_starting`; new pushes *stream not started* and *TV not switched on*.
+- `steam_engine.launch` has the new optional field `target` (`pc` or a TV of the settings): on a TV the
+  game starts in a stream to it. Without it (and `button.steam_engine_launch_game`) the start is on the
+  PC as before.
+- Card: with TVs a *Stream* button next to *Lock* (the TV to pick inside it when there are several;
+  *End stream* while a stream is connected), and in the game's sheet *Start* has the choice *PC* or a
+  TV inside the button, kept in Home Assistant for every device and every game.
 
 ### Changes (PC side)
 

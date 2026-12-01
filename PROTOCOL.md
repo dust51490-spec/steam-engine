@@ -542,15 +542,15 @@ without the lock* (settings page, section PC, off by default) Home Assistant lea
 
 | Who | When |
 |---|---|
-| HA sets it | only for `steam_engine.launch` (also the *Start game* button and the card), only with the option on, and only when the start has to wake the PC (it is off): right before the wake entity is triggered. A start while the PC is on, a manual wake (`pc_wake`, the PC switch) and install or uninstall jobs never set it |
-| HA clears it | once the `launch:<appid>` command was sent (or sending it failed), when the agent does not come online within the wake timeout, 10 minutes after setting it at the latest (timer), and at every start or reload of the integration (a note an earlier run left, or one left while the option was on). A clear the broker does not take is sent again every minute as long as the note may still be valid |
+| HA sets it | for `steam_engine.launch` (also the *Start game* button and the card) only with the option on, and for a stream start (`steam_engine.stream_start`, `launch` with a TV as `target`, the *Start stream* button) always; in both cases only when the start has to wake the PC (it is off): right before the wake entity is triggered. A stream start without a game sends `appid` `0`. A start while the PC is on, a manual wake (`pc_wake`, the PC switch) and install or uninstall jobs never set it |
+| HA clears it | once the `launch:<appid>` command was sent (or sending it failed) or a stream start ended, when the agent does not come online within the wake timeout, 10 minutes after setting it at the latest (timer), and at every start or reload of the integration (a note an earlier run left, or one left while the option was on). A clear the broker does not take is sent again every minute as long as the note may still be valid |
 | The lock script reads and clears it | before it locks (autologon on, not a remote session): it reads the retained message with a hard limit of about 3 s. A valid note (`until` in exactly the form above, in the future and at most 15 minutes ahead, `appid` only digits, not the note it used last, which it keeps in `lock-at-logon.used`) means it does not lock and clears the note (empty retained). No note, an expired, used or malformed one, a timeout or any error: it locks as before |
 
 The PC does not know the option, so the lock script always looks for the note, which can leave the
 desktop open for up to about 3 s after each automatic sign-in.
 
 The note is not signed: any MQTT client allowed to publish on `steam/launch_pending` can leave the
-lock out at the next automatic sign-in. With the option on, give the broker an ACL that lets only
+lock out at the next automatic sign-in. With the option or *Use streaming* on, give the broker an ACL that lets only
 Home Assistant's MQTT user and the PC's user write this topic.
 
 ## PC names

@@ -291,7 +291,7 @@ Then remove the integration under *Settings → Devices & services*.
 | Reminder | Reminder while auto off is switched off |
 | Steam | Update check interval, stall limit, page to open, Steam Web API key and Steam ID, overflow drive |
 | Active hours | Whether automatic work is limited to a time of day, and from when until when (off by default; 08:00 to 20:00 preset) |
-| Streaming | *Use streaming* (off by default, for the stream controls), *Game start waits for the stream when the PC is woken for it* (off by default) with *Wait this long for the stream to connect* (1-15 min, default 5), both only with *Use streaming*, and *Own stream sensor* (optional, see below) |
+| Streaming | *Use streaming* (off by default, for the stream controls), *Game start waits for the stream when the PC is woken for it* (off by default) with *Wait this long for the stream to connect* (1-15 min, default 5), both only with *Use streaming*, *Own stream sensor* (optional), and the TVs a stream starts on with *App or source on the TV*, *Start action* and *Stop action* (all optional, see below) |
 
 **Notifications:** under *Pushes about* you choose the kinds: job started and progress, result of a
 job, new updates, new purchases, result of an uninstall (done or failed), idle PC (shut down?) and automatic shut down, reminder
@@ -449,6 +449,54 @@ an own stream sensor there is nothing to wait for, so the game starts as usual. 
 without the lock* as well: a locked PC cannot start Steam Big Picture through Sunshine, so the stream
 would only show the lock screen.
 
+**TVs** (with *Use streaming*): choose the `media_player` entities of the TVs you stream to. Then
+`button.steam_engine_stream_start`, `button.steam_engine_stream_stop`,
+`select.steam_engine_stream_on` and `select.steam_engine_play_on` appear (see [Entities](#entities)),
+the card shows *Stream* next to its PC buttons and a choice of where *Start* starts a game, and the
+actions `steam_engine.stream_start` and `steam_engine.stream_stop` work. Without TVs, or with
+*Use streaming* off, these four entities are removed again. Starting a stream:
+
+1. The TV is switched on (`media_player.turn_on`) while the PC is woken if it is off. The PC is woken
+   without the lock at logon (the note of *Start games without the lock*, whatever that option says:
+   you asked for the stream, and a locked PC cannot open Big Picture in it) and counts as woken by
+   Home Assistant, so auto off applies to it as usual.
+2. If the TV is not on within 30 seconds, a push *TV not switched on* says so; the rest goes on (some
+   TVs switch on only with Wake-on-LAN set up in their integration).
+3. *App or source on the TV*: picked with `media_player.select_source`, only when the TV lists it in
+   its sources (many TVs do not list apps there).
+4. *Start action*: a button, switch or script that runs once the PC and the TV are ready, without
+   waiting for it. A script gets the variables `media_player` (the TV), `pc` (the PC's name, empty for
+   the PC without a name) and `appid` (the game, empty for a stream without one). This is the place
+   for anything that depends on your TV, e.g. a script that opens Moonlight and connects to the PC
+   over ADB; Steam Engine itself never talks to a TV in any other way than above.
+5. Then it waits up to *Wait this long for the stream to connect* for the stream (open Moonlight or
+   Steam Link on the TV and pick the PC, unless the start action does it); without one in time a push
+   says so (`stream_not_connected`). Without Sunshine or Apollo and without an own stream sensor it
+   cannot see the stream and does not wait (`no_stream_detection`).
+
+A stream that is connected already only switches the TV on and runs the start action, nothing is
+woken. One start runs at a time (a second one answers `stream_starting`). *Stopping* runs the *Stop
+action* (same variables), else turns off the TV asked for, else the one of the last start since Home
+Assistant started (none after a restart: `no_tv`, nothing is turned off); it also ends a start that
+is still waiting (`cancelled`, no push). The game keeps running and the PC is shut down later by auto
+off as usual. A stream start while a game runs still switches the TV on and runs the start action,
+but does not start its game (`game_running`); a game start on a TV is refused then as on the PC. A
+game started on a TV (the card's *Play on*, or `steam_engine.launch`
+with `target`) goes into a stream that is connected already at once (once it is 5 seconds old),
+otherwise it starts the stream as above and then the game; without a stream in time it is not
+started. Without a target, `steam_engine.launch` and `button.steam_engine_launch_game` always start
+on the PC, whatever *Play on* says.
+
+In short, what you get at each stage:
+
+| You set up | You get |
+|---|---|
+| Nothing | With Sunshine or Apollo on the PC: a connected stream keeps the PC on, events for your automations |
+| *Use streaming* and *Game start waits for the stream* | A game started from Home Assistant on a switched-off PC starts only once you connected with any client (Moonlight, Steam Link, ...) |
+| TVs | *Stream* switches the TV on and wakes the PC; you pick the PC in the app on the TV. Games start on the TV chosen in *Play on* |
+| *App or source on the TV* | The app opens by itself, on TVs that list it as a source |
+| *Start action* / *Stop action* | Your own script connects to the PC without a tap (ADB, IR, ...) and closes the app again |
+
 Problems you have to fix yourself show up under *Settings → Repairs* and go away by themselves once
 fixed: the PC side has not reported yet, Steam rejects the key, the profile shows no games, the Steam
 client on the PC is not signed in (a job failed for that), and the agent does not run although the
@@ -485,6 +533,10 @@ From the integration:
 | `button.steam_engine_uninstall_game` | Uninstall the game picked in `select.steam_engine_installed_game` |
 | `switch.steam_engine_auto_update_picked_game` | Automatic updates of the game picked in `select.steam_engine_installed_game` (off while none is picked) |
 | `button.steam_engine_launch_game` | Start the game picked in `select.steam_engine_installed_game` on the PC (wakes it; not while a game runs) |
+| `button.steam_engine_stream_start` | Only with *Use streaming* and TVs: start a stream on the TV chosen in `select.steam_engine_stream_on` (see [Settings](#settings)) |
+| `button.steam_engine_stream_stop` | Only with *Use streaming* and TVs: stop the stream (stop action, else turn the TV off) |
+| `select.steam_engine_stream_on` | Only with *Use streaming* and TVs: the TV of *Stream* (attributes `targets`: the TVs' entity IDs in the order of the options, `target`: the one chosen, `stream_connected`) |
+| `select.steam_engine_play_on` | Only with *Use streaming* and TVs: where the card starts games, *PC* or a TV (attributes `targets`, `target`: `pc` or the TV's entity ID) |
 
 A pick lasts 10 minutes; switching auto update starts that time again. It also ends when its button
 starts the job, when the game leaves the list, and when Home Assistant restarts or the integration
@@ -653,7 +705,10 @@ With `style: library` (the default) the card looks like a game library:
   unknown (asked again when the game is opened after 10 minutes). The sheet keeps the game that was tapped, checks again against the
   current state when you tap an action, and closes with *Close*, Escape, a tap beside it or when you
   leave the page. *Uninstall*, *Install* and *Move* ask first, as in the tiles style; *Start* and *Update*
-  close the sheet so the card's message about the action is visible.
+  close the sheet so the card's message about the action is visible. With *Use streaming* and TVs,
+  *Start* has the choice *PC* or a TV inside the button (`select.steam_engine_play_on`): it applies
+  to every game until it is changed, also to *Start* in the tiles style, and on a TV the game starts
+  in a stream there.
 
 The images come straight from Steam's CDN
 (`https://cdn.cloudflare.steamstatic.com/steam/apps/<appid>/capsule_231x87.jpg`, about 10 KB each,
@@ -774,6 +829,7 @@ The PC area shows only the buttons that fit the PC's state:
 | *Shut down the PC* | agent online | `switch.turn_off` on the PC switch, after a confirmation. While Steam downloads or runs a job, or a plugin keeps the PC busy, the PC stays on: the card shows the reason and the integration sends a push. |
 | *Restart the PC* | agent online | Presses the agent's restart button, after a confirmation. |
 | *Lock the PC* | agent online | Presses the agent's lock button. No question. |
+| *Stream* | *Use streaming* and TVs set | `steam_engine.stream_start` on the TV of *Stream on*; with several TVs the TV can be picked inside the button (stored in `select.steam_engine_stream_on`, so every device shows the same). No question. While a stream is connected it is *End stream* (`steam_engine.stream_stop`). |
 | *Close the running games* | agent online and a game runs | Presses the agent's close games button, after a confirmation that names the running game (or says "all running games" when the integration does not know its name). The agent closes every game that runs. |
 | *Shut down anyway* | agent online | Presses the agent's shut down button, after a confirmation. Set apart below the other buttons: it does not go through the PC switch, so the PC shuts down at once even while Steam downloads, a job runs, a plugin keeps the PC busy or a game runs. |
 
@@ -933,7 +989,9 @@ views:
 | `steam_engine.refresh` | Sync now: ask the PC for its game library (when the agent is online, up to 1 min), then check for updates and new purchases (the card's *Sync now*) |
 | `steam_engine.set_auto_update` | Switch automatic updates for one game on or off (`appid`, `enabled`; without `enabled` it toggles) |
 | `steam_engine.set_muted` | Mute the updates of one game or unmute them (`appid`, `enabled`; without `enabled` it toggles): no update push, not counted, its automatic updates quiet |
-| `steam_engine.launch` | Start an installed game on the PC (`appid`), waking it first; Steam starts first if it does not run. Not while a game runs. A locked screen stays locked, the game runs behind it (e.g. for Steam Remote Play); with *Start games without the lock* a PC woken for the start is not locked; with *Game start waits for the stream* a PC woken for the start starts the game only once a stream is connected, else not (`reason`: `stream_not_connected`), see [Settings](#settings) |
+| `steam_engine.launch` | Start an installed game on the PC (`appid`), waking it first; Steam starts first if it does not run. Not while a game runs. A locked screen stays locked, the game runs behind it (e.g. for Steam Remote Play); with *Start games without the lock* a PC woken for the start is not locked; with *Game start waits for the stream* a PC woken for the start starts the game only once a stream is connected, else not (`reason`: `stream_not_connected`), see [Settings](#settings). Optional `target`: `pc` (the default) or a TV of the settings: the game starts in a stream to that TV (as `stream_start` with `appid`) |
+| `steam_engine.stream_start` | Only with *Use streaming*: start a stream (`media_player`: a TV of the settings, else the one in *Stream on*; optional `appid`: the game to start in it), see *TVs* under [Settings](#settings). Answer: `connected`, `sent` (with `appid`), `reason` |
+| `steam_engine.stream_stop` | Only with *Use streaming*: run the stop action, else turn the TV off (`media_player`, else the one of the last start since Home Assistant started); ends a stream start that still waits. Answer: `stopped`, `reason` |
 | `steam_engine.pc_wake` | Wake the PC and wait until it is ready (for your own automations) |
 | `steam_engine.pc_shutdown_when_idle` | Shut down a woken PC once nothing needs it any more |
 

@@ -33,6 +33,7 @@ from .const import (
     CONF_ACTIVE_START,
     CONF_AFTER_DOWNLOAD_MINUTES,
     CONF_API_KEY,
+    CONF_APP_SOURCE,
     CONF_AFTER_GAME_MINUTES,
     CONF_CHECK_EVERY_HOURS,
     CONF_IDLE_MINUTES,
@@ -50,11 +51,14 @@ from .const import (
     CONF_REMINDER_AFTER_HOURS,
     CONF_REMINDER_EVERY_HOURS,
     CONF_STALLED_MINUTES,
+    CONF_START_ACTION,
     CONF_STEAM_ID,
     CONF_STEAM_LINK,
+    CONF_STOP_ACTION,
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
     CONF_REACHABLE_ENTITY,
+    CONF_TVS,
     CONF_WAIT_MINUTES,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
@@ -119,10 +123,13 @@ def _overflow_drives(hass: HomeAssistant, names: PcNames, current: str) -> list[
     return found
 
 
-def _entity(key: str, current: str, domains: list[str]) -> tuple[vol.Optional, EntitySelector]:
-    """Optional entity field; an empty value is shown as empty, not as an invalid default."""
+def _entity(
+    key: str, current: str | list[str], domains: list[str], multiple: bool = False
+) -> tuple[vol.Optional, EntitySelector]:
+    """Optional entity field (or list of entities); an empty value is shown as empty, not as an
+    invalid default, and a field the user empties is saved as empty (as _text)."""
     marker = vol.Optional(key, description={"suggested_value": current}) if current else vol.Optional(key)
-    return marker, EntitySelector(EntitySelectorConfig(domain=domains))
+    return marker, EntitySelector(EntitySelectorConfig(domain=domains, multiple=multiple))
 
 
 def _text(key: str, current: str, password: bool = False) -> tuple[vol.Optional, TextSelector]:
@@ -291,12 +298,20 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                             [
                                 _entity(
                                     CONF_STREAM_ENTITY, streaming[CONF_STREAM_ENTITY], ["binary_sensor", "input_boolean"]
-                                )
+                                ),
+                                _entity(CONF_TVS, list(streaming[CONF_TVS]), ["media_player"], multiple=True),
+                                _text(CONF_APP_SOURCE, streaming[CONF_APP_SOURCE]),
+                                _entity(CONF_START_ACTION, streaming[CONF_START_ACTION], sorted(WAKE_ACTIONS)),
+                                _entity(CONF_STOP_ACTION, streaming[CONF_STOP_ACTION], sorted(WAKE_ACTIONS)),
                             ]
                         ),
                     }
                 ),
-                {"collapsed": not streaming[CONF_STREAMING_ENABLED] and not streaming[CONF_STREAM_ENTITY]},
+                {
+                    "collapsed": not streaming[CONF_STREAMING_ENABLED]
+                    and not streaming[CONF_STREAM_ENTITY]
+                    and not streaming[CONF_TVS]
+                },
             ),
         }
     )
@@ -331,6 +346,9 @@ async def _checked(hass: HomeAssistant, user_input: dict[str, Any], before: dict
         and not hass.services.has_service("notify", service)
     ):
         return options, {"base": "notify_not_found"}
+    streaming = options[SECTION_STREAMING]
+    streaming[CONF_TVS] = list(dict.fromkeys(streaming.get(CONF_TVS) or []))
+    streaming[CONF_APP_SOURCE] = (streaming.get(CONF_APP_SOURCE) or "").strip()
     steam = options[SECTION_STEAM]
     # A drive letter as stored ("e"), "" for none (NOTIFY_NONE)
     overflow = str(steam.get(CONF_OVERFLOW_DRIVE) or "").strip().lower()
@@ -440,8 +458,8 @@ class SteamEngineConfigFlow(ConfigFlow, domain=DOMAIN):
         before = merged_options(dict(entries[0].options) if entries else DEFAULT_OPTIONS)
         # Not taken over: PC reachable and Turn on with are the first PC's entities (this PC would
         # count as on while that one is), starting games without the lock is decided for each PC,
-        # the overflow drive is one of the first PC's drives, and streaming (switch and stream
-        # sensor) belongs to the first PC's streaming host
+        # the overflow drive is one of the first PC's drives, and streaming (switch, stream sensor,
+        # TVs and their actions) belongs to the first PC's streaming host
         before[SECTION_PC] = dict(DEFAULT_OPTIONS[SECTION_PC])
         before[SECTION_STEAM][CONF_OVERFLOW_DRIVE] = ""
         before[SECTION_STREAMING] = dict(DEFAULT_OPTIONS[SECTION_STREAMING])
