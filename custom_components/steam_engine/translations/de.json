@@ -103,6 +103,18 @@
               "start": "Beginn der Aktivitätszeit. Die Zeit darf über Mitternacht gehen (z. B. 22:00 bis 06:00).",
               "end": "Ende der Aktivitätszeit. Ein dann noch laufender Auftrag wird fertig; wartende automatische Aufträge warten auf den nächsten Beginn. Dieselbe Zeit wie der Beginn heißt ganztägig."
             }
+          },
+          "streaming": {
+            "name": "Streaming",
+            "description": "Optional. Ohne Streaming-Software und ohne Fernseher ändert sich nichts.",
+            "data": {
+              "enabled": "Streaming nutzen",
+              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
+            },
+            "data_description": {
+              "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
+              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
+            }
           }
         }
       },
@@ -214,6 +226,18 @@
               "enabled": "Automatische Updates und die automatische Installation von Neukäufen starten nur in dieser Zeit, und nur dann wird der PC dafür eingeschaltet. Was außerhalb anfällt, wartet und startet von selbst, sobald die Zeit beginnt. Alles, was du von Hand startest, läuft sofort. Die Prüfung auf Updates und Neukäufe läuft jederzeit (der PC bleibt aus).",
               "start": "Beginn der Aktivitätszeit. Die Zeit darf über Mitternacht gehen (z. B. 22:00 bis 06:00).",
               "end": "Ende der Aktivitätszeit. Ein dann noch laufender Auftrag wird fertig; wartende automatische Aufträge warten auf den nächsten Beginn. Dieselbe Zeit wie der Beginn heißt ganztägig."
+            }
+          },
+          "streaming": {
+            "name": "Streaming",
+            "description": "Optional. Ohne Streaming-Software und ohne Fernseher ändert sich nichts.",
+            "data": {
+              "enabled": "Streaming nutzen",
+              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
+            },
+            "data_description": {
+              "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
+              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
             }
           }
         }
@@ -343,6 +367,18 @@
               "enabled": "Automatische Updates und die automatische Installation von Neukäufen starten nur in dieser Zeit, und nur dann wird der PC dafür eingeschaltet. Was außerhalb anfällt, wartet und startet von selbst, sobald die Zeit beginnt. Alles, was du von Hand startest, läuft sofort. Die Prüfung auf Updates und Neukäufe läuft jederzeit (der PC bleibt aus).",
               "start": "Beginn der Aktivitätszeit. Die Zeit darf über Mitternacht gehen (z. B. 22:00 bis 06:00).",
               "end": "Ende der Aktivitätszeit. Ein dann noch laufender Auftrag wird fertig; wartende automatische Aufträge warten auf den nächsten Beginn. Dieselbe Zeit wie der Beginn heißt ganztägig."
+            }
+          },
+          "streaming": {
+            "name": "Streaming",
+            "description": "Optional. Ohne Streaming-Software und ohne Fernseher ändert sich nichts.",
+            "data": {
+              "enabled": "Streaming nutzen",
+              "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
+            },
+            "data_description": {
+              "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
+              "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
             }
           }
         }

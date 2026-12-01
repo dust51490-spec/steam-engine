@@ -8,7 +8,8 @@ on and off for it.
 - Wakes the PC when there is work to do (Wake-on-LAN box, smart plug, script, anything with a
   button or switch in Home Assistant) and shuts it down again once it has been idle long enough.
 - Asks by push notification whether to shut down a PC that someone started by hand and then left
-  idle, and never shuts down while Steam downloads, a game runs or a plugin needs the PC.
+  idle, and never shuts down while Steam downloads, a game runs, a plugin needs the PC or a stream
+  is connected.
 - Pushes with buttons: install all updates, delete a large game when space runs out, shut down.
 - A dashboard card of its own: your Steam library with its artwork, updates, installs and the PC's
   buttons, with no extra download.
@@ -290,6 +291,7 @@ Then remove the integration under *Settings → Devices & services*.
 | Reminder | Reminder while auto off is switched off |
 | Steam | Update check interval, stall limit, page to open, Steam Web API key and Steam ID, overflow drive |
 | Active hours | Whether automatic work is limited to a time of day, and from when until when (off by default; 08:00 to 20:00 preset) |
+| Streaming | *Use streaming* (off by default, for the stream controls) and *Own stream sensor* (optional, see below) |
 
 **Notifications:** under *Pushes about* you choose the kinds: job started and progress, result of a
 job, new updates, new purchases, result of an uninstall (done or failed), idle PC (shut down?) and automatic shut down, reminder
@@ -423,6 +425,17 @@ never do. Whoever can publish to your MQTT broker can set the note too, so give 
 users and an ACL that lets only Home Assistant and the PC write `steam/launch_pending`. Details in
 [PROTOCOL.md](PROTOCOL.md).
 
+**Streaming:** while a stream to the PC is connected, and for 2 minutes after the last one ended,
+the PC is never shut down: no auto off, the idle push waits until then,
+`steam_engine.pc_shutdown_when_idle` waits, and the PC switch (also the *Shut down* button of the idle
+push) refuses with *Stream connected* (or *Stream just ended* within the 2 minutes). This
+is always on, whatever *Use streaming* says. With Sunshine or Apollo the agent detects the stream by
+itself (`binary_sensor.steam_pc_streaming`). For another host (Steam Link, Parsec, ...) choose an
+*Own stream sensor*: a binary sensor or toggle (e.g. `input_boolean.remote_play`, set by your own
+automation) that is on while a stream is connected. Without either nothing changes. When a stream
+connects or the last one ends, the [events](#events) `steam_engine_stream_connected` and
+`steam_engine_stream_disconnected` are fired. A further PC starts without these settings.
+
 Problems you have to fix yourself show up under *Settings → Repairs* and go away by themselves once
 fixed: the PC side has not reported yet, Steam rejects the key, the profile shows no games, the Steam
 client on the PC is not signed in (a job failed for that), and the agent does not run although the
@@ -440,14 +453,14 @@ From the integration:
 
 | Entity | Meaning |
 |---|---|
-| `switch.steam_engine_pc` | The PC: on while it is reachable or the agent reports. On wakes it (nothing while it is on), off shuts it down unless Steam or a plugin keeps it busy (then an error with the reason, and a push) |
+| `switch.steam_engine_pc` | The PC: on while it is reachable or the agent reports. On wakes it (nothing while it is on), off shuts it down unless Steam, a plugin or a stream keeps it busy (then an error with the reason, and a push) |
 | `sensor.steam_engine_pc_state` | The PC with what is on its way: `off`, `starting` (from the press of the wake entity until the PC is on, at most 3 min), `on`, `shutting_down` (from a press of the agent's shutdown button until the PC is off, at most 3 min), `restarting` (from a press of its restart button until the agent is back, at most 5 min). For dashboards: the PC switch only turns on once the PC reports |
 | `switch.steam_engine_auto_off` | Main switch for auto off and the idle prompt |
 | `switch.steam_engine_woken_by_automation` | Set when the integration woke the PC; only then auto off applies. Reset when the PC is off for two minutes or someone uses it |
 | `switch.steam_engine_install_new_purchases` | Install new purchases at once |
 | `binary_sensor.steam_engine_safe_to_shut_down` | PC is idle and nothing needs it (attributes `safe_since`, `off_at`: planned shutdown) |
 | `binary_sensor.steam_engine_steam_busy` | Steam downloads or installs: a job of the integration runs (also between two of its games) or is being handed over, or the Steam client downloads by itself |
-| `binary_sensor.steam_engine_busy_by_plugin` | A plugin keeps the PC busy (attribute `busy_by`) |
+| `binary_sensor.steam_engine_busy_by_plugin` | A plugin or a stream keeps the PC busy: a stream while it is connected and for 2 min after it ended (attributes `busy_by`: the plugins' names and the stream; `stream`: whether a stream keeps the PC on) |
 | `sensor.steam_engine_updates` | Number of pending updates without the muted games (attributes `games`: all of them, `check_running`, `auto_update`: games updated automatically; `muted`: games whose updates are not announced; `active_hours`: `{start, end}` as `HH:MM` while they are switched on, else null; `deferred`: app IDs of automatic work waiting for the active hours; `deferred_until`: when they start, local ISO time, null while nothing waits) |
 | `sensor.steam_engine_not_installed` | Owned games that are not installed (attributes `games`, `owned`, `new`) |
 | `sensor.steam_engine_download_progress` | Download progress in percent (attributes `job`, `queue`) |
@@ -522,7 +535,7 @@ that already exist keep theirs):
 | `sensor.steam_pc_last_input` | Last keyboard or mouse input at the PC |
 | `sensor.steam_pc_network` | Network throughput |
 | `binary_sensor.steam_pc_agent_online` | The agent is connected |
-| `binary_sensor.steam_pc_streaming` | Only with Sunshine or Apollo on the PC (found by itself): a client streams from the PC (attributes `clients`, `host`) |
+| `binary_sensor.steam_pc_streaming` | Only with Sunshine or Apollo on the PC (found by itself): a client streams from the PC (attributes `clients`, `host`); keeps the PC on, see [Settings](#settings) |
 | `button.steam_pc_shutdown`, `button.steam_pc_restart`, `button.steam_pc_lock` | Shut down, restart or lock the PC |
 | `button.steam_pc_close_games` | Close all running games (asks them first, stops them after 10 s) |
 
@@ -930,11 +943,15 @@ pushes are set up or not. Every game is `{appid, name}`, and every event has `pc
 | `steam_engine_purchased` | `games` (new purchases, not installed), `auto_install` |
 | `steam_engine_game_started` | `appid`, `name` |
 | `steam_engine_game_ended` | `appid`, `name`, `minutes` (playing time) |
+| `steam_engine_stream_connected` | `clients` (a stream connected: the agent's sensor *Streaming* or your own stream sensor) |
+| `steam_engine_stream_disconnected` | `clients` (`0`: the last stream ended) |
 | `steam_engine_check_done` | none (an update check ended) |
 | `steam_engine_images_updated` | none (new game images) |
 
 A job end that Home Assistant reads again after a restart or an MQTT reconnect is not fired again,
-nor is a restart of Home Assistant a game end. Example:
+nor is a restart of Home Assistant a game end or a stream connecting; a stream sensor going to or
+coming back from unavailable fires nothing either. If it stays away for 2 minutes after a stream
+(the PC went off during the stream), `steam_engine_stream_disconnected` is fired then. Example:
 
 ```yaml
 triggers:

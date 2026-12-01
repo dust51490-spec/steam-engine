@@ -5,7 +5,9 @@ setup (renamed by the user, or created before the PC side suggested one). So the
 them up in the entity registry by unique ID. One that is not there yet (agent never ran) falls back
 to the default entity ID that discovery gives a new entity (default_entity_id); while one is
 missing there is a hint under Repairs, and the integration reloads by itself once the agent has
-created them all (first start of the PC side).
+created them all (first start of the PC side). Optional agent entities (OPTIONAL_AGENT_ENTITIES,
+which only some PCs have) are looked up the same way by optional_agent_entity, without a hint and
+without a reload; their users follow the registry themselves.
 """
 
 from __future__ import annotations
@@ -84,6 +86,15 @@ def resolve_agent_entities(hass: HomeAssistant, names: PcNames = UNNAMED) -> tup
         )
     set_issue(hass, ISSUE_AGENT_MISSING, bool(missing), names=names)
     return AgentEntities(**found), not missing
+
+
+@callback
+def optional_agent_entity(hass: HomeAssistant, field: str, names: PcNames = UNNAMED) -> str:
+    """Entity ID of an optional agent entity (OPTIONAL_AGENT_ENTITIES): the registry's, else the
+    default one."""
+    unique_id, default_entity_id = names.agent_entity(field)
+    domain = default_entity_id.split(".", 1)[0]
+    return er.async_get(hass).async_get_entity_id(domain, PLATFORM, unique_id) or default_entity_id
 
 
 @callback

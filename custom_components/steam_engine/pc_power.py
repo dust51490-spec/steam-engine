@@ -1,8 +1,9 @@
 """PC power logic: safe to shut down, auto off, idle prompt, reminder, start type and the PC switch.
 
 A PC that the integration woke shuts down again once it has been idle and quiet long enough. A PC
-started by hand only gets a push asking whether to shut it down. Steam downloads, a running game and
-busy plugins always keep the PC on. The wait times come from the settings page.
+started by hand only gets a push asking whether to shut it down. Steam downloads, a running game,
+busy plugins and a connected stream (stream.py) always keep the PC on. The wait times come from the
+settings page.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ from .presence import PcPresence
 from .pc import UNNAMED, PcNames
 from .push import TAG_AUTO_OFF_REMINDER, TAG_PC_IDLE, TAG_PC_LOCK, send_push
 from .steam_progress import SteamProgress
+from .stream import PcStream
 from .texts import Texts
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,6 +112,7 @@ class PcPower(Part):
         presence: PcPresence,
         progress: SteamProgress,
         plugin_busy: PluginBusy,
+        stream: PcStream,
         names: PcNames = UNNAMED,
     ) -> None:
         super().__init__(hass)
@@ -120,6 +123,7 @@ class PcPower(Part):
         self.presence = presence
         self.progress = progress
         self.plugin_busy = plugin_busy
+        self.stream = stream
         self.notify = options[SECTION_NOTIFY]
         self.auto_off = options[SECTION_AUTO_OFF]
         self.prompt = options[SECTION_IDLE_PROMPT]
@@ -178,6 +182,7 @@ class PcPower(Part):
         self._unsubs.append(self.presence.async_add_listener(self._on_presence))
         self._unsubs.append(self.progress.async_add_listener(self._evaluate))
         self._unsubs.append(self.plugin_busy.async_add_listener(self._evaluate))
+        self._unsubs.append(self.stream.async_add_listener(self._evaluate))
         self._unsubs.append(async_track_time_interval(self.hass, self._on_tick, TICK))
         self._unsubs.append(async_track_time_change(self.hass, self._on_full_hour, minute=0, second=0))
         self._was_on = self.presence.on if self.presence.known else None
@@ -385,13 +390,14 @@ class PcPower(Part):
 
     def _update_safe(self, now: datetime, last_input: datetime | None) -> None:
         """Idle long enough (since the last input or game end), little network traffic, nothing
-        busy, no game running."""
+        busy, no game running, no stream."""
         network = self._network_bytes_s()
         self._quiet = (
             network is not None
             and network < self.auto_off[CONF_NETWORK_LIMIT_KBS] * 1000
             and not self.progress.busy
             and not self.plugin_busy.busy
+            and not self.stream.active
             and not self._is(self.agent.game_running, "on")
         )
         idle_since = self._idle_since(last_input)
@@ -415,8 +421,8 @@ class PcPower(Part):
             and self._is(self.own.woken_by_automation, "on")
             and self.presence.on
         )
-        # Only the idle time may be missing for a time to show: a download, a game, network traffic
-        # or a plugin keeps the PC on for an unknown time
+        # Only the idle time may be missing for a time to show: a download, a game, network traffic,
+        # a plugin or a stream keeps the PC on for an unknown time
         if not active or last_input is None or not self._quiet:
             self.auto_off_at = None
             return
@@ -468,6 +474,7 @@ class PcPower(Part):
             and self.presence.on
             and steam_free
             and game_free
+            and not self.stream.active
             and now - last_input >= timedelta(minutes=prompt_minutes)
         )
         if not eligible:
@@ -726,13 +733,14 @@ class PcPower(Part):
         )
 
     async def async_pc_turn_off(self, kind: str | None = PUSH_PROBLEMS) -> str | None:
-        """Shut down, unless Steam works or a plugin keeps the PC busy: then a push (of this kind),
-        and the reason is returned (None when the PC shuts down)."""
-        if self.progress.busy or self.plugin_busy.busy:
+        """Shut down, unless Steam works or a plugin or a stream keeps the PC busy: then a push (of
+        this kind), and the reason is returned (None when the PC shuts down)."""
+        busy_by = self.plugin_busy.names() + self.stream.busy_by()
+        if self.progress.busy or busy_by:
             if self.progress.busy:
                 reason = self.tx("lock_steam")
             else:
-                reason = self.tx("lock_plugin", names=", ".join(self.plugin_busy.names()))
+                reason = self.tx("lock_plugin", names=", ".join(busy_by))
             _LOGGER.info("PC switch off refused: %s", reason)
             self._push_stays_on(reason, kind)
             return reason
@@ -833,7 +841,7 @@ class PcPower(Part):
         return {"woken": woken, "ready": is_ready}
 
     async def async_shutdown_when_idle(self, max_wait: timedelta) -> dict[str, Any]:
-        """Shut down a PC that an automation woke, once Steam, game and plugins are done."""
+        """Shut down a PC that an automation woke, once Steam, game, plugins and stream are done."""
         if not self._is(self.own.woken_by_automation, "on"):
             return {"shutdown": False, "reason": "not_woken_by_automation"}
 
@@ -841,6 +849,7 @@ class PcPower(Part):
             return (
                 not self.progress.busy
                 and not self.plugin_busy.busy
+                and not self.stream.active
                 and not self._is(self.agent.game_running, "on")
             )
 

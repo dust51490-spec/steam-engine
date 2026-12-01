@@ -74,6 +74,8 @@ def test_unnamed_pc_keeps_every_name() -> None:
     # Every entity ID constant of const.py is in the list above
     assert {n for n in vars(const) if n.startswith("ENTITY_") or n.endswith("_ENTITY_ID")} == set(OWN_ENTITY_IDS)
     assert agent_entities.UNIQUE_IDS == AGENT_UNIQUE_IDS
+    # Optional: only on PCs where the agent found Sunshine or Apollo
+    assert UNNAMED.agent_entity("streaming") == ("steam_pc_streaming", "binary_sensor.steam_pc_streaming")
     for name, tag in TAGS.items():
         assert getattr(push, name) == tag, name
     assert {n for n in vars(push) if n.startswith("TAG_")} == set(TAGS)
@@ -112,6 +114,10 @@ def test_named_pc() -> None:
     assert kids.agent_entity("agent_online") == (
         "steam_pc_kinderpc_agent_online",
         "binary_sensor.steam_pc_kinderpc_agent_online",
+    )
+    assert kids.agent_entity("streaming") == (
+        "steam_pc_kinderpc_streaming",
+        "binary_sensor.steam_pc_kinderpc_streaming",
     )
     assert kids.agent_device == ("mqtt", "steam_pc_kinderpc")
     assert kids.own_entity_id("switch", "pc") == "switch.steam_engine_kinderpc_pc"

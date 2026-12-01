@@ -161,6 +161,14 @@ CONF_ACTIVE_ENABLED = "enabled"
 CONF_ACTIVE_START = "start"
 CONF_ACTIVE_END = "end"
 
+# Streaming (stream.py). The switch shows the stream controls; the protection against shutting down
+# while a stream is connected is always on, whatever the switch says.
+SECTION_STREAMING = "streaming"
+CONF_STREAMING_ENABLED = "enabled"
+# A binary_sensor or input_boolean of the user's own that is on while a stream is connected (hosts
+# the agent does not detect); "" = the agent's detection only
+CONF_STREAM_ENTITY = "stream_entity"
+
 DEFAULT_OPTIONS: dict[str, dict] = {
     SECTION_PC: {
         CONF_REACHABLE_ENTITY: "",
@@ -200,6 +208,10 @@ DEFAULT_OPTIONS: dict[str, dict] = {
         CONF_ACTIVE_ENABLED: False,
         CONF_ACTIVE_START: "08:00:00",
         CONF_ACTIVE_END: "20:00:00",
+    },
+    SECTION_STREAMING: {
+        CONF_STREAMING_ENABLED: False,
+        CONF_STREAM_ENTITY: "",
     },
 }
 

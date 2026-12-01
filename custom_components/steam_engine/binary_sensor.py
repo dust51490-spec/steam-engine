@@ -1,4 +1,4 @@
-"""Binary sensors: PC safe to shut down, Steam really downloads, PC busy by a plugin."""
+"""Binary sensors: PC safe to shut down, Steam really downloads, PC busy by a plugin or a stream."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from .entity import SteamEngineEntity
 from .pc_power import PcPower
 from .plugin_busy import PluginBusy
 from .steam_progress import SteamProgress
+from .stream import PcStream
 
 
 async def async_setup_entry(
@@ -33,7 +34,7 @@ async def async_setup_entry(
         [
             SafeToShutDownSensor(entry, data.power),
             SteamBusySensor(entry, data.progress),
-            PluginBusySensor(entry, data.plugin_busy),
+            PluginBusySensor(entry, data.plugin_busy, data.stream),
         ]
     )
 
@@ -123,24 +124,28 @@ class SteamBusySensor(SteamEngineEntity, BinarySensorEntity, RestoreEntity):
 
 
 class PluginBusySensor(SteamEngineEntity, BinarySensorEntity):
-    """On while an entity with the label "PC busy" is busy (plugin_busy.py). Blocks shutting down.
+    """On while an entity with the label "PC busy" is busy (plugin_busy.py) or a stream keeps the PC
+    on (stream.py: connected, or ended less than 2 min ago). Blocks shutting down.
 
-    Attribute busy_by: names of the busy entities.
+    Attributes busy_by: names of the busy entities, and the stream's reason; stream: whether a
+    stream keeps the PC on.
     """
 
     _attr_icon = "mdi:puzzle-check-outline"
 
-    def __init__(self, entry: ConfigEntry, plugin_busy: PluginBusy) -> None:
+    def __init__(self, entry: ConfigEntry, plugin_busy: PluginBusy, stream: PcStream) -> None:
         super().__init__(entry, KEY_PLUGIN_BUSY, ENTITY_PLUGIN_BUSY)
         self._plugin_busy = plugin_busy
+        self._stream = stream
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._plugin_busy.async_add_listener(self.async_write_ha_state))
+        self.async_on_remove(self._stream.async_add_listener(self.async_write_ha_state))
 
     @property
     def is_on(self) -> bool:
-        return self._plugin_busy.busy
+        return self._plugin_busy.busy or self._stream.active
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"busy_by": self._plugin_busy.names()}
+        return {"busy_by": self._plugin_busy.names() + self._stream.busy_by(), "stream": self._stream.active}

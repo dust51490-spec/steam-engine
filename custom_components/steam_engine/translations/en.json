@@ -103,6 +103,18 @@
               "start": "Start of the active hours. A time window may cross midnight (e.g. 22:00 to 06:00).",
               "end": "End of the active hours. A job that is still running then is finished; queued automatic work waits for the next start. The same time as the start means all day."
             }
+          },
+          "streaming": {
+            "name": "Streaming",
+            "description": "Optional. Without streaming software and without a TV nothing changes.",
+            "data": {
+              "enabled": "Use streaming",
+              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)"
+            },
+            "data_description": {
+              "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
+              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself."
+            }
           }
         }
       },
@@ -214,6 +226,18 @@
               "enabled": "Automatic updates and the automatic install of new purchases start only in this time, and the PC is only switched on for them then. What comes up outside it waits and starts by itself when the time begins. Everything you start by hand runs at once. The checks for updates and purchases run at any time (the PC stays off).",
               "start": "Start of the active hours. A time window may cross midnight (e.g. 22:00 to 06:00).",
               "end": "End of the active hours. A job that is still running then is finished; queued automatic work waits for the next start. The same time as the start means all day."
+            }
+          },
+          "streaming": {
+            "name": "Streaming",
+            "description": "Optional. Without streaming software and without a TV nothing changes.",
+            "data": {
+              "enabled": "Use streaming",
+              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)"
+            },
+            "data_description": {
+              "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
+              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself."
             }
           }
         }
@@ -343,6 +367,18 @@
               "enabled": "Automatic updates and the automatic install of new purchases start only in this time, and the PC is only switched on for them then. What comes up outside it waits and starts by itself when the time begins. Everything you start by hand runs at once. The checks for updates and purchases run at any time (the PC stays off).",
               "start": "Start of the active hours. A time window may cross midnight (e.g. 22:00 to 06:00).",
               "end": "End of the active hours. A job that is still running then is finished; queued automatic work waits for the next start. The same time as the start means all day."
+            }
+          },
+          "streaming": {
+            "name": "Streaming",
+            "description": "Optional. Without streaming software and without a TV nothing changes.",
+            "data": {
+              "enabled": "Use streaming",
+              "stream_entity": "Own stream sensor (for Steam Link, Parsec and others)"
+            },
+            "data_description": {
+              "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
+              "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself."
             }
           }
         }

@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Changes (integration)
+
+- A connected stream keeps the PC on: the agent's sensor *Streaming* (on PCs with Sunshine or Apollo)
+  or a stream sensor of your own. Auto off of a woken PC, the idle push of a PC started by hand,
+  `steam_engine.pc_shutdown_when_idle` and the PC switch (also the *Shut down* button of the idle
+  push) wait while a stream is connected and for 2 minutes after the last one ended, then decide
+  again at once. This is always on and has no setting. A refused shutdown says *Stream connected*
+  (or *Stream just ended*) in its push.
+- `binary_sensor.steam_engine_busy_by_plugin` is on while a stream keeps the PC on too: `busy_by`
+  names the stream, the new attribute `stream` says whether one keeps the PC on.
+- New events `steam_engine_stream_connected` and `steam_engine_stream_disconnected` (fields `clients`
+  and `pc`): fired when a stream connects or the last one ends, not when Home Assistant starts and
+  not from or to unavailable. A stream whose sensor went unavailable (the PC went off during the
+  stream) is announced as ended once 2 minutes have passed.
+- New section *Streaming* on the settings page: the switch *Use streaming* (off by default, for the
+  stream controls to come) and *Own stream sensor* (a binary sensor or toggle that is on while a
+  stream is connected, for Steam Link, Parsec and other hosts the agent does not detect). A further
+  PC does not take them over from the first one.
+- Without Sunshine or Apollo on the PC and without an own stream sensor nothing changes. The sensor
+  *Streaming* is optional: no hint under Repairs while it is missing, and when it appears later or
+  is renamed, the integration follows it without a reload.
+
 ### Changes (PC side)
 
 - The agent finds a Sunshine or Apollo streaming host on the PC by itself (its Windows service, else

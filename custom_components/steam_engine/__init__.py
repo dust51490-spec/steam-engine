@@ -3,7 +3,7 @@
 The integration talks to a small agent on the PC over MQTT (see PROTOCOL.md). Its parts:
 presence.py (whether the PC is on), pc_power.py (wake, auto off, idle prompt, reminder, the PC
 switch), steam_progress.py (download state, Steam busy), plugin_busy.py (plugins that keep the PC
-busy), steam_updates.py (update check), steam_jobs.py (install, uninstall, move and launch jobs with a
+busy), stream.py (a connected stream keeps the PC on), steam_updates.py (update check), steam_jobs.py (install, uninstall, move and launch jobs with a
 queue, automatic updates), steam_move.py (what a move to another drive reports), active_hours.py (the time of day for automatic work), steam_owned.py
 (owned games and new purchases), steam_images.py (the games' image URLs from the Steam store),
 steam_notify.py (pushes), steam_events.py (events for automations), game_choice.py with select.py, button.py
@@ -65,6 +65,7 @@ from .steam_notify import SteamNotify
 from .steam_owned import SteamOwned
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
+from .stream import PcStream
 from .websocket import async_register_websocket
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
@@ -136,6 +137,7 @@ class SteamEngineData:
     power: PcPower
     progress: SteamProgress
     plugin_busy: PluginBusy
+    stream: PcStream
     updates: SteamUpdates
     jobs: SteamJobs
     owned: SteamOwned
@@ -187,7 +189,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
     presence = PcPresence(hass, agent, options[SECTION_PC][CONF_REACHABLE_ENTITY] or "")
     progress = SteamProgress(hass, agent, presence)
     plugin_busy = PluginBusy(hass, names)
-    power = PcPower(hass, options, agent, own, presence, progress, plugin_busy, names)
+    stream = PcStream(hass, options, names)
+    power = PcPower(hass, options, agent, own, presence, progress, plugin_busy, stream, names)
     updates = SteamUpdates(hass, entry, options, agent, progress, names)
     hours = ActiveHours(hass, options)
     move = SteamMove(hass, entry, progress, names)
@@ -205,6 +208,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
         power,
         progress,
         plugin_busy,
+        stream,
         updates,
         jobs,
         owned,
@@ -218,7 +222,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
 
     # In this order: each part reads the ones before it
     parts: tuple[Part, ...] = (
-        presence, progress, plugin_busy, power, updates, hours, move, jobs, owned, images, notify, events, issues
+        presence, progress, plugin_busy, stream, power, updates, hours, move, jobs, owned, images, notify, events, issues
     )
 
     # Start only when HA is running, so the watched entities have their states.

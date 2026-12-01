@@ -42,6 +42,12 @@ CARD_AGENT_ENTITIES: dict[str, tuple[str, str]] = {
     "close_games_button": ("button", "close_games"),
 }
 
+# Agent entities that only some PCs have (no hint under Repairs while one is missing), same form as
+# AGENT_ENTITIES: the streaming sensor exists only where the agent found Sunshine or Apollo
+OPTIONAL_AGENT_ENTITIES: dict[str, tuple[str, str]] = {
+    "streaming": ("binary_sensor", "streaming"),
+}
+
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 
 
@@ -101,8 +107,9 @@ class PcNames:
     # --- the agent's entities and device ---------------------------------------------------
 
     def agent_entity(self, field: str) -> tuple[str, str]:
-        """(unique ID, default entity ID) of one of the agent's entities (AGENT_ENTITIES)."""
-        domain, key = AGENT_ENTITIES.get(field) or CARD_AGENT_ENTITIES[field]
+        """(unique ID, default entity ID) of one of the agent's entities (AGENT_ENTITIES,
+        OPTIONAL_AGENT_ENTITIES or CARD_AGENT_ENTITIES)."""
+        domain, key = AGENT_ENTITIES.get(field) or OPTIONAL_AGENT_ENTITIES.get(field) or CARD_AGENT_ENTITIES[field]
         prefix = f"steam_pc_{self.pc_id}_" if self.named else "steam_pc_"
         return prefix + key, f"{domain}.{prefix}{key}"
 

@@ -51,6 +51,8 @@ from .const import (
     CONF_STALLED_MINUTES,
     CONF_STEAM_ID,
     CONF_STEAM_LINK,
+    CONF_STREAMING_ENABLED,
+    CONF_STREAM_ENTITY,
     CONF_REACHABLE_ENTITY,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
@@ -64,6 +66,7 @@ from .const import (
     SECTION_PC,
     SECTION_REMINDER,
     SECTION_STEAM,
+    SECTION_STREAMING,
     WAKE_ACTIONS,
     merged_options,
 )
@@ -136,6 +139,7 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
     reminder = opts[SECTION_REMINDER]
     steam = opts[SECTION_STEAM]
     active = opts[SECTION_ACTIVE_HOURS]
+    streaming = opts[SECTION_STREAMING]
     minutes = "min"
     return vol.Schema(
         {
@@ -268,6 +272,23 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                     }
                 ),
                 {"collapsed": not active[CONF_ACTIVE_ENABLED]},
+            ),
+            vol.Required(SECTION_STREAMING): section(
+                vol.Schema(
+                    {
+                        vol.Required(
+                            CONF_STREAMING_ENABLED, default=bool(streaming[CONF_STREAMING_ENABLED])
+                        ): BooleanSelector(),
+                        **dict(
+                            [
+                                _entity(
+                                    CONF_STREAM_ENTITY, streaming[CONF_STREAM_ENTITY], ["binary_sensor", "input_boolean"]
+                                )
+                            ]
+                        ),
+                    }
+                ),
+                {"collapsed": not streaming[CONF_STREAMING_ENABLED] and not streaming[CONF_STREAM_ENTITY]},
             ),
         }
     )
@@ -411,9 +432,11 @@ class SteamEngineConfigFlow(ConfigFlow, domain=DOMAIN):
         before = merged_options(dict(entries[0].options) if entries else DEFAULT_OPTIONS)
         # Not taken over: PC reachable and Turn on with are the first PC's entities (this PC would
         # count as on while that one is), starting games without the lock is decided for each PC,
-        # and the overflow drive is one of the first PC's drives
+        # the overflow drive is one of the first PC's drives, and streaming (switch and stream
+        # sensor) belongs to the first PC's streaming host
         before[SECTION_PC] = dict(DEFAULT_OPTIONS[SECTION_PC])
         before[SECTION_STEAM][CONF_OVERFLOW_DRIVE] = ""
+        before[SECTION_STREAMING] = dict(DEFAULT_OPTIONS[SECTION_STREAMING])
         options, errors = before, {}
         if user_input is not None:
             options, errors = await _checked(self.hass, user_input, before)

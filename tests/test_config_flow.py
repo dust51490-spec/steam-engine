@@ -24,6 +24,8 @@ from custom_components.steam_engine.const import (
     CONF_QUIET_AUTO_UPDATES,
     CONF_REACHABLE_ENTITY,
     CONF_STEAM_ID,
+    CONF_STREAMING_ENABLED,
+    CONF_STREAM_ENTITY,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -31,6 +33,7 @@ from custom_components.steam_engine.const import (
     SECTION_NOTIFY,
     SECTION_PC,
     SECTION_STEAM,
+    SECTION_STREAMING,
     merged_options,
 )
 from custom_components.steam_engine.config_flow import _overflow_drives
@@ -45,6 +48,7 @@ def _form_input(api_key: str = "", steam_id: str = "", options: dict | None = No
     """What the form sends: every section, without the empty entity fields."""
     data = merged_options(options or DEFAULT_OPTIONS)
     data[SECTION_PC] = {k: v for k, v in data[SECTION_PC].items() if v}
+    data[SECTION_STREAMING] = {k: v for k, v in data[SECTION_STREAMING].items() if v != ""}
     data[SECTION_STEAM][CONF_API_KEY] = api_key
     data[SECTION_STEAM][CONF_STEAM_ID] = steam_id
     data[SECTION_STEAM][CONF_OVERFLOW_DRIVE] = data[SECTION_STEAM][CONF_OVERFLOW_DRIVE] or "none"
@@ -198,6 +202,37 @@ async def test_options_active_hours(hass: HomeAssistant) -> None:
     }
 
 
+async def test_options_streaming(hass: HomeAssistant) -> None:
+    """Off and without a stream entity by default; both are saved as entered, and an emptied
+    stream entity is saved empty."""
+    assert DEFAULT_OPTIONS[SECTION_STREAMING] == {CONF_STREAMING_ENABLED: False, CONF_STREAM_ENTITY: ""}
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _shown(result, SECTION_STREAMING) == {CONF_STREAMING_ENABLED: False}
+    form = _form_input()
+    form[SECTION_STREAMING] = {CONF_STREAMING_ENABLED: True, CONF_STREAM_ENTITY: "input_boolean.remote_play"}
+    with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][SECTION_STREAMING] == {
+        CONF_STREAMING_ENABLED: True,
+        CONF_STREAM_ENTITY: "input_boolean.remote_play",
+    }
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _shown(result, SECTION_STREAMING) == {
+        CONF_STREAMING_ENABLED: True,
+        CONF_STREAM_ENTITY: "input_boolean.remote_play",
+    }
+    form = _form_input(options=dict(entry.options))
+    del form[SECTION_STREAMING][CONF_STREAM_ENTITY]
+    with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][SECTION_STREAMING] == {CONF_STREAMING_ENABLED: True, CONF_STREAM_ENTITY: ""}
+
+
 async def test_options_launch_unlocked(hass: HomeAssistant) -> None:
     """Off by default (also when the form leaves it out); switched on it is saved in the PC section."""
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
@@ -295,7 +330,8 @@ async def test_second_pc_asks_its_name(hass: HomeAssistant, aioclient_mock: Aioh
 async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -> None:
     """A further PC's settings are the first PC's, but not its own fields: PC reachable and Turn on
     with are the first PC's entities (the new PC would count as on while that one is), Start games
-    without the lock is decided for each PC, and the overflow drive is one of the first PC's drives."""
+    without the lock is decided for each PC, the overflow drive is one of the first PC's drives, and
+    streaming belongs to the first PC's streaming host."""
     first_options = merged_options(
         {
             SECTION_PC: {
@@ -305,6 +341,7 @@ async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -
             },
             SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: "mobile_app_phone"},
             SECTION_STEAM: {CONF_OVERFLOW_DRIVE: "e"},
+            SECTION_STREAMING: {CONF_STREAMING_ENABLED: True, CONF_STREAM_ENTITY: "input_boolean.remote_play"},
         }
     )
     MockConfigEntry(domain=DOMAIN, data={}, options=first_options).add_to_hass(hass)
@@ -314,6 +351,7 @@ async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -
     assert _shown(result, SECTION_PC) == {CONF_LAUNCH_UNLOCKED: False}
     assert _shown(result, SECTION_NOTIFY)[CONF_NOTIFY_SERVICE] == "mobile_app_phone"
     assert _shown(result, SECTION_STEAM)[CONF_OVERFLOW_DRIVE] == "none"
+    assert _shown(result, SECTION_STREAMING) == {CONF_STREAMING_ENABLED: False}
 
 
 def _info(topic: str, payload: str) -> MqttServiceInfo:

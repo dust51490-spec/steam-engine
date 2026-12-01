@@ -11,6 +11,8 @@
     steam_engine_purchased     games, auto_install
     steam_engine_game_started  appid, name
     steam_engine_game_ended    appid, name, minutes
+    steam_engine_stream_connected     clients
+    steam_engine_stream_disconnected  clients (0)
 
 Every event also has "pc": the PC's name ("" for the PC without a name).
 
@@ -19,7 +21,9 @@ from the PC just now, or it is the end of the job handed over that came while HA
 not an older end read again after a restart or an MQTT reconnect) and the games that start and end;
 the update check (steam_updates.py), the owned games (steam_owned.py) and the uninstall and move
 results (steam_notify.py) fire theirs with fire(); a move result only when it is news (it came from
-the PC just now, or it ends the move whose progress was pushed).
+the PC just now, or it ends the move whose progress was pushed). stream.py fires the stream events
+when a stream connects or the last one ends (the agent's streaming sensor or the user's own stream
+entity), not when Home Assistant starts or the integration reloads, and not from or to unavailable.
 """
 
 from __future__ import annotations
@@ -53,6 +57,8 @@ EVENT_UPDATES_FOUND = "steam_engine_updates_found"
 EVENT_PURCHASED = "steam_engine_purchased"
 EVENT_GAME_STARTED = "steam_engine_game_started"
 EVENT_GAME_ENDED = "steam_engine_game_ended"
+EVENT_STREAM_CONNECTED = "steam_engine_stream_connected"
+EVENT_STREAM_DISCONNECTED = "steam_engine_stream_disconnected"
 
 
 @callback
