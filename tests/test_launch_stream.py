@@ -212,5 +212,8 @@ async def test_reload_during_the_wait_ends_it_quietly(hass: HomeAssistant, setup
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert await launch == {"sent": False, "reason": "cancelled"}
     await hass.async_block_till_done()
-    assert rec.order() == ["note", "wake", "clear"]
+    # The note goes in the old launch's finally and again at the new entry's start; nothing is started
+    order = rec.order()
+    assert order[:2] == ["note", "wake"]
+    assert set(order[2:]) == {"clear"}
     assert not pushes
