@@ -37,6 +37,7 @@ from .const import (
     CONF_CHECK_EVERY_HOURS,
     CONF_IDLE_MINUTES,
     CONF_LAUNCH_UNLOCKED,
+    CONF_LAUNCH_WAITS,
     CONF_LINK,
     CONF_MIN_AFTER_WAKE_MINUTES,
     CONF_NETWORK_LIMIT_KBS,
@@ -54,6 +55,7 @@ from .const import (
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
     CONF_REACHABLE_ENTITY,
+    CONF_WAIT_MINUTES,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -279,6 +281,12 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                         vol.Required(
                             CONF_STREAMING_ENABLED, default=bool(streaming[CONF_STREAMING_ENABLED])
                         ): BooleanSelector(),
+                        vol.Required(
+                            CONF_LAUNCH_WAITS, default=bool(streaming[CONF_LAUNCH_WAITS])
+                        ): BooleanSelector(),
+                        vol.Required(
+                            CONF_WAIT_MINUTES, default=streaming[CONF_WAIT_MINUTES]
+                        ): _number(1, 15, minutes),
                         **dict(
                             [
                                 _entity(

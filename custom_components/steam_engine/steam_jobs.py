@@ -91,13 +91,17 @@ from .active_hours import ActiveHours
 from .agent_entities import AgentEntities, async_send_agent_command, library_games
 from .const import (
     CONF_LAUNCH_UNLOCKED,
+    CONF_LAUNCH_WAITS,
     CONF_OVERFLOW_DRIVE,
     CONF_STEAM_LINK,
+    CONF_STREAMING_ENABLED,
+    CONF_WAIT_MINUTES,
     LAUNCH_PENDING_VALID,
     PUSH_PROBLEMS,
     SECTION_NOTIFY,
     SECTION_PC,
     SECTION_STEAM,
+    SECTION_STREAMING,
     STORAGE_VERSION,
     UNINSTALL_GUARD,
 )
@@ -199,6 +203,14 @@ class SteamJobs(Part):
         self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
         # Start a game on a switched-off PC without the lock at logon (see async_launch)
         self.launch_unlocked = bool(options[SECTION_PC][CONF_LAUNCH_UNLOCKED])
+        # A start that has to wake the PC waits this long for a stream (None: it starts at once)
+        streaming = options[SECTION_STREAMING]
+        self.stream_wait: timedelta | None = (
+            timedelta(minutes=int(streaming[CONF_WAIT_MINUTES]))
+            if streaming[CONF_STREAMING_ENABLED] and streaming[CONF_LAUNCH_WAITS]
+            else None
+        )
+        self.launch_wait = ""  # the game whose start waits for a stream right now (for the card)
         overflow = str(options[SECTION_STEAM].get(CONF_OVERFLOW_DRIVE) or "")
         self.overflow_drive = overflow if protocol.valid_drive(overflow) else ""
         self._note_timer: CALLBACK_TYPE | None = None
@@ -479,12 +491,15 @@ class SteamJobs(Part):
         return True
 
     def _push_unreachable(self, title_key: str, tag: str, icon: str, extra: str = "") -> None:
+        self._push_failed(title_key, self.tx("agent_unreachable") + extra, tag, icon)
+
+    def _push_failed(self, title_key: str, message: str, tag: str, icon: str) -> None:
         send_push(
             self.hass,
             self.notify,
             {
                 "title": self.tx(title_key),
-                "message": self.tx("agent_unreachable") + extra,
+                "message": message,
                 "data": {
                     "clickAction": self.link,
                     "tag": tag,
@@ -1183,7 +1198,12 @@ class SteamJobs(Part):
         With the option "start games without the lock" a PC that has to be woken for it gets a note
         first (LAUNCH_PENDING_TOPIC, retained): the lock script reads it at logon and leaves the lock
         out once. The note goes again once the command was sent, when the agent does not come, and
-        after LAUNCH_PENDING_VALID at the latest. A PC that is on never gets it."""
+        after LAUNCH_PENDING_VALID at the latest. A PC that is on never gets it.
+
+        With the option "game start waits for the stream" (streaming switched on) a start that has
+        to wake the PC sends the command only once a stream is connected and SETTLE old (stream.py),
+        within wait_minutes; without one in time nothing starts (stream_not_connected, a push). An
+        unload during the wait ends it quietly (cancelled). Without any stream detection, or with the PC already on, it starts as usual."""
         appid = str(appid).strip()
         if not protocol.valid_appid(appid):
             return {"sent": False, "reason": "invalid_appid"}
@@ -1191,18 +1211,37 @@ class SteamJobs(Part):
             return {"sent": False, "reason": "game_running"}
         if self.move.active:
             return {"sent": False, "reason": "moving"}  # Steam is closed for a moment during a move
-        noted = False
+        noted = woken = False
 
-        async def leave_note() -> None:
-            nonlocal noted
+        async def before_wake() -> None:
+            nonlocal noted, woken
+            woken = True
             if self.launch_unlocked and not noted:
                 noted = await self._set_launch_note(appid)
 
         try:
             if not await self._agent_ready(
-                "launch_failed_title", TAG_LAUNCH, "mdi:gamepad-variant-outline", leave_note
+                "launch_failed_title", TAG_LAUNCH, "mdi:gamepad-variant-outline", before_wake
             ):
                 return {"sent": False, "reason": "agent_offline"}
+            if woken and self.stream_wait is not None and self.power.stream.detects:
+                settled = await self._wait_for_stream(appid, self.stream_wait)
+                if self.power.stream.stopped:
+                    # Unloaded during the wait (a reload): the stream is no longer seen, end quietly
+                    return {"sent": False, "reason": "cancelled"}
+                if not settled:
+                    self._push_failed(
+                        "launch_failed_title",
+                        self.tx("stream_not_connected"),
+                        TAG_LAUNCH,
+                        "mdi:gamepad-variant-outline",
+                    )
+                    return {"sent": False, "reason": "stream_not_connected"}
+                # Checked again: the wait may have taken minutes
+                if self.game_running():
+                    return {"sent": False, "reason": "game_running"}
+                if self.move.active:
+                    return {"sent": False, "reason": "moving"}
             if not await self._try_publish(f"launch:{appid}"):
                 return {"sent": False, "reason": "publish_failed"}
             _LOGGER.info("Game %s started on the PC", appid)
@@ -1210,6 +1249,18 @@ class SteamJobs(Part):
         finally:
             if noted:
                 await self._clear_launch_note()
+
+    async def _wait_for_stream(self, appid: str, timeout: timedelta) -> bool:
+        """Wait until a stream is connected and settled; the card shows the wait (launch_wait)."""
+        self.launch_wait = appid
+        self._notify_listeners()
+        try:
+            stream = self.power.stream
+            return await wait_until(lambda: stream.stopped or stream.settled(), timeout)
+        finally:
+            if self.launch_wait == appid:
+                self.launch_wait = ""
+                self._notify_listeners()
 
     async def _publish_launch_note(self, payload: str) -> bool:
         try:

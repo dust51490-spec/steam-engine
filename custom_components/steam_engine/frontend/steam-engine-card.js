@@ -221,6 +221,7 @@ export const TEXTS = {
     drive_games_none: 'No games on this drive.',
     confirm_pc_off: 'The PC is switched on for it.',
     msg_waking: 'Switching the PC on for {name} …',
+    msg_stream_wait: 'Waiting for a stream for {name}: open Moonlight or Steam Link on the TV and pick the PC …',
     msg_install_sent: 'Installation of {name} started',
     msg_update_sent: 'Update of {name} started',
     msg_uninstall_sent: 'Uninstalling {name} started',
@@ -244,6 +245,8 @@ export const TEXTS = {
     reason_invalid_appid: 'invalid app ID',
     reason_game_running: 'a game is running',
     reason_agent_offline: 'the Steam agent on the PC cannot be reached',
+    reason_stream_not_connected: 'no stream connected (open Moonlight or Steam Link on the TV and pick the PC)',
+    reason_cancelled: 'the integration was reloaded during the wait',
     reason_already_queued: 'already in the running job or the queue',
     reason_already_sent: 'sent a moment ago already',
     reason_publish_failed: 'the command could not be sent over MQTT',
@@ -492,6 +495,7 @@ export const TEXTS = {
     drive_games_none: 'Keine Spiele auf diesem Laufwerk.',
     confirm_pc_off: 'Der PC wird dafür eingeschaltet.',
     msg_waking: 'PC wird für {name} eingeschaltet …',
+    msg_stream_wait: 'Warte auf den Stream für {name}: am Fernseher Moonlight oder Steam Link öffnen und den PC wählen …',
     msg_install_sent: 'Installation von {name} gestartet',
     msg_update_sent: 'Update von {name} gestartet',
     msg_uninstall_sent: 'Deinstallation von {name} gestartet',
@@ -515,6 +519,8 @@ export const TEXTS = {
     reason_invalid_appid: 'ungültige App-ID',
     reason_game_running: 'es läuft gerade ein Spiel',
     reason_agent_offline: 'der Steam-Agent auf dem PC ist nicht erreichbar',
+    reason_stream_not_connected: 'kein Stream verbunden (am Fernseher Moonlight oder Steam Link öffnen und den PC wählen)',
+    reason_cancelled: 'die Integration wurde während des Wartens neu geladen',
     reason_already_queued: 'schon im laufenden Auftrag oder in der Warteschlange',
     reason_already_sent: 'wurde gerade erst gesendet',
     reason_publish_failed: 'der Befehl konnte nicht über MQTT gesendet werden',
@@ -1274,6 +1280,12 @@ export function moveResultOf(progress) {
     warning: a.warning ? String(a.warning) : '',
     updated: String(a.updated || ''),
   };
+}
+
+/** The game whose start waits for a stream (attribute launch_wait), '' when none. */
+export function launchWaitOf(progress) {
+  const appid = attrs(progress).launch_wait;
+  return validAppid(appid) ? String(appid).trim() : '';
 }
 
 /** A fingerprint of the last move end, taken when a move is sent: an end equal to it is older. */
@@ -3852,6 +3864,7 @@ function defineElements() {
       this._timers = new Map();
       this._tracked = new Map();
       this._sending = new Set();
+      this._launching = new Set(); // { appid, waking, stream } of this card's starts still running
       this._confirm = null;
       this._sheet = null; // { appid, name, list } of the capsule tapped while its sheet is open
       this._openDrive = ''; // letter of the drive whose games the tab Space lists ('' for none)
@@ -3922,6 +3935,7 @@ function defineElements() {
       else if (imagesResubscribeDue(this._entitiesWereMissing, missing, !!this._imagesSub)) this._resubscribeImages();
       this._entitiesWereMissing = missing;
       if (this._statesChanged()) {
+        this._checkLaunchWait();
         this._checkTracked();
         this._render();
       }
@@ -4452,6 +4466,18 @@ function defineElements() {
       if (render && this._built) this._renderMessages();
     }
 
+    /** A start of this card that waits for a stream: its waking message gives way to the wait text. */
+    _checkLaunchWait() {
+      if (!this._launching.size) return;
+      const waiting = launchWaitOf(this._state('entities', 'download_progress'));
+      for (const launch of this._launching) {
+        if (launch.appid !== waiting || launch.stream) continue;
+        if (launch.waking) this._dropMessage(launch.waking);
+        launch.waking = 0;
+        launch.stream = this._addMessage('info', t(this._lang, 'msg_stream_wait', { name: launch.name }), 0);
+      }
+    }
+
     _checkTracked() {
       if (!this._tracked.size && !this._sending.size) return;
       const lang = this._lang;
@@ -4744,6 +4770,8 @@ function defineElements() {
         : statusSignature(this._state('agent', 'install_status'));
       const sending = { appids: games.map((g) => g.appid), ran: new Set() };
       if (action === 'install' || action === 'update') this._sending.add(sending);
+      const launch = action === 'launch' ? { appid: String(data.appid), name, waking, stream: 0 } : null;
+      if (launch) this._launching.add(launch);
       try {
         const result = await this._hass.callWS({
           type: 'call_service',
@@ -4767,6 +4795,11 @@ function defineElements() {
         this._addMessage('error', t(lang, 'msg_error', { name: name || t(lang, 'card_name'), error: errorText(err) }));
       } finally {
         this._sending.delete(sending);
+        if (launch) {
+          this._launching.delete(launch);
+          if (launch.stream) this._dropMessage(launch.stream);
+          waking = launch.waking;
+        }
         if (waking) this._dropMessage(waking);
         this._busy.delete(key);
         this._lastBody = '';

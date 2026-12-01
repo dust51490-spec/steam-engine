@@ -168,6 +168,10 @@ CONF_STREAMING_ENABLED = "enabled"
 # A binary_sensor or input_boolean of the user's own that is on while a stream is connected (hosts
 # the agent does not detect); "" = the agent's detection only
 CONF_STREAM_ENTITY = "stream_entity"
+# A game start that has to wake the PC waits for a stream to connect before the game starts, so it
+# shows in the stream (steam_jobs.py async_launch); only with the switch on
+CONF_LAUNCH_WAITS = "launch_waits"
+CONF_WAIT_MINUTES = "wait_minutes"  # how long it waits
 
 DEFAULT_OPTIONS: dict[str, dict] = {
     SECTION_PC: {
@@ -212,6 +216,8 @@ DEFAULT_OPTIONS: dict[str, dict] = {
     SECTION_STREAMING: {
         CONF_STREAMING_ENABLED: False,
         CONF_STREAM_ENTITY: "",
+        CONF_LAUNCH_WAITS: False,
+        CONF_WAIT_MINUTES: 5,
     },
 }
 

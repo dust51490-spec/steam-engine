@@ -23,6 +23,16 @@
 - Without Sunshine or Apollo on the PC and without an own stream sensor nothing changes. The sensor
   *Streaming* is optional: no hint under Repairs while it is missing, and when it appears later or
   is renamed, the integration follows it without a reload.
+- New settings in the section *Streaming*: *Game start waits for the stream when the PC is woken for
+  it* (off by default) and *Wait this long for the stream to connect* (1-15 minutes, default 5), both
+  only with *Use streaming*. A game start that has to wake the PC (`steam_engine.launch`, the *Start
+  game* button, the card) then starts the game once a stream is connected and 5 seconds old, so it
+  shows in the stream; a stream connected for longer lets it start at once. Without a stream in time
+  nothing starts: the answer is `stream_not_connected` and the push *game not started* says why.
+  A reload of the integration during the wait ends it quietly (`cancelled`, no push). Without any
+  stream detection, or with the PC already on, the start is as before. The card shows the wait for a
+  start made from it; `sensor.steam_engine_download_progress` has the new attribute `launch_wait` (the game
+  whose start waits).
 
 ### Changes (PC side)
 

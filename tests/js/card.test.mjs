@@ -49,6 +49,21 @@ test('reasons are translated, unknown codes shown as they are', () => {
   assert.equal(card.reasonText('en', undefined), 'no answer from the PC');
 });
 
+test('a start that waits for a stream: its game, its wait text and the timeout', () => {
+  assert.equal(card.launchWaitOf(undefined), '');
+  assert.equal(card.launchWaitOf(state('0', { launch_wait: null })), '');
+  assert.equal(card.launchWaitOf(state('0', { launch_wait: '1234' })), '1234');
+  assert.equal(card.t('de', 'msg_stream_wait', { name: 'Raft' }),
+    'Warte auf den Stream für Raft: am Fernseher Moonlight oder Steam Link öffnen und den PC wählen …');
+  assert.deepEqual(card.responseMessage('en', 'launch', 'Raft', { sent: false, reason: 'stream_not_connected' }), {
+    type: 'error',
+    text: 'Raft: not done, no stream connected (open Moonlight or Steam Link on the TV and pick the PC)',
+    track: false,
+  });
+  assert.equal(card.reasonText('de', 'stream_not_connected'),
+    'kein Stream verbunden (am Fernseher Moonlight oder Steam Link öffnen und den PC wählen)');
+});
+
 test('sizes and dates are written as the locale does', () => {
   assert.equal(card.formatSize(3277, 'de'), '3,2\u00a0GB');
   assert.equal(card.formatSize(3277, 'en'), '3.2\u00a0GB');

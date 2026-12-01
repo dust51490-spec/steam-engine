@@ -291,7 +291,7 @@ Then remove the integration under *Settings → Devices & services*.
 | Reminder | Reminder while auto off is switched off |
 | Steam | Update check interval, stall limit, page to open, Steam Web API key and Steam ID, overflow drive |
 | Active hours | Whether automatic work is limited to a time of day, and from when until when (off by default; 08:00 to 20:00 preset) |
-| Streaming | *Use streaming* (off by default, for the stream controls) and *Own stream sensor* (optional, see below) |
+| Streaming | *Use streaming* (off by default, for the stream controls), *Game start waits for the stream when the PC is woken for it* (off by default) with *Wait this long for the stream to connect* (1-15 min, default 5), both only with *Use streaming*, and *Own stream sensor* (optional, see below) |
 
 **Notifications:** under *Pushes about* you choose the kinds: job started and progress, result of a
 job, new updates, new purchases, result of an uninstall (done or failed), idle PC (shut down?) and automatic shut down, reminder
@@ -436,6 +436,19 @@ automation) that is on while a stream is connected. Without either nothing chang
 connects or the last one ends, the [events](#events) `steam_engine_stream_connected` and
 `steam_engine_stream_disconnected` are fired. A further PC starts without these settings.
 
+**Game start waits for the stream** (with *Use streaming*): a game started from Home Assistant on a
+switched-off PC (`steam_engine.launch`, the *Start game* button, the card) is not started right after
+the PC is up. Home Assistant wakes the PC and waits up to *Wait this long for the stream to connect*
+for a stream: open Moonlight or Steam Link on the TV and pick the PC. Once the stream is connected
+(and 5 seconds old, while the host switches its display) the game starts and shows in the stream; a
+stream connected for longer lets it start at once. Without a stream in time the game is not started:
+the start answers `stream_not_connected` and the push *game not started* says why (a reload of the
+integration during the wait ends it quietly with `cancelled`). The card shows the wait for a start
+made from it. A start while the PC is on starts at once as before, and without Sunshine or Apollo and without
+an own stream sensor there is nothing to wait for, so the game starts as usual. Turn on *Start games
+without the lock* as well: a locked PC cannot start Steam Big Picture through Sunshine, so the stream
+would only show the lock screen.
+
 Problems you have to fix yourself show up under *Settings → Repairs* and go away by themselves once
 fixed: the PC side has not reported yet, Steam rejects the key, the profile shows no games, the Steam
 client on the PC is not signed in (a job failed for that), and the agent does not run although the
@@ -463,7 +476,7 @@ From the integration:
 | `binary_sensor.steam_engine_busy_by_plugin` | A plugin or a stream keeps the PC busy: a stream while it is connected and for 2 min after it ended (attributes `busy_by`: the plugins' names and the stream; `stream`: whether a stream keeps the PC on) |
 | `sensor.steam_engine_updates` | Number of pending updates without the muted games (attributes `games`: all of them, `check_running`, `auto_update`: games updated automatically; `muted`: games whose updates are not announced; `active_hours`: `{start, end}` as `HH:MM` while they are switched on, else null; `deferred`: app IDs of automatic work waiting for the active hours; `deferred_until`: when they start, local ISO time, null while nothing waits) |
 | `sensor.steam_engine_not_installed` | Owned games that are not installed (attributes `games`, `owned`, `new`) |
-| `sensor.steam_engine_download_progress` | Download progress in percent (attributes `job`, `queue`) |
+| `sensor.steam_engine_download_progress` | Download progress in percent (attributes `job`, `queue`; `launch_wait`: the game whose start waits for a stream, see [Settings](#settings)) |
 | `sensor.steam_engine_current_game` | Name of the Steam game running on the PC, unknown when none runs (attributes `appid`, `started`; picture: the game's header image, see below) |
 | `sensor.steam_engine_last_answer`, `sensor.steam_engine_query` | Details of the last update check |
 | `select.steam_engine_game_to_install` | Pick an owned game that is not installed (needs the Steam Web API key and SteamID64) |
@@ -920,7 +933,7 @@ views:
 | `steam_engine.refresh` | Sync now: ask the PC for its game library (when the agent is online, up to 1 min), then check for updates and new purchases (the card's *Sync now*) |
 | `steam_engine.set_auto_update` | Switch automatic updates for one game on or off (`appid`, `enabled`; without `enabled` it toggles) |
 | `steam_engine.set_muted` | Mute the updates of one game or unmute them (`appid`, `enabled`; without `enabled` it toggles): no update push, not counted, its automatic updates quiet |
-| `steam_engine.launch` | Start an installed game on the PC (`appid`), waking it first; Steam starts first if it does not run. Not while a game runs. A locked screen stays locked, the game runs behind it (e.g. for Steam Remote Play); with *Start games without the lock* a PC woken for the start is not locked (see [Settings](#settings)) |
+| `steam_engine.launch` | Start an installed game on the PC (`appid`), waking it first; Steam starts first if it does not run. Not while a game runs. A locked screen stays locked, the game runs behind it (e.g. for Steam Remote Play); with *Start games without the lock* a PC woken for the start is not locked; with *Game start waits for the stream* a PC woken for the start starts the game only once a stream is connected, else not (`reason`: `stream_not_connected`), see [Settings](#settings) |
 | `steam_engine.pc_wake` | Wake the PC and wait until it is ready (for your own automations) |
 | `steam_engine.pc_shutdown_when_idle` | Shut down a woken PC once nothing needs it any more |
 

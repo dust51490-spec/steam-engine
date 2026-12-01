@@ -109,10 +109,14 @@
             "description": "Optional. Ohne Streaming-Software und ohne Fernseher ändert sich nichts.",
             "data": {
               "enabled": "Streaming nutzen",
+              "launch_waits": "Spiel starten wartet auf den Stream, wenn der PC dafür geweckt wird",
+              "wait_minutes": "So lange auf die Stream-Verbindung warten",
               "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
+              "launch_waits": "Braucht „Streaming nutzen“. Muss der PC für einen Spielstart eingeschaltet werden, startet das Spiel erst, wenn ein Stream zum PC verbunden ist (Moonlight, Steam Link), und erscheint so am Fernseher; ohne Stream rechtzeitig startet es nicht. Ohne Sunshine oder Apollo und ohne eigenen Stream-Sensor startet das Spiel wie gewohnt. Am besten zusammen mit „Spiele ohne Sperre starten“: Ein gesperrter PC ist über den Stream nicht erreichbar.",
+              "wait_minutes": "Braucht „Streaming nutzen“ und die Option darüber. 1 bis 15 Minuten.",
               "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
             }
           }
@@ -233,10 +237,14 @@
             "description": "Optional. Ohne Streaming-Software und ohne Fernseher ändert sich nichts.",
             "data": {
               "enabled": "Streaming nutzen",
+              "launch_waits": "Spiel starten wartet auf den Stream, wenn der PC dafür geweckt wird",
+              "wait_minutes": "So lange auf die Stream-Verbindung warten",
               "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
+              "launch_waits": "Braucht „Streaming nutzen“. Muss der PC für einen Spielstart eingeschaltet werden, startet das Spiel erst, wenn ein Stream zum PC verbunden ist (Moonlight, Steam Link), und erscheint so am Fernseher; ohne Stream rechtzeitig startet es nicht. Ohne Sunshine oder Apollo und ohne eigenen Stream-Sensor startet das Spiel wie gewohnt. Am besten zusammen mit „Spiele ohne Sperre starten“: Ein gesperrter PC ist über den Stream nicht erreichbar.",
+              "wait_minutes": "Braucht „Streaming nutzen“ und die Option darüber. 1 bis 15 Minuten.",
               "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
             }
           }
@@ -374,10 +382,14 @@
             "description": "Optional. Ohne Streaming-Software und ohne Fernseher ändert sich nichts.",
             "data": {
               "enabled": "Streaming nutzen",
+              "launch_waits": "Spiel starten wartet auf den Stream, wenn der PC dafür geweckt wird",
+              "wait_minutes": "So lange auf die Stream-Verbindung warten",
               "stream_entity": "Eigener Stream-Sensor (für Steam Link, Parsec u. a.)"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
+              "launch_waits": "Braucht „Streaming nutzen“. Muss der PC für einen Spielstart eingeschaltet werden, startet das Spiel erst, wenn ein Stream zum PC verbunden ist (Moonlight, Steam Link), und erscheint so am Fernseher; ohne Stream rechtzeitig startet es nicht. Ohne Sunshine oder Apollo und ohne eigenen Stream-Sensor startet das Spiel wie gewohnt. Am besten zusammen mit „Spiele ohne Sperre starten“: Ein gesperrter PC ist über den Stream nicht erreichbar.",
+              "wait_minutes": "Braucht „Streaming nutzen“ und die Option darüber. 1 bis 15 Minuten.",
               "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst."
             }
           }

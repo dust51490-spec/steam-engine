@@ -18,6 +18,7 @@ from custom_components.steam_engine.const import (
     CONF_ACTIVE_START,
     CONF_API_KEY,
     CONF_LAUNCH_UNLOCKED,
+    CONF_LAUNCH_WAITS,
     CONF_NOTIFY_SERVICE,
     CONF_OVERFLOW_DRIVE,
     CONF_PUSH_KINDS,
@@ -26,6 +27,7 @@ from custom_components.steam_engine.const import (
     CONF_STEAM_ID,
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
+    CONF_WAIT_MINUTES,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -203,26 +205,45 @@ async def test_options_active_hours(hass: HomeAssistant) -> None:
 
 
 async def test_options_streaming(hass: HomeAssistant) -> None:
-    """Off and without a stream entity by default; both are saved as entered, and an emptied
-    stream entity is saved empty."""
-    assert DEFAULT_OPTIONS[SECTION_STREAMING] == {CONF_STREAMING_ENABLED: False, CONF_STREAM_ENTITY: ""}
+    """Off, without a stream entity and without waiting for a stream by default; all are saved as
+    entered (the minutes as a whole number), and an emptied stream entity is saved empty."""
+    assert DEFAULT_OPTIONS[SECTION_STREAMING] == {
+        CONF_STREAMING_ENABLED: False,
+        CONF_STREAM_ENTITY: "",
+        CONF_LAUNCH_WAITS: False,
+        CONF_WAIT_MINUTES: 5,
+    }
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert _shown(result, SECTION_STREAMING) == {CONF_STREAMING_ENABLED: False}
+    assert _shown(result, SECTION_STREAMING) == {
+        CONF_STREAMING_ENABLED: False,
+        CONF_LAUNCH_WAITS: False,
+        CONF_WAIT_MINUTES: 5,
+    }
     form = _form_input()
-    form[SECTION_STREAMING] = {CONF_STREAMING_ENABLED: True, CONF_STREAM_ENTITY: "input_boolean.remote_play"}
+    form[SECTION_STREAMING] = {
+        CONF_STREAMING_ENABLED: True,
+        CONF_LAUNCH_WAITS: True,
+        CONF_WAIT_MINUTES: 10.0,
+        CONF_STREAM_ENTITY: "input_boolean.remote_play",
+    }
     with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
         result = await hass.config_entries.options.async_configure(result["flow_id"], form)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][SECTION_STREAMING] == {
         CONF_STREAMING_ENABLED: True,
         CONF_STREAM_ENTITY: "input_boolean.remote_play",
+        CONF_LAUNCH_WAITS: True,
+        CONF_WAIT_MINUTES: 10,
     }
+    assert isinstance(result["data"][SECTION_STREAMING][CONF_WAIT_MINUTES], int)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert _shown(result, SECTION_STREAMING) == {
         CONF_STREAMING_ENABLED: True,
+        CONF_LAUNCH_WAITS: True,
+        CONF_WAIT_MINUTES: 10,
         CONF_STREAM_ENTITY: "input_boolean.remote_play",
     }
     form = _form_input(options=dict(entry.options))
@@ -230,7 +251,12 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
     with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
         result = await hass.config_entries.options.async_configure(result["flow_id"], form)
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"][SECTION_STREAMING] == {CONF_STREAMING_ENABLED: True, CONF_STREAM_ENTITY: ""}
+    assert result["data"][SECTION_STREAMING] == {
+        CONF_STREAMING_ENABLED: True,
+        CONF_STREAM_ENTITY: "",
+        CONF_LAUNCH_WAITS: True,
+        CONF_WAIT_MINUTES: 10,
+    }
 
 
 async def test_options_launch_unlocked(hass: HomeAssistant) -> None:
@@ -351,7 +377,11 @@ async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -
     assert _shown(result, SECTION_PC) == {CONF_LAUNCH_UNLOCKED: False}
     assert _shown(result, SECTION_NOTIFY)[CONF_NOTIFY_SERVICE] == "mobile_app_phone"
     assert _shown(result, SECTION_STEAM)[CONF_OVERFLOW_DRIVE] == "none"
-    assert _shown(result, SECTION_STREAMING) == {CONF_STREAMING_ENABLED: False}
+    assert _shown(result, SECTION_STREAMING) == {
+        CONF_STREAMING_ENABLED: False,
+        CONF_LAUNCH_WAITS: False,
+        CONF_WAIT_MINUTES: 5,
+    }
 
 
 def _info(topic: str, payload: str) -> MqttServiceInfo:
