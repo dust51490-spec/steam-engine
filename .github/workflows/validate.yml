@@ -24,11 +24,14 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
-      # The same checks as the Marketplace catalog (hacs/default), none ignored: brands are met by
-      # custom_components/steam_engine/brand, description and topics are set on the repository
+      # The checks of the HACS catalog (hacs/default) except "license": HACS accepts only OSI-approved
+      # licenses, the PolyForm Noncommercial license is not one (installing as a custom repository
+      # is not affected). Brands are met by custom_components/steam_engine/brand, description and
+      # topics are set on the repository
       - uses: hacs/action@main
         with:
           category: integration
+          ignore: license
 
   translations:
     runs-on: ubuntu-latest
