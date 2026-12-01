@@ -9,7 +9,7 @@ Retained topics keep their last message, so Home Assistant has the state again a
 
 | Topic | Retained | Sender | Content |
 |---|---|---|---|
-| `steam/agent/state` | yes | agent | Steam and game state, drives and libraries, plugin busy flags |
+| `steam/agent/state` | yes | agent | Steam and game state, drives and libraries, plugin busy flags, clients of a streaming host |
 | `steam/agent/status` | yes (last will) | agent | `online` / `offline` |
 | `steam/agent/telemetry` | no | agent | last input, network rate |
 | `steam/agent/info` | yes | agent | who runs as this PC: `{"computer": "<computer name>", "pc_id": "", "pc_name": ""}`, sent on each connect; cleared by the uninstall. Home Assistant shows a PC that is not set up yet as found (MQTT discovery) |
@@ -51,6 +51,8 @@ Retained topics keep their last message, so Home Assistant has the state again a
 | `free_gb` | most free space of all drives with a library |
 | `drives` | the drives to install to, see below |
 | `busy` | `{<plugin>: ON/OFF}` |
+| `stream_clients` | only with a streaming host (see below): the number of clients connected to it, 0 or more |
+| `stream_host` | only with a streaming host: `sunshine` or `apollo` |
 
 `steam_downloading` is `ON` while the manifest of a game shows that Steam works on it right now
 (StateFlags: update running, reconfiguring, validating, adding files, preallocating, downloading,
@@ -95,6 +97,29 @@ the agent is online: after a restart of HA that is all it knows until the next `
   a drive letter comes or goes. A failing query gives `null`.
 
 The sensor `library_free` has `drives` as its attribute (an empty list when a state has none).
+
+### Streaming host
+
+The agent finds a Sunshine or Apollo host on the PC without any setting: the Windows service
+`SunshineService` or `ApolloService` (its starter lies in `<folder>\tools`, the host in `<folder>`),
+else a running `sunshine.exe` or `apollo.exe` (portable, or started without the service). Its log is
+`<folder>\config\sunshine.log`, or the `log_path` of `<folder>\config\sunshine.conf` (relative to the
+`config` folder; no other key of that file is read). The services are looked for when the agent
+starts and then every 10 minutes, a running host without a service every round while none is known.
+A host found as a running process stays known until the agent restarts, also after it ended. Without
+a host the fields `stream_clients` and `stream_host` are left out and there is no entity.
+
+`stream_clients` is counted from the host's log: `CLIENT CONNECTED` +1, `CLIENT DISCONNECTED` -1
+(never below 0), and `New streaming session started [active sessions: <n>]` (written before that
+session's client connects) lowers the count to at most `<n>` - 1, which takes back a client whose
+session ended without a `CLIENT DISCONNECTED` line. The log level of the host must be `info` or lower
+(the default), else nothing counts as connected. When the agent starts or the host has started a new
+log (Sunshine renames the old one to `sunshine.log.1` at each of its starts), the count starts from
+0 and the log is read from its start, at most its last 2 MB. It is 0 while the host's process does
+not run. Between its rounds the agent checks the log's length every 2 s and sends the state at once
+when the number changes, so a connect shows in Home Assistant within a few seconds. Only the number
+and the kind of host leave the PC: no line of the log, address, client name or path, neither on MQTT
+nor in `steam-agent.log`.
 
 ### New library
 
@@ -553,6 +578,13 @@ config (empty retained message) on its next connect. An entry it leaves out beca
 (e.g. a busy entry without `Processes`) keeps its entity, and nothing is cleared while `plugins.psd1`
 cannot be read.
 
+The binary sensor *Streaming* is announced only while the agent knows a streaming host (see
+*Streaming host*), and noted in `agent\announced_plugins.txt` as well. Once a search finds no host it
+is cleared, at once or at the next connect; while no search has worked yet (the services cannot be
+listed) it is neither announced nor cleared. It is `on` while `stream_clients` is above 0, device
+class `running`, attributes `clients` (the number) and `host` (`sunshine` or `apollo`), and expires
+after 900 s like the other state sensors. `Uninstall-SteamEngine.ps1` clears it too.
+
 The unique IDs are `steam_pc_<key>` (`steam_pc_<id>_<key>` for a named PC) and must not change:
 Home Assistant knows each entity by its unique ID, and a new one orphans the entity together with its
 history, area and labels. The
@@ -577,3 +609,4 @@ integration finds the agent's entities by these unique IDs. `default_entity_id` 
 | Close games | button | `steam_pc_close_games` | `button.steam_pc_close_games` |
 | Run `<name>` (plugin command) | button | `steam_pc_run_<name>` | `button.steam_pc_run_<name>` |
 | Busy `<name>` (plugin busy entry) | binary_sensor | `steam_pc_busy_<name>` | `binary_sensor.steam_pc_busy_<name>` |
+| Streaming (only with a streaming host) | binary_sensor | `steam_pc_streaming` | `binary_sensor.steam_pc_streaming` |

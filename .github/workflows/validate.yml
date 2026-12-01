@@ -114,7 +114,8 @@ jobs:
 
   pc-syntax:
     # Every script must parse in Windows PowerShell 5.1, which runs them on the PC. Not pwsh: PowerShell
-    # 7 also accepts syntax that 5.1 refuses (&&, ||, ??, ?., the ternary operator).
+    # 7 also accepts syntax that 5.1 refuses (&&, ||, ??, ?., the ternary operator). Then the tests in
+    # pc/tests run in it.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -136,3 +137,19 @@ jobs:
           }
           if ($failed) { exit 1 }
           Write-Output "$($files.Count) files parse in PowerShell $($PSVersionTable.PSVersion)."
+      - name: PC tests (Windows PowerShell 5.1)
+        # Plain scripts in pc/tests, no test module: each prints its failures and exits with 1
+        shell: powershell
+        run: |
+          $failed = $false
+          $tests = @(Get-ChildItem pc/tests -Filter *.Tests.ps1 -File)
+          if ($tests.Count -eq 0) { Write-Output "::error::no tests in pc/tests"; exit 1 }
+          foreach ($t in $tests) {
+            Write-Output "== $($t.Name)"
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $t.FullName
+            if ($LASTEXITCODE -ne 0) {
+              Write-Output "::error file=pc/tests/$($t.Name)::tests failed"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }

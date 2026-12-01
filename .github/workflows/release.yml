@@ -41,6 +41,8 @@ jobs:
           name="SteamEngine-PC-${{ steps.version.outputs.version }}"
           mkdir -p "build/$name"
           cp -r pc/. "build/$name/"
+          # The tests of the PC side stay in the repository
+          rm -rf "build/$name/tests"
           cp LICENSE "build/$name/"
           # cmd.exe needs CRLF; checkout on Linux keeps it through .gitattributes, check anyway
           for f in "build/$name"/*.cmd; do

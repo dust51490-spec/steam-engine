@@ -181,7 +181,8 @@ try {
     if ($SteamEngineNamesProblem) { throw $SteamEngineNamesProblem }
     $cfg = Get-SteamEngineConfig
     $cred = Get-MqttCredentials (Join-Path $root 'mqtt_credentials.txt')
-    $topics = @(Get-SteamEngineDiscovery | ForEach-Object { $_.Topic })
+    # The sensor "Streaming" too: clearing a config that was never announced does no harm
+    $topics = @(@(Get-SteamEngineDiscovery | ForEach-Object { $_.Topic }) + @(Get-SteamEngineStreamTopic))
     # Plugin entities: those in plugins.psd1 and those the agent announced (also of removed plugins)
     $pluginsFile = Join-Path $root 'agent\plugins.psd1'
     if (Test-Path -LiteralPath $pluginsFile) {

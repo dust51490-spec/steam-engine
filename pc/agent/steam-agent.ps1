@@ -2,7 +2,8 @@
 # commands from it (see PROTOCOL.md): install:[<job>:]<appids>, uninstall:<appid>, move:<appid>@<letter>,
 # launch:<appid>, library, shutdown, restart, lock, close_games, ping and run:<plugin>[:<arg>].
 # Runs in the background, started by the scheduled task "Steam Engine Agent" at logon. Also starts the
-# library report (library\report.ps1) regularly.
+# library report (library\report.ps1) regularly, and reports how many clients a streaming host
+# (Sunshine, Apollo) on this PC has, when there is one.
 # Lives in %LOCALAPPDATA%\SteamEngine\agent (see pc/setup/Install-SteamEngine.ps1).
 # Only a deliberate exit ends it: errors while collecting data are logged, errors of the MQTT
 # connection lead to a new connection.
@@ -33,7 +34,8 @@ $reportMaxSec    = 300
 # Commands: a button in HA sends 'run:<name>' and starts the script. Busy: a sensor per entry, on while
 # one of the processes runs (plus AfterSec); give it the label "PC busy" in HA. Names: A-Z, a-z, 0-9, _.
 $pluginsFile = Join-Path $PSScriptRoot 'plugins.psd1'
-# The discovery topics of plugin entities announced so far, to clear those of removed plugins
+# The discovery topics of plugin entities (and of the sensor "Streaming") announced so far, to clear
+# those of removed plugins (and the sensor once no streaming host is found)
 $announcedFile = Join-Path $PSScriptRoot 'announced_plugins.txt'
 $keepAliveSec = 60     # the broker disconnects after 1.5 x this much silence; the agent pings every round
 $refreshSec   = 300    # send the state regularly even without a change (HA: unavailable after 900 s)
@@ -46,6 +48,11 @@ $downloadActiveSec = 180
 $queuedActiveSec   = 900
 # Drives without a library (for a new library there) are looked for at most this often
 $drivesEverySec    = 300
+# Streaming host (Sunshine, Apollo): its service is looked for at the start and then this often (a
+# running host without a service every round while none is known); its log is checked this often
+# while the agent waits for commands, so a client connecting shows in HA within seconds
+$streamSearchSec   = 600
+$streamPollSec     = 2
 
 # Until the shared library is loaded: a plain line that never throws (replaced below)
 function Write-Log([string]$message) {
@@ -250,6 +257,61 @@ function Get-Telemetry {
     }
 }
 
+# --- Streaming host (Sunshine, Apollo) ------------------------------------------------------------
+# Found without any setting (Find-SteamStreamHost, mqtt_publish.ps1); its log is followed by
+# Update-SteamStreamWatch: every round, and every $streamPollSec in Wait-Commands. Only the number of
+# clients and the kind of host go out; this log names neither the log's path nor any of its lines.
+
+# The watch of the host found (New-SteamStreamWatch), or $null
+$script:stream = $null
+# A search found the services or a host at least once: until then the sensor "Streaming" is neither
+# announced nor cleared (a failing search must not remove it from HA)
+$script:streamSearched = $false
+$script:streamNextSearch = [datetime]::MinValue
+$script:streamNextPoll = [datetime]::MinValue
+# Send-Discovery again in the next round (the host came or went)
+$script:discoveryDue = $false
+
+function Update-StreamHost {
+    $now = [datetime]::UtcNow
+    $full = $now -ge $script:streamNextSearch
+    # Between the searches of the services only a host that runs without one is looked for
+    if (-not $full -and $script:stream) { return }
+    try {
+        $found = Find-SteamStreamHost -ProcessOnly:(-not $full)
+    } catch {
+        if ($full) { $script:streamNextSearch = $now.AddSeconds($streamSearchSec) }
+        Write-LogProblem 'stream_host' "streaming host not searched: $($_.Exception.GetType().Name)"
+        return
+    }
+    if ($full) {
+        $script:streamNextSearch = $now.AddSeconds($streamSearchSec)
+        Write-LogProblem 'stream_host' '' 'Streaming host searched again.'
+    }
+    # Without a service and nothing running there is nothing to conclude from a quick search
+    if (-not $full -and -not $found) { return }
+    if (-not $script:streamSearched) {
+        $script:streamSearched = $true
+        $script:discoveryDue = $true
+    }
+    $old = $script:stream
+    # A host found as a running process (no service) stays while the agent runs, also once it ends
+    if (-not $found -and $old -and $old.Source -eq 'process') { return }
+    $key = if ($found) { (New-SteamStreamWatch $found).Key } else { '' }
+    if ($old -and $old.Key -eq $key) { return }
+    if (-not $old -and -not $found) { return }
+    if ($found) {
+        $w = New-SteamStreamWatch $found
+        [void](Update-SteamStreamWatch $w -CheckProcess)
+        $script:stream = $w
+        Write-Log ("Streaming host found: {0} ({1}), {2} client(s) connected." -f $w.Host, $w.Source, $w.Clients)
+    } else {
+        $script:stream = $null
+        Write-Log "Streaming host $($old.Host) no longer found."
+    }
+    $script:discoveryDue = $true
+}
+
 # --- Steam state ---------------------------------------------------------------------------------
 
 # Manifest data per file, read again only when the file changed (Steam rewrites a manifest on every
@@ -374,7 +436,7 @@ function Get-SteamState($scan, $reg) {
     if ($reg -and -not [int64]::TryParse("$($reg.RunningAppID)", [ref]$runningAppId)) { $runningAppId = [int64]0 }
     $running = Test-SteamClientRunning
     $libDrives = @($scan.Drives | Where-Object { $_['library'] })
-    return [ordered]@{
+    $state = [ordered]@{
         steam_running      = if ($running) { 'ON' } else { 'OFF' }
         steam_downloading  = if ($scan.Downloading.Count -gt 0) { 'ON' } else { 'OFF' }
         downloading_appids = @($scan.Downloading)
@@ -388,6 +450,12 @@ function Get-SteamState($scan, $reg) {
         drives             = @($scan.Drives)
         busy               = Get-Busy
     }
+    # Only with a streaming host: the clients connected to it and its kind
+    if ($script:stream) {
+        $state['stream_clients'] = [int]$script:stream.Clients
+        $state['stream_host'] = $script:stream.Host
+    }
+    return $state
 }
 
 # Manifests that disappeared since the last round, compared per library: a library that cannot be read
@@ -489,13 +557,21 @@ function Send-MqttText($topic, [string]$text, [bool]$retain) {
 }
 
 # Announces the entities, and clears those of plugins no longer in plugins.psd1 (an empty retained
-# config removes the entity in HA). Nothing is cleared while plugins.psd1 is not readable.
+# config removes the entity in HA). Nothing is cleared while plugins.psd1 is not readable. The sensor
+# "Streaming" only while a streaming host is known; cleared once a search found none.
 function Send-Discovery {
+    $script:discoveryDue = $false
     $sent = New-Object System.Collections.ArrayList
     foreach ($d in @(Get-SteamEngineDiscovery)) {
         Send-MqttText $d.Topic ($d.Config | ConvertTo-Json -Compress -Depth 6) $true
     }
     foreach ($d in @(Get-SteamEnginePluginDiscovery @($script:plugins.Commands.Keys) @($script:plugins.Busy.Keys))) {
+        Send-MqttText $d.Topic ($d.Config | ConvertTo-Json -Compress -Depth 6) $true
+        [void]$sent.Add($d.Topic)
+    }
+    $streamTopic = Get-SteamEngineStreamTopic
+    if ($script:stream) {
+        $d = Get-SteamEngineStreamDiscovery
         Send-MqttText $d.Topic ($d.Config | ConvertTo-Json -Compress -Depth 6) $true
         [void]$sent.Add($d.Topic)
     }
@@ -505,7 +581,11 @@ function Send-Discovery {
     $keep = New-Object System.Collections.ArrayList
     foreach ($t in $announced) {
         if ($sent -contains $t -or $keep -contains $t) { continue }
-        if (-not $script:plugins.Readable -or $script:plugins.Declared -contains $t) {
+        if ($t -eq $streamTopic) {
+            if (-not $script:streamSearched) { [void]$keep.Add($t); continue }
+            Send-MqttText $t '' $true
+            Write-Log "Streaming entity removed from Home Assistant (no streaming host found): $t"
+        } elseif (-not $script:plugins.Readable -or $script:plugins.Declared -contains $t) {
             [void]$keep.Add($t)
         } else {
             Send-MqttText $t '' $true
@@ -761,6 +841,17 @@ function Wait-Commands([int]$seconds) {
         if ($script:closeGames) {
             try { Step-CloseGames } catch { $script:closeGames = $null; Write-Log "Warning: close_games: $($_.Exception.Message)" }
         }
+        if ($script:stream -and [datetime]::UtcNow -ge $script:streamNextPoll) {
+            # Only the length of the host's log while it does not change; a client that connects or
+            # disconnects ends the wait, the next round sends the state (a send planned already, as
+            # by close_games, carries the count as well and keeps its time)
+            $script:streamNextPoll = [datetime]::UtcNow.AddSeconds($streamPollSec)
+            try {
+                if ((Update-SteamStreamWatch $script:stream) -and -not $script:stateDueAt) { $script:stateDueAt = [datetime]::UtcNow }
+            } catch {
+                Write-LogProblem 'stream' "streaming log not read ($($_.Exception.GetType().Name))."
+            }
+        }
         if ($script:stateDueAt -and [datetime]::UtcNow -ge $script:stateDueAt) {
             # A command changed the state: end the wait, the next round collects and sends it
             $script:stateDueAt = $null
@@ -822,6 +913,8 @@ try {
         Write-Log 'An interrupted move is left: move.ps1 -Recover started.'
         Start-Script $moveScript ' -Recover' | Out-Null
     }
+    # Before the first connect, so its discovery already knows whether to announce the sensor "Streaming"
+    try { Update-StreamHost } catch { Write-LogProblem 'stream' "streaming host not searched ($($_.Exception.GetType().Name))." }
     $lastJson = ''
     $lastSent = [datetime]::MinValue
     $knownByLib = $null
@@ -860,6 +953,14 @@ try {
             }
 
             # 2. Collect the data; errors here are logged and never drop the connection
+            # Streaming host: search (now and then), its log and whether it runs
+            try {
+                Update-StreamHost
+                if ($script:stream) { [void](Update-SteamStreamWatch $script:stream -CheckProcess) }
+                Write-LogProblem 'stream' '' 'Streaming log read again.'
+            } catch {
+                Write-LogProblem 'stream' "streaming log not read ($($_.Exception.GetType().Name))."
+            }
             $stateJson = $null
             try {
                 # The Steam folder and the running game from one read of the Steam client's key
@@ -900,6 +1001,8 @@ try {
 
             # 3. Send and wait for commands; an error here is one of the connection
             try {
+                # The streaming host came or went: its sensor before the state that carries its fields
+                if ($script:discoveryDue) { Send-Discovery }
                 if ($stateJson -and ($stateJson -cne $lastJson -or ([datetime]::UtcNow - $lastSent).TotalSeconds -ge $refreshSec)) {
                     Send-MqttText $stateTopic $stateJson $true
                     if ($stateJson -cne $lastJson) { Write-Log "State: $stateJson" }

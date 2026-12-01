@@ -1227,6 +1227,201 @@ function Start-SteamClient([int]$WaitExitSec = 0) {
     return $true
 }
 
+# --- Streaming host (Sunshine, Apollo) -----------------------------------------------------------
+# The agent follows the log of a Sunshine or Apollo host on this PC and reports only how many clients
+# are connected (stream_clients and stream_host in steam/agent/state). No line of the log, no address,
+# no path and no other text of it ever leaves these functions: they give back a number and the kind
+# of host. Sunshine starts a new log at each of its starts (sunshine.log becomes sunshine.log.1, ...),
+# so the log holds only lines of the host running now. The log level must be info or lower (the
+# default), else the lines that count are not written and no client counts as connected.
+
+# Counts the clients connected after $Lines (lines of the host's log, oldest first), starting from
+# $Clients. A pure function, tested in pc/tests:
+#   [<time>]: Info: CLIENT CONNECTED                                         +1
+#   [<time>]: Info: CLIENT DISCONNECTED                                      -1, never below 0
+#   [<time>]: Info: New streaming session started [active sessions: <n>]     at most <n> - 1
+# A session line counts the new session, and its client connects only after it; so before it at most
+# <n> - 1 clients can be connected. That takes back a client whose session ended without a
+# DISCONNECTED line (seen: the host stopped during a session); it never raises the count.
+function Update-SteamStreamClients([int]$Clients, [string[]]$Lines) {
+    $n = [Math]::Max(0, $Clients)
+    if (-not $Lines) { return $n }
+    # One quick filter over all lines first: the log of a stream has thousands of other lines
+    foreach ($line in @($Lines -match 'CLIENT (DIS)?CONNECTED|\[active sessions: \d+\]')) {
+        if ($line -cmatch '^\[[^\]]+\]: \w+: CLIENT CONNECTED\s*$') {
+            $n++
+        } elseif ($line -cmatch '^\[[^\]]+\]: \w+: CLIENT DISCONNECTED\s*$') {
+            if ($n -gt 0) { $n-- }
+        } elseif ($line -cmatch '^\[[^\]]+\]: \w+: .*\[active sessions: (\d{1,6})\]\s*$') {
+            $n = [Math]::Min($n, [Math]::Max(0, [int]$matches[1] - 1))
+        }
+    }
+    return $n
+}
+
+# The length of a file read by an open handle (the size in the folder's listing lags behind while
+# another process keeps the file open for writing, seen with sunshine.log), -1 when it is missing or
+# cannot be opened. Shared like Read-SharedTextFile.
+function Get-SteamFileLength([string]$Path) {
+    try {
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite,Delete')
+        try { return [int64]$fs.Length } finally { $fs.Dispose() }
+    } catch {
+        return [int64]-1
+    }
+}
+
+# The first line of a file as text (at most $Bytes, without the line break): '' while it has no
+# complete first line, $null when the file cannot be read. Tells one log from the next one under the
+# same name (the creation time does not: Windows gives a file created right after a rename under the
+# old name the old file's creation time).
+function Read-SteamFileHead([string]$Path, [int]$Bytes = 512) {
+    try {
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite,Delete')
+        try {
+            $buf = New-Object byte[] $Bytes
+            $read = 0
+            while ($read -lt $Bytes) {
+                $r = $fs.Read($buf, $read, $Bytes - $read)
+                if ($r -le 0) { break }
+                $read += $r
+            }
+        } finally { $fs.Dispose() }
+    } catch {
+        return $null
+    }
+    $nl = [Array]::IndexOf($buf, [byte]10, 0, $read)
+    if ($nl -lt 0) { return '' }
+    return [System.Text.Encoding]::UTF8.GetString($buf, 0, $nl).TrimEnd("`r")
+}
+
+# Where the first whole line at or after $Offset starts (a line break right before $Offset makes it
+# $Offset itself), read like Read-SharedTextFile: 0 for 0, -1 when the file cannot be read or has no
+# line break in the 64 KB from there.
+function Get-SteamLineStart([string]$Path, [int64]$Offset) {
+    if ($Offset -le 0) { return [int64]0 }
+    try {
+        $fs = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite,Delete')
+        try {
+            [void]$fs.Seek($Offset - 1, 'Begin')
+            $buf = New-Object byte[] 65536
+            $read = $fs.Read($buf, 0, $buf.Length)
+        } finally { $fs.Dispose() }
+    } catch {
+        return [int64]-1
+    }
+    $nl = if ($read -gt 0) { [Array]::IndexOf($buf, [byte]10, 0, $read) } else { -1 }
+    if ($nl -lt 0) { return [int64]-1 }
+    return [int64]($Offset + $nl)
+}
+
+# A host found by Find-SteamStreamHost: Host ('sunshine' or 'apollo'), LogPath, Process (the name of
+# its process, without .exe) and Source ('service' or 'process'). $Root is the folder of the host's
+# executable; its log is config\sunshine.log there, or the log_path of config\sunshine.conf (relative
+# to the config folder, as the host takes it). Of sunshine.conf only that one key is read.
+function New-SteamStreamHost([string]$Kind, [string]$Root, [string]$Source, [string]$ProcessName = '') {
+    $configDir = [System.IO.Path]::Combine($Root, 'config')
+    $log = [System.IO.Path]::Combine($configDir, 'sunshine.log')
+    $conf = Read-SharedTextFile ([System.IO.Path]::Combine($configDir, 'sunshine.conf'))
+    if ($conf -and $conf -match '(?m)^[ \t]*log_path[ \t]*=[ \t]*(.*?)[ \t]*\r?$') {
+        $value = $matches[1].Trim().Trim('"')
+        if ($value) {
+            try { $log = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($configDir, $value)) } catch { }
+        }
+    }
+    if (-not $ProcessName) {
+        $ProcessName = 'sunshine'
+        if (-not [System.IO.File]::Exists([System.IO.Path]::Combine($Root, 'sunshine.exe')) -and
+            [System.IO.File]::Exists([System.IO.Path]::Combine($Root, 'apollo.exe'))) { $ProcessName = 'apollo' }
+    }
+    return [pscustomobject]@{ Host = $Kind; LogPath = $log; Process = $ProcessName; Source = $Source }
+}
+
+# Looks for a streaming host without any setting: the Windows service SunshineService or
+# ApolloService (its starter lies in <folder>\tools, the host in <folder>), else a running
+# sunshine.exe or apollo.exe (a portable host or one started without the service). -ProcessOnly skips
+# the services (a CIM query). $null when there is none. Throws when the services cannot be listed.
+function Find-SteamStreamHost([switch]$ProcessOnly) {
+    if (-not $ProcessOnly) {
+        $services = @(Get-CimInstance -ClassName Win32_Service -Filter "Name='SunshineService' OR Name='ApolloService'" -OperationTimeoutSec 15 -ErrorAction Stop)
+        # Both installed: the running one, else Sunshine
+        $ordered = @($services | Sort-Object @{ Expression = { $_.State -eq 'Running' }; Descending = $true }, @{ Expression = { $_.Name -eq 'SunshineService' }; Descending = $true })
+        foreach ($svc in $ordered) {
+            $cmd = "$($svc.PathName)"
+            $exe = $null
+            if ($cmd -match '^\s*"([^"]+)"') { $exe = $matches[1] }
+            elseif ($cmd -match '^\s*(.+?\.exe)(\s|$)') { $exe = $matches[1] }
+            if (-not $exe) { continue }
+            try {
+                $dir = [System.IO.Path]::GetDirectoryName($exe)
+                if ([System.IO.Path]::GetFileName($dir) -ieq 'tools') { $dir = [System.IO.Path]::GetDirectoryName($dir) }
+            } catch { continue }
+            if (-not $dir) { continue }
+            $kind = if ($svc.Name -eq 'ApolloService') { 'apollo' } else { 'sunshine' }
+            return New-SteamStreamHost $kind $dir 'service'
+        }
+    }
+    foreach ($p in @(Get-Process -Name 'sunshine', 'apollo' -ErrorAction SilentlyContinue)) {
+        $path = Get-SteamProcessImagePath $p.Id
+        if (-not $path) { continue }
+        $kind = if ($p.ProcessName -ieq 'apollo' -or $path -match '(?i)\\apollo\\') { 'apollo' } else { 'sunshine' }
+        return New-SteamStreamHost $kind ([System.IO.Path]::GetDirectoryName($path)) 'process' $p.ProcessName
+    }
+    return $null
+}
+
+# What the agent keeps of a host to follow its log: the host's fields plus Key (to notice a change),
+# Length and Head (of the log when it was read last), Offset (read up to there) and Clients
+function New-SteamStreamWatch($StreamHost) {
+    return @{
+        Host    = $StreamHost.Host
+        LogPath = $StreamHost.LogPath
+        Process = $StreamHost.Process
+        Source  = $StreamHost.Source
+        Key     = '{0}|{1}|{2}' -f $StreamHost.Host, $StreamHost.LogPath, $StreamHost.Process
+        Length  = [int64]-1
+        Head    = $null
+        Offset  = [int64]0
+        Clients = 0
+    }
+}
+
+# Brings $Watch up to date: reads the lines added to the log since the last call, only when its
+# length changed (one open of the file otherwise, cheap enough for every 2 s). A new log (its first
+# line differs, or it is shorter than what was read: the host started again) is counted anew from its
+# start, at most its last $TailBytes; so is the first read. No log: 0. -CheckProcess: 0 while the
+# host's process does not run. $true when the number of clients changed.
+function Update-SteamStreamWatch($Watch, [switch]$CheckProcess, [int64]$TailBytes = 2MB) {
+    $before = $Watch.Clients
+    $len = Get-SteamFileLength $Watch.LogPath
+    if ($len -lt 0) {
+        $Watch.Length = [int64]-1; $Watch.Head = $null; $Watch.Offset = [int64]0; $Watch.Clients = 0
+    } elseif ($len -ne $Watch.Length) {
+        $head = Read-SteamFileHead $Watch.LogPath
+        # Not readable just now: try again next time
+        if ($null -ne $head) {
+            $offset = [int64]$Watch.Offset
+            if ($null -eq $Watch.Head -or $head -cne $Watch.Head -or $len -lt $Watch.Offset) {
+                $Watch.Clients = 0
+                $Watch.Head = $null
+                $offset = Get-SteamLineStart $Watch.LogPath ([Math]::Max([int64]0, $len - $TailBytes))
+            }
+            if ($offset -ge 0) {
+                $lines = @(Read-SteamLogLines $Watch.LogPath ([ref]$offset))
+                $Watch.Head = $head
+                $Watch.Offset = $offset
+                $Watch.Length = $len
+                $Watch.Clients = Update-SteamStreamClients $Watch.Clients $lines
+            }
+        }
+    }
+    if ($CheckProcess -and $Watch.Process -and $Watch.Clients -gt 0 -and
+        -not (Get-Process -Name $Watch.Process -ErrorAction SilentlyContinue)) {
+        $Watch.Clients = 0
+    }
+    return ($Watch.Clients -ne $before)
+}
+
 # --- Job lock ------------------------------------------------------------------------------------
 # One Steam job at a time: install.ps1, uninstall.ps1 and move.ps1 hold the named mutex Local\SteamEngineJob
 # while they work. Windows frees it when the process ends, also when it is killed. install.ps1 also
@@ -1945,4 +2140,32 @@ function Get-SteamEnginePluginDiscovery($CommandNames, $BusyNames, $Names = $Ste
             } })
     }
     return @($list.ToArray())
+}
+
+# The discovery topic of the binary sensor "Streaming", announced only while the agent knows a
+# streaming host (Find-SteamStreamHost)
+function Get-SteamEngineStreamTopic($Names = $SteamEngineNames) {
+    return 'homeassistant/binary_sensor/' + (Get-SteamEngineUniqueId $Names 'streaming') + '/config'
+}
+
+# The discovery of the binary sensor "Streaming" (Topic and Config, like Get-SteamEngineDiscovery): on
+# while at least one client is connected to the host, attributes clients and host
+function Get-SteamEngineStreamDiscovery($Names = $SteamEngineNames) {
+    $t = $Names.Topic
+    $device = [ordered]@{ identifiers = @($Names.DeviceId); name = $Names.DeviceName; manufacturer = 'Steam Engine' }
+    return [pscustomobject]@{ Topic = (Get-SteamEngineStreamTopic $Names); Config = [ordered]@{
+            name                     = 'Streaming'
+            unique_id                = Get-SteamEngineUniqueId $Names 'streaming'
+            default_entity_id        = 'binary_sensor.' + $Names.EntityPrefix + 'streaming'
+            state_topic              = $t.AgentState
+            value_template           = '{{ "ON" if (value_json.stream_clients | default(0) | int(0)) > 0 else "OFF" }}'
+            payload_on               = 'ON'
+            payload_off              = 'OFF'
+            device_class             = 'running'
+            icon                     = 'mdi:monitor-share'
+            json_attributes_topic    = $t.AgentState
+            json_attributes_template = '{{ {"clients": value_json.stream_clients | default(0), "host": value_json.stream_host | default(none)} | tojson }}'
+            expire_after             = 900   # as the state sensors of Get-SteamEngineDiscovery
+            device                   = $device
+        } }
 }

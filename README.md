@@ -522,6 +522,7 @@ that already exist keep theirs):
 | `sensor.steam_pc_last_input` | Last keyboard or mouse input at the PC |
 | `sensor.steam_pc_network` | Network throughput |
 | `binary_sensor.steam_pc_agent_online` | The agent is connected |
+| `binary_sensor.steam_pc_streaming` | Only with Sunshine or Apollo on the PC (found by itself): a client streams from the PC (attributes `clients`, `host`) |
 | `button.steam_pc_shutdown`, `button.steam_pc_restart`, `button.steam_pc_lock` | Shut down, restart or lock the PC |
 | `button.steam_pc_close_games` | Close all running games (asks them first, stops them after 10 s) |
 
@@ -993,7 +994,7 @@ Everything lives in `%LOCALAPPDATA%\SteamEngine`:
 |---|---|
 | `settings.psd1` | MQTT address and port, the PC's name (all keys: `pc/setup/settings.example.psd1`) |
 | `mqtt_credentials.txt` | MQTT user and password, the password encrypted for your Windows user (DPAPI); use an MQTT user just for this |
-| `agent\` | `steam-agent.ps1`, `plugins.psd1`, `announced_plugins.txt` (plugin entities announced to Home Assistant), `steam-agent.log`, `lock-at-logon.ps1` and `lock-at-logon.log` (task "Steam Engine Lock", only with `-LockAtLogon on`), `task_backup\` (definitions of replaced or removed scheduled tasks, the newest three per task) |
+| `agent\` | `steam-agent.ps1`, `plugins.psd1`, `announced_plugins.txt` (plugin entities and the sensor *Streaming* announced to Home Assistant), `steam-agent.log`, `lock-at-logon.ps1` and `lock-at-logon.log` (task "Steam Engine Lock", only with `-LockAtLogon on`), `task_backup\` (definitions of replaced or removed scheduled tasks, the newest three per task) |
 | `jobs\` | `install.ps1`, `uninstall.ps1`, `move.ps1`, `install.log`, `uninstall.log`, `move.log` and `move_robocopy.log`, `move.lock` (names the running move), `move_pending_<appid>_<time>.json` (one per move between its switch and its end, or with its old folder not fully deleted yet; finished or taken back by the next start), `install.lock` (names the running install job; left behind by an interrupted one), `install_last.txt` (the games of the last job, so a command sent again does not run them twice), `install_final.json` (an end state of a job that could not be sent yet), `move_final.json` (the same for a move), `pending_manifest_cleanup.txt` (manifests of failed first installs, removed by the next job) |
 | `library\` | `report.ps1`, `history.jsonl` (update history), `history_state.json`, `library_cache.json` (last known data of games on a drive that is not there), `report.log` |
 

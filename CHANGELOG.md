@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Changes (PC side)
+
+- The agent finds a Sunshine or Apollo streaming host on the PC by itself (its Windows service, else
+  a running `sunshine.exe`; the log path from `sunshine.conf` when set there) and follows its log.
+  New fields `stream_clients` (clients connected) and `stream_host` (`sunshine` or `apollo`) in
+  `steam/agent/state`, and the binary sensor `binary_sensor.steam_pc_streaming` (*Streaming*, device
+  class `running`, attributes `clients` and `host`). Both only while a host is found; without one
+  nothing changes. The agent checks the log every 2 s while it waits for commands, so a connect
+  shows in Home Assistant within a few seconds. Only the number of clients and the kind of host
+  leave the PC: no log line, address or path, also not in `steam-agent.log`. See *Streaming host*
+  in PROTOCOL.md.
+- `Uninstall-SteamEngine.ps1` clears the sensor *Streaming* too.
+- Tests of the PC side in `pc/tests` (Windows PowerShell 5.1, without a test module), run by the
+  workflow *Validate*; they are not part of the PC package.
+
 ## 1.0.0 – 2026-11-21
 
 ### Changes (integration and card)
