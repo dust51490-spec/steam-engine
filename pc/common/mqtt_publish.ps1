@@ -1231,7 +1231,9 @@ function Start-SteamClient([int]$WaitExitSec = 0) {
 # The agent follows the log of a Sunshine or Apollo host on this PC and reports only how many clients
 # are connected (stream_clients and stream_host in steam/agent/state). No line of the log, no address,
 # no path and no other text of it ever leaves these functions: they give back a number and the kind
-# of host. Sunshine starts a new log at each of its starts (sunshine.log becomes sunshine.log.1, ...),
+# of host. Besides, the host's own ID (uniqueid of its state file, stream_host_id) goes out: the host
+# hands it to anyone on the network without sign-in (serverinfo), and a start action on a TV needs it
+# to open a stream to this PC (e.g. Moonlight's shortcut). Nothing else of the state file is read. Sunshine starts a new log at each of its starts (sunshine.log becomes sunshine.log.1, ...),
 # so the log holds only lines of the host running now. The log level must be info or lower (the
 # default), else the lines that count are not written and no client counts as connected.
 
@@ -1315,26 +1317,47 @@ function Get-SteamLineStart([string]$Path, [int64]$Offset) {
     return [int64]($Offset + $nl)
 }
 
-# A host found by Find-SteamStreamHost: Host ('sunshine' or 'apollo'), LogPath, Process (the name of
-# its process, without .exe) and Source ('service' or 'process'). $Root is the folder of the host's
-# executable; its log is config\sunshine.log there, or the log_path of config\sunshine.conf (relative
-# to the config folder, as the host takes it). Of sunshine.conf only that one key is read.
+# A host found by Find-SteamStreamHost: Host ('sunshine' or 'apollo'), LogPath, StatePath, Process
+# (the name of its process, without .exe) and Source ('service' or 'process'). $Root is the folder of
+# the host's executable; its log is config\sunshine.log there, its state file config\sunshine_state.json,
+# or the log_path and file_state of config\sunshine.conf (relative to the config folder, as the host
+# takes them). Of sunshine.conf only these two keys are read.
 function New-SteamStreamHost([string]$Kind, [string]$Root, [string]$Source, [string]$ProcessName = '') {
     $configDir = [System.IO.Path]::Combine($Root, 'config')
-    $log = [System.IO.Path]::Combine($configDir, 'sunshine.log')
     $conf = Read-SharedTextFile ([System.IO.Path]::Combine($configDir, 'sunshine.conf'))
-    if ($conf -and $conf -match '(?m)^[ \t]*log_path[ \t]*=[ \t]*(.*?)[ \t]*\r?$') {
-        $value = $matches[1].Trim().Trim('"')
-        if ($value) {
-            try { $log = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($configDir, $value)) } catch { }
-        }
-    }
+    $log = Get-SteamStreamConfPath $conf 'log_path' $configDir 'sunshine.log'
+    $state = Get-SteamStreamConfPath $conf 'file_state' $configDir 'sunshine_state.json'
     if (-not $ProcessName) {
         $ProcessName = 'sunshine'
         if (-not [System.IO.File]::Exists([System.IO.Path]::Combine($Root, 'sunshine.exe')) -and
             [System.IO.File]::Exists([System.IO.Path]::Combine($Root, 'apollo.exe'))) { $ProcessName = 'apollo' }
     }
-    return [pscustomobject]@{ Host = $Kind; LogPath = $log; Process = $ProcessName; Source = $Source }
+    return [pscustomobject]@{ Host = $Kind; LogPath = $log; StatePath = $state; Process = $ProcessName; Source = $Source }
+}
+
+# A path of sunshine.conf ($Conf, its text or $null): the value of $Key, relative to $ConfigDir, else
+# $Default in $ConfigDir. A commented key does not count.
+function Get-SteamStreamConfPath([string]$Conf, [string]$Key, [string]$ConfigDir, [string]$Default) {
+    $path = [System.IO.Path]::Combine($ConfigDir, $Default)
+    if ($Conf -and $Conf -match ('(?m)^[ \t]*' + [regex]::Escape($Key) + '[ \t]*=[ \t]*(.*?)[ \t]*\r?$')) {
+        $value = $matches[1].Trim().Trim('"')
+        if ($value) {
+            try { $path = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($ConfigDir, $value)) } catch { }
+        }
+    }
+    return $path
+}
+
+# The host's ID from its state file (root.uniqueid, a UUID in upper case), '' when the file is missing,
+# cannot be read or holds none. Only that one value is taken from the file (it also lists the paired
+# clients); a pattern instead of a JSON parser, so nothing else of it is ever turned into objects.
+function Read-SteamStreamHostId([string]$Path) {
+    if (-not $Path) { return '' }
+    $text = Read-SharedTextFile $Path
+    if ($text -and $text -match '"uniqueid"\s*:\s*"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})"') {
+        return $matches[1].ToUpperInvariant()
+    }
+    return ''
 }
 
 # Looks for a streaming host without any setting: the Windows service SunshineService or
@@ -1371,11 +1394,14 @@ function Find-SteamStreamHost([switch]$ProcessOnly) {
 }
 
 # What the agent keeps of a host to follow its log: the host's fields plus Key (to notice a change),
-# Length and Head (of the log when it was read last), Offset (read up to there) and Clients
+# Length and Head (of the log when it was read last), Offset (read up to there), Clients and HostId
+# (Read-SteamStreamHostId; '' until the host has written its state file)
 function New-SteamStreamWatch($StreamHost) {
     return @{
         Host    = $StreamHost.Host
         LogPath = $StreamHost.LogPath
+        StatePath = $StreamHost.StatePath
+        HostId  = Read-SteamStreamHostId $StreamHost.StatePath
         Process = $StreamHost.Process
         Source  = $StreamHost.Source
         Key     = '{0}|{1}|{2}' -f $StreamHost.Host, $StreamHost.LogPath, $StreamHost.Process
@@ -2149,7 +2175,7 @@ function Get-SteamEngineStreamTopic($Names = $SteamEngineNames) {
 }
 
 # The discovery of the binary sensor "Streaming" (Topic and Config, like Get-SteamEngineDiscovery): on
-# while at least one client is connected to the host, attributes clients and host
+# while at least one client is connected to the host, attributes clients, host and host_id
 function Get-SteamEngineStreamDiscovery($Names = $SteamEngineNames) {
     $t = $Names.Topic
     $device = [ordered]@{ identifiers = @($Names.DeviceId); name = $Names.DeviceName; manufacturer = 'Steam Engine' }
@@ -2164,7 +2190,7 @@ function Get-SteamEngineStreamDiscovery($Names = $SteamEngineNames) {
             device_class             = 'running'
             icon                     = 'mdi:monitor-share'
             json_attributes_topic    = $t.AgentState
-            json_attributes_template = '{{ {"clients": value_json.stream_clients | default(0), "host": value_json.stream_host | default(none)} | tojson }}'
+            json_attributes_template = '{{ {"clients": value_json.stream_clients | default(0), "host": value_json.stream_host | default(none), "host_id": value_json.stream_host_id | default(none)} | tojson }}'
             expire_after             = 900   # as the state sensors of Get-SteamEngineDiscovery
             device                   = $device
         } }

@@ -7,7 +7,8 @@ A TV is switched on with media_player.turn_on and counts as ready once it is nei
 unavailable (within TV_WAIT); the source app_source is picked only when the TV offers it in its
 source list. The start action runs once the PC and the TV are ready, the stop action instead of
 turning the TV off; they are triggered like the wake entity (WAKE_ACTIONS), without waiting, and
-only scripts get the variables media_player, pc and appid. The flows that wake the PC and wait for
+only scripts get the variables media_player, pc, appid and host_id (the streaming host's ID the
+agent reports, '' without one). The flows that wake the PC and wait for
 the stream are in steam_jobs.py (async_stream_start).
 
 The stream entities exist only with streaming switched on and at least one TV; otherwise the setup
@@ -36,6 +37,7 @@ from .const import (
     WAKE_ACTIONS,
     unique_id,
 )
+from .agent_entities import optional_agent_entity
 from .parts import wait_until
 from .pc import UNNAMED, PcNames
 
@@ -95,15 +97,28 @@ class StreamTvs:
             await self._call("media_player", "select_source", {"entity_id": tv, "source": self.app_source})
         return True
 
+    def host_id(self) -> str:
+        """The ID of the streaming host on the PC (attribute host_id of the agent's sensor Streaming,
+        e.g. Sunshine's uniqueid that Moonlight connects to); '' while the agent reports none."""
+        state = self.hass.states.get(optional_agent_entity(self.hass, "streaming", self.names))
+        value = state.attributes.get("host_id") if state is not None else None
+        return value if isinstance(value, str) else ""
+
     async def async_run(self, entity: str, tv: str, appid: str = "") -> None:
-        """Trigger the start or stop action; a script gets the variables media_player, pc and appid."""
+        """Trigger the start or stop action; a script gets the variables media_player, pc, appid and
+        host_id."""
         domain = entity.split(".", 1)[0]
         service = WAKE_ACTIONS.get(domain)
         if service is None:
             return
         data: dict[str, Any] = {"entity_id": entity}
         if domain == "script":
-            data["variables"] = {"media_player": tv, "pc": self.names.pc_name, "appid": appid}
+            data["variables"] = {
+                "media_player": tv,
+                "pc": self.names.pc_name,
+                "appid": appid,
+                "host_id": self.host_id(),
+            }
         await self._call(domain, service, data)
 
     async def async_stop_stream(self, tv: str | None = None) -> dict[str, Any]:

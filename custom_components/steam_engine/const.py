@@ -193,7 +193,7 @@ CONF_TVS = "tvs"
 # The app or source a TV is switched to, only when it is in the TV's source list; "" = none
 CONF_APP_SOURCE = "app_source"
 # Entities run when a stream starts (once the PC is ready) and when it stops, as the wake entity;
-# scripts get the variables media_player, pc and appid. "" = none (stop: the TV is turned off)
+# scripts get the variables media_player, pc, appid and host_id. "" = none (stop: the TV is turned off)
 CONF_START_ACTION = "start_action"
 CONF_STOP_ACTION = "stop_action"
 

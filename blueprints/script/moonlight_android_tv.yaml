@@ -1,0 +1,152 @@
+blueprint:
+  name: Steam Engine - Moonlight on an Android TV (ADB)
+  description: >-
+    Start or stop action for the TVs of Steam Engine (settings page, section *Streaming*). As the
+    start action it opens Moonlight on the TV over ADB and connects it to the app on the PC
+    (Sunshine or Apollo); as the stop action it closes Moonlight and, if wanted, turns the TV off.
+    Make one script from this blueprint for the start and one for the stop, and pick them as
+    *Start action* and *Stop action*.
+
+
+    Needs the Android Debug Bridge integration (`androidtv`) for each TV and Moonlight installed and
+    paired with the PC. The ADB entity of a TV is found by itself: the TV itself when it is an ADB
+    entity, else the one in the same area as the TV, else the only one picked. The ID of the
+    streaming host comes from the Steam Engine agent (variable `host_id`).
+  domain: script
+  author: Steam Engine
+  source_url: https://github.com/dust51490-spec/steam-engine/blob/main/blueprints/script/moonlight_android_tv.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    what:
+      name: Start or stop
+      description: As the start action this script opens Moonlight, as the stop action it closes it.
+      default: start
+      selector:
+        select:
+          mode: list
+          options:
+            - label: Start the stream (start action)
+              value: start
+            - label: Stop the stream (stop action)
+              value: stop
+    adb_players:
+      name: ADB entities of the TVs
+      description: The media players of the Android Debug Bridge integration, one per TV.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: androidtv
+              domain: media_player
+    app_name:
+      name: App on the PC
+      description: The name of the app in Sunshine or Apollo that the stream opens.
+      default: Steam Big Picture
+      selector:
+        text:
+          multiline: false
+    package:
+      name: Moonlight package
+      description: The Android package of Moonlight (com.limelight for Moonlight from the Play Store).
+      default: com.limelight
+      selector:
+        text:
+          multiline: false
+    turn_off_tv:
+      name: Turn the TV off when stopping
+      description: Only for the stop action.
+      default: true
+      selector:
+        boolean: {}
+
+mode: queued
+max: 5
+
+fields:
+  media_player:
+    name: TV
+    description: The TV of Steam Engine's settings (given by Steam Engine).
+    required: true
+    selector:
+      entity:
+        domain: media_player
+  host_id:
+    name: Host ID
+    description: The ID of Sunshine or Apollo on the PC (given by Steam Engine).
+    selector:
+      text:
+        multiline: false
+  pc:
+    name: PC
+    description: The name of the PC (given by Steam Engine, empty with a single PC).
+    selector:
+      text:
+        multiline: false
+  appid:
+    name: Game
+    description: The app ID of the game that starts in the stream, if any (given by Steam Engine).
+    selector:
+      text:
+        multiline: false
+
+variables:
+  what: !input what
+  adb_input: !input adb_players
+  app_name: !input app_name
+  package: !input package
+  turn_off_tv: !input turn_off_tv
+  tv: "{{ media_player | default('', true) }}"
+  adb: >-
+    {% set players = [adb_input] if adb_input is string else (adb_input or []) | list %}
+    {% set area = area_id(tv) if tv else none %}
+    {% set same_area = players | select('in', area_entities(area)) | list if area else [] %}
+    {% if tv in players %}{{ tv }}
+    {% elif same_area | count == 1 %}{{ same_area[0] }}
+    {% elif players | count == 1 %}{{ players[0] }}
+    {% endif %}
+  # Single quotes would end the argument in the shell of the TV
+  safe_app: "{{ app_name | replace(\"'\", '') }}"
+  safe_package: "{{ package | regex_replace('[^A-Za-z0-9._]', '') }}"
+  safe_host: "{{ host_id | default('', true) | regex_replace('[^A-Fa-f0-9-]', '') }}"
+
+sequence:
+  - if:
+      - condition: template
+        value_template: "{{ adb == '' }}"
+    then:
+      - stop: >-
+          No ADB entity for {{ tv }}: put it in the same area as the TV, or pick only one.
+        error: true
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ what == 'start' }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ safe_host == '' }}"
+            then:
+              - stop: >-
+                  No host ID: the Steam Engine agent reports it once Sunshine or Apollo runs on the PC.
+                error: true
+          - action: androidtv.adb_command
+            target:
+              entity_id: "{{ adb }}"
+            data:
+              command: >-
+                am start -n {{ safe_package }}/com.limelight.ShortcutTrampoline
+                --es UUID {{ safe_host }} --es AppName '{{ safe_app }}'
+    default:
+      - action: androidtv.adb_command
+        target:
+          entity_id: "{{ adb }}"
+        data:
+          command: "am force-stop {{ safe_package }}"
+      - if:
+          - condition: template
+            value_template: "{{ turn_off_tv and tv != '' }}"
+        then:
+          - action: media_player.turn_off
+            target:
+              entity_id: "{{ tv }}"

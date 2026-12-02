@@ -248,7 +248,25 @@ async def test_stream_start_runs_the_start_action(hass: HomeAssistant, setup_ent
     assert await jobs.async_stream_start(TV2) == {"connected": False, "reason": "stream_not_connected"}
     await hass.async_block_till_done()
     assert rec.order() == [f"turn_on:{TV2}", f"script:{START_SCRIPT}"]
-    assert rec.scripts[0]["variables"] == {"media_player": TV2, "pc": "", "appid": ""}
+    assert rec.scripts[0]["variables"] == {"media_player": TV2, "pc": "", "appid": "", "host_id": ""}
+
+
+async def test_start_action_gets_the_host_id(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """The script gets the streaming host's ID the agent reports (attribute host_id of Streaming)."""
+    _pc_on(hass)
+    _tvs(hass)
+    host_id = "6D5A841D-6D8D-870B-FC97-A5DE28A56DD7"
+    hass.states.async_set(STREAMING, "off", {"clients": 0, "host": "sunshine", "host_id": host_id})
+    rec = TvRecorder(hass)
+    entry = await setup_entry(_options(tvs=(TV,), start=START_SCRIPT))
+    jobs = entry.runtime_data.jobs
+    jobs.stream_timeout = timedelta(seconds=0.2)
+    await jobs.async_stream_start(TV)
+    await hass.async_block_till_done()
+    assert rec.scripts[0]["variables"]["host_id"] == host_id
+    # A value that is no text counts as none
+    hass.states.async_set(STREAMING, "off", {"clients": 0, "host": "sunshine", "host_id": None})
+    assert entry.runtime_data.tvs.host_id() == ""
 
 
 async def test_stream_start_without_stream_in_time(hass: HomeAssistant, setup_entry: Setup) -> None:
@@ -483,4 +501,4 @@ async def test_stream_stop_runs_the_stop_action(hass: HomeAssistant, setup_entry
     await hass.services.async_call(DOMAIN, "stream_stop", {"media_player": TV}, blocking=True)
     await hass.async_block_till_done()
     assert rec.order() == [f"script:{STOP_SCRIPT}"]
-    assert rec.scripts[0]["variables"] == {"media_player": TV, "pc": "", "appid": ""}
+    assert rec.scripts[0]["variables"] == {"media_player": TV, "pc": "", "appid": "", "host_id": ""}

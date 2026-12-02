@@ -53,6 +53,7 @@ Retained topics keep their last message, so Home Assistant has the state again a
 | `busy` | `{<plugin>: ON/OFF}` |
 | `stream_clients` | only with a streaming host (see below): the number of clients connected to it, 0 or more |
 | `stream_host` | only with a streaming host: `sunshine` or `apollo` |
+| `stream_host_id` | only with a streaming host that has written its state file: its ID (`uniqueid`, a UUID in upper case), e.g. for Moonlight's shortcut to this PC |
 
 `steam_downloading` is `ON` while the manifest of a game shows that Steam works on it right now
 (StateFlags: update running, reconfiguring, validating, adding files, preallocating, downloading,
@@ -104,10 +105,12 @@ The agent finds a Sunshine or Apollo host on the PC without any setting: the Win
 `SunshineService` or `ApolloService` (its starter lies in `<folder>\tools`, the host in `<folder>`),
 else a running `sunshine.exe` or `apollo.exe` (portable, or started without the service). Its log is
 `<folder>\config\sunshine.log`, or the `log_path` of `<folder>\config\sunshine.conf` (relative to the
-`config` folder; no other key of that file is read). The services are looked for when the agent
+`config` folder). Its state file is `<folder>\config\sunshine_state.json`, or the `file_state` of
+`sunshine.conf`; of it only `root.uniqueid` is read (`stream_host_id`; the host hands it out without
+sign-in in its `serverinfo` anyway). No other key of either file is read. The services are looked for when the agent
 starts and then every 10 minutes, a running host without a service every round while none is known.
 A host found as a running process stays known until the agent restarts, also after it ended. Without
-a host the fields `stream_clients` and `stream_host` are left out and there is no entity.
+a host the fields `stream_clients`, `stream_host` and `stream_host_id` are left out and there is no entity.
 
 `stream_clients` is counted from the host's log: `CLIENT CONNECTED` +1, `CLIENT DISCONNECTED` -1
 (never below 0), and `New streaming session started [active sessions: <n>]` (written before that
@@ -582,7 +585,8 @@ The binary sensor *Streaming* is announced only while the agent knows a streamin
 *Streaming host*), and noted in `agent\announced_plugins.txt` as well. Once a search finds no host it
 is cleared, at once or at the next connect; while no search has worked yet (the services cannot be
 listed) it is neither announced nor cleared. It is `on` while `stream_clients` is above 0, device
-class `running`, attributes `clients` (the number) and `host` (`sunshine` or `apollo`), and expires
+class `running`, attributes `clients` (the number), `host` (`sunshine` or `apollo`) and `host_id`
+(`stream_host_id`, `null` without one), and expires
 after 900 s like the other state sensors. `Uninstall-SteamEngine.ps1` clears it too.
 
 The unique IDs are `steam_pc_<key>` (`steam_pc_<id>_<key>` for a named PC) and must not change:

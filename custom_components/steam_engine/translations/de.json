@@ -124,8 +124,8 @@
               "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst.",
               "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
               "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
-              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc und appid.",
-              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc und appid. Spiel und PC werden dabei nie beendet."
+              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight).",
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Spiel und PC werden dabei nie beendet."
             }
           }
         }
@@ -260,8 +260,8 @@
               "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst.",
               "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
               "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
-              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc und appid.",
-              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc und appid. Spiel und PC werden dabei nie beendet."
+              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight).",
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Spiel und PC werden dabei nie beendet."
             }
           }
         }
@@ -413,8 +413,8 @@
               "stream_entity": "Ein Binärsensor oder Schalter, der an ist, solange ein Stream zu diesem PC verbunden ist. Leer lassen, wenn der PC mit Sunshine oder Apollo streamt: Die erkennt der Agent selbst.",
               "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
               "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
-              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc und appid.",
-              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc und appid. Spiel und PC werden dabei nie beendet."
+              "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight).",
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Spiel und PC werden dabei nie beendet."
             }
           }
         }

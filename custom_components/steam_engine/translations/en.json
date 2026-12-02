@@ -124,8 +124,8 @@
               "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
-              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc and appid.",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc and appid. The game and the PC are never stopped by this."
+              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). The game and the PC are never stopped by this."
             }
           }
         }
@@ -260,8 +260,8 @@
               "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
-              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc and appid.",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc and appid. The game and the PC are never stopped by this."
+              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). The game and the PC are never stopped by this."
             }
           }
         }
@@ -413,8 +413,8 @@
               "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
-              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc and appid.",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc and appid. The game and the PC are never stopped by this."
+              "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). The game and the PC are never stopped by this."
             }
           }
         }

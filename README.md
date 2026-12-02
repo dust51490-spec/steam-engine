@@ -466,13 +466,25 @@ actions `steam_engine.stream_start` and `steam_engine.stream_stop` work. Without
    its sources (many TVs do not list apps there).
 4. *Start action*: a button, switch or script that runs once the PC and the TV are ready, without
    waiting for it. A script gets the variables `media_player` (the TV), `pc` (the PC's name, empty for
-   the PC without a name) and `appid` (the game, empty for a stream without one). This is the place
-   for anything that depends on your TV, e.g. a script that opens Moonlight and connects to the PC
-   over ADB; Steam Engine itself never talks to a TV in any other way than above.
+   the PC without a name), `appid` (the game, empty for a stream without one) and `host_id` (the ID
+   of Sunshine or Apollo on the PC, which Moonlight connects to; empty while the agent reports none).
+   This is the place for anything that depends on your TV; Steam Engine itself never talks to a TV in
+   any other way than above. For an Android TV or Google TV with Moonlight there is a ready script
+   blueprint, see *Moonlight on an Android TV* below.
 5. Then it waits up to *Wait this long for the stream to connect* for the stream (open Moonlight or
    Steam Link on the TV and pick the PC, unless the start action does it); without one in time a push
    says so (`stream_not_connected`). Without Sunshine or Apollo and without an own stream sensor it
    cannot see the stream and does not wait (`no_stream_detection`).
+
+**Moonlight on an Android TV** (blueprint `blueprints/script/moonlight_android_tv.yaml`): import it
+in Home Assistant (*Settings > Automations & scenes > Blueprints > Import blueprint*, with the URL
+of the file on GitHub) and make two scripts from it, one with *Start the stream* and one with *Stop
+the stream*; pick them as *Start action* and *Stop action*. It needs the Android Debug Bridge
+integration for each TV and Moonlight paired with the PC. The start opens Moonlight's shortcut to the
+app on the PC (default *Steam Big Picture*) with the host ID from the agent, so the stream connects
+without a tap; the stop closes Moonlight and turns the TV off (can be switched off). The ADB entity
+of a TV is the TV itself when it is one, else the one in the same area as the TV, else the only one
+picked.
 
 A stream that is connected already only switches the TV on and runs the start action, nothing is
 woken. One start runs at a time (a second one answers `stream_starting`). *Stopping* runs the *Stop
@@ -600,7 +612,7 @@ that already exist keep theirs):
 | `sensor.steam_pc_last_input` | Last keyboard or mouse input at the PC |
 | `sensor.steam_pc_network` | Network throughput |
 | `binary_sensor.steam_pc_agent_online` | The agent is connected |
-| `binary_sensor.steam_pc_streaming` | Only with Sunshine or Apollo on the PC (found by itself): a client streams from the PC (attributes `clients`, `host`); keeps the PC on, see [Settings](#settings) |
+| `binary_sensor.steam_pc_streaming` | Only with Sunshine or Apollo on the PC (found by itself): a client streams from the PC (attributes `clients`, `host`, `host_id`); keeps the PC on, see [Settings](#settings) |
 | `button.steam_pc_shutdown`, `button.steam_pc_restart`, `button.steam_pc_lock` | Shut down, restart or lock the PC |
 | `button.steam_pc_close_games` | Close all running games (asks them first, stops them after 10 s) |
 

@@ -260,7 +260,8 @@ function Get-Telemetry {
 # --- Streaming host (Sunshine, Apollo) ------------------------------------------------------------
 # Found without any setting (Find-SteamStreamHost, mqtt_publish.ps1); its log is followed by
 # Update-SteamStreamWatch: every round, and every $streamPollSec in Wait-Commands. Only the number of
-# clients and the kind of host go out; this log names neither the log's path nor any of its lines.
+# clients, the kind of host and its ID go out; this log names neither the log's path nor any of its
+# lines.
 
 # The watch of the host found (New-SteamStreamWatch), or $null
 $script:stream = $null
@@ -298,7 +299,15 @@ function Update-StreamHost {
     # A host found as a running process (no service) stays while the agent runs, also once it ends
     if (-not $found -and $old -and $old.Source -eq 'process') { return }
     $key = if ($found) { (New-SteamStreamWatch $found).Key } else { '' }
-    if ($old -and $old.Key -eq $key) { return }
+    if ($old -and $old.Key -eq $key) {
+        # The same host: its ID once more while none is known (a new host writes its state file only
+        # after its first start)
+        if (-not $old.HostId -and $full) {
+            $old.HostId = Read-SteamStreamHostId $old.StatePath
+            if ($old.HostId -and -not $script:stateDueAt) { $script:stateDueAt = [datetime]::UtcNow }
+        }
+        return
+    }
     if (-not $old -and -not $found) { return }
     if ($found) {
         $w = New-SteamStreamWatch $found
@@ -454,6 +463,7 @@ function Get-SteamState($scan, $reg) {
     if ($script:stream) {
         $state['stream_clients'] = [int]$script:stream.Clients
         $state['stream_host'] = $script:stream.Host
+        if ($script:stream.HostId) { $state['stream_host_id'] = $script:stream.HostId }
     }
     return $state
 }

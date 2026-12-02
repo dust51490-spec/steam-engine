@@ -4,6 +4,11 @@
 
 ### Changes (integration)
 
+- The start and stop actions of the TVs: a script gets the variable `host_id` too (the streaming
+  host's ID from the agent, `''` without one), e.g. for Moonlight's shortcut on an Android TV.
+- New script blueprint *Moonlight on an Android TV (ADB)* (`blueprints/script/moonlight_android_tv.yaml`)
+  as start and stop action: opens Moonlight connected to the app on the PC without a tap, and closes
+  it again (and turns the TV off).
 - A connected stream keeps the PC on: the agent's sensor *Streaming* (on PCs with Sunshine or Apollo)
   or a stream sensor of your own. Auto off of a woken PC, the idle push of a PC started by hand,
   `steam_engine.pc_shutdown_when_idle` and the PC switch (also the *Shut down* button of the idle
@@ -56,6 +61,10 @@
 
 ### Changes (PC side)
 
+- The agent reports the ID of the streaming host (`uniqueid` of Sunshine's or Apollo's state file
+  `sunshine_state.json`, nothing else of it is read) as `stream_host_id` in `steam/agent/state` and
+  as attribute `host_id` of *Streaming*. The host gives it out without sign-in anyway; Moonlight
+  needs it to open a stream to this PC.
 - The agent finds a Sunshine or Apollo streaming host on the PC by itself (its Windows service, else
   a running `sunshine.exe`; the log path from `sunshine.conf` when set there) and follows its log.
   New fields `stream_clients` (clients connected) and `stream_host` (`sunshine` or `apollo`) in

@@ -180,6 +180,23 @@ try {
     Assert-Equal 'apollo' (New-SteamStreamHost 'apollo' $root 'service').Host 'host kind'
     Assert-Equal 'apollo' (New-SteamStreamHost 'apollo' $root 'process' 'apollo').Process 'process name given'
 
+    # --- New-SteamStreamHost: the state file, Read-SteamStreamHostId -----------------------------------
+    [System.IO.File]::WriteAllText($conf, "sunshine_name = test`r`n", $utf8)
+    $statePath = [System.IO.Path]::Combine($cfg, 'sunshine_state.json')
+    Assert-Equal $statePath (New-SteamStreamHost 'sunshine' $root 'service').StatePath 'no file_state: config\sunshine_state.json'
+    [System.IO.File]::WriteAllText($conf, "# file_state = x.json`r`nfile_state = state\own.json`r`n", $utf8)
+    Assert-Equal ([System.IO.Path]::Combine($cfg, 'state\own.json')) (New-SteamStreamHost 'sunshine' $root 'service').StatePath 'a relative file_state is inside the config folder'
+    Assert-Equal '' (Read-SteamStreamHostId $statePath) 'no state file: no ID'
+    Assert-Equal '' (Read-SteamStreamHostId '') 'no path: no ID'
+    [System.IO.File]::WriteAllText($statePath, '{"root":{"named_devices":[{"name":"TV","cert":"-----BEGIN"}],"uniqueid":"6d5a841d-6d8d-870b-fc97-a5de28a56dd7"}}', $utf8)
+    Assert-Equal '6D5A841D-6D8D-870B-FC97-A5DE28A56DD7' (Read-SteamStreamHostId $statePath) 'the uniqueid, in upper case'
+    [System.IO.File]::WriteAllText($statePath, "{`n  `"root`": {`n    `"uniqueid`": `"not-a-uuid`"`n  }`n}", $utf8)
+    Assert-Equal '' (Read-SteamStreamHostId $statePath) 'a uniqueid that is no UUID: no ID'
+    [System.IO.File]::WriteAllText($conf, "sunshine_name = test`r`n", $utf8)
+    [System.IO.File]::WriteAllText($statePath, "{`n  `"root`": {`n    `"uniqueid`": `"ABCDEF01-2345-6789-ABCD-EF0123456789`"`n  }`n}", $utf8)
+    $hw = New-SteamStreamWatch (New-SteamStreamHost 'sunshine' $root 'service')
+    Assert-Equal 'ABCDEF01-2345-6789-ABCD-EF0123456789' $hw.HostId 'the watch reads the ID'
+
     # --- Discovery of the sensor "Streaming" -----------------------------------------------------------
     $names = Get-SteamEngineNames ''
     $d = Get-SteamEngineStreamDiscovery $names
@@ -187,6 +204,7 @@ try {
     Assert-Equal 'steam_pc_streaming' $d.Config.unique_id 'unique_id'
     Assert-Equal 'binary_sensor.steam_pc_streaming' $d.Config.default_entity_id 'default_entity_id'
     Assert-Equal 'running' $d.Config.device_class 'device_class'
+    Assert-Equal $true ($d.Config.json_attributes_template -match '"host_id": value_json.stream_host_id') 'attribute host_id'
     Assert-Equal 'steam/agent/state' $d.Config.state_topic 'state topic'
     Assert-Equal 'homeassistant/binary_sensor/steam_pc_kinderpc_streaming/config' (Get-SteamEngineStreamTopic (Get-SteamEngineNames 'Kinder-PC')) 'topic of a named PC'
 } finally {
