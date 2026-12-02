@@ -2759,7 +2759,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .cb.split { justify-content: stretch; }
 .cb.split > .go { flex: 1; flex-direction: column; gap: 4px; padding: 6px 4px 2px; width: 100%; }
 .cb.split .pick { width: 100%; padding: 2px 4px 5px; color: var(--se-text2); }
-.cb.wide { grid-column: 1 / -1; flex-direction: row; gap: 8px; min-height: 48px; padding: 6px 12px; font-size: 0.8125rem; }
+.cb.wide { flex-direction: row; gap: 8px; min-height: 48px; padding: 6px 12px; font-size: 0.8125rem; }
 .cb.wide.split { padding: 0; gap: 0; }
 .cb.wide.split > .go { flex-direction: row; gap: 8px; padding: 6px 12px; }
 .cb.wide.split .pick {
@@ -3061,13 +3061,10 @@ function streamButton(view) {
     ${targetPicker('stream_on', m.streamOn, t(lang, 'pick_stream_on'))}</div>`;
 }
 
-/** The PC buttons but the forced shut down, as tinted buttons with icon and short label; with TVs
- * for streaming the button Stream first, as a full-width row above the others. */
+/** The PC buttons but the forced shut down and Stream, as tinted buttons with icon and short label. */
 function pcButtons(view, shown) {
   const lang = view.lang;
-  const offered = (a) => (a === 'stream' ? !!view.m.streamOn : shown[a]);
-  return ['stream', 'wake', 'shutdown', 'restart', 'lock', 'close_games'].filter(offered).map((a) => {
-    if (a === 'stream') return streamButton(view);
+  return ['wake', 'shutdown', 'restart', 'lock', 'close_games'].filter((a) => shown[a]).map((a) => {
     const key = `pc:${a}`;
     const busy = view.busy(key) || pcActionPending(view.m, a);
     const label = t(lang, `pc_${a}`);
@@ -3076,6 +3073,16 @@ function pcButtons(view, shown) {
       aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}>
       ${icon(busy ? 'mdi:loading' : PC_ICONS[a], busy)}<span aria-hidden="true">${escapeHtml(t(lang, `btn_${a}`))}</span></button>`;
   });
+}
+
+/** The PC buttons: with TVs for streaming the button Stream as a row of its own above the others
+ * (in the same grid it would keep the others from filling their row). */
+function pcButtonRows(view, shown) {
+  const buttons = pcButtons(view, shown);
+  const rows = [];
+  if (view.m.streamOn) rows.push(`<div class="feat" data-k="sfeat">${streamButton(view)}</div>`);
+  if (buttons.length) rows.push(`<div class="feat" data-k="feat">${buttons.join('')}</div>`);
+  return rows.join('');
 }
 
 /** What keeps the PC from being shut down, as one line ('' when nothing does). */
@@ -3242,7 +3249,6 @@ const TILES = {
   pc(view) {
     const { lang, locale, m } = view;
     const shown = pcActions(m);
-    const buttons = pcButtons(view, shown);
     const facts = pcFactItems(lang, m, locale);
     const open = !!view.details;
     const inner = [];
@@ -3261,7 +3267,7 @@ const TILES = {
         ${icon(factIcon(f))}
         <dl><dt class="k">${escapeHtml(f.label)}</dt><dd class="v">${escapeHtml(f.value)}</dd></dl></div>`).join('')}</div>`);
     }
-    if (buttons.length) inner.push(`<div class="feat" data-k="feat">${buttons.join('')}</div>`);
+    inner.push(pcButtonRows(view, shown));
     inner.push(autoOffRow(view));
     inner.push(forceLine(view, shown));
     return `<section class="pc" data-morph><h2 class="lab" data-k="lab">${escapeHtml(t(lang, 'section_pc'))}</h2>
@@ -3784,8 +3790,7 @@ const LIBRARY = {
         ${facts.map((f) => `<span class="fact${f.warn ? ' warn' : ''}" data-k="${escapeHtml(f.key)}">${icon(factIcon(f))}
         <span><small>${escapeHtml(f.label)}</small> ${escapeHtml(f.value)}</span></span>`).join('')}</div>`);
     }
-    const buttons = pcButtons(view, shown);
-    if (buttons.length) inner.push(`<div class="feat" data-k="feat">${buttons.join('')}</div>`);
+    inner.push(pcButtonRows(view, shown));
     inner.push(autoOffRow(view));
     inner.push(forceLine(view, shown));
     return `<section class="lpc" data-morph aria-label="${escapeHtml(t(lang, 'section_pc'))}">${inner.join('')}</section>`;

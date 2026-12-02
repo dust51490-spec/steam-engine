@@ -2076,12 +2076,12 @@ test('the button Stream: with the TV choice inside for several TVs, ending a con
     // One TV: a plain button, no choice
     const one = card.RENDERERS[style].pc(view({ streamOn: choice(1) }));
     assert.match(one, /data-action="stream" data-key="stream" aria-label="Start a stream on Living room"/);
-    // Full width, first in the row of PC buttons
-    assert.match(one, /<div class="feat" data-k="feat"><button type="button" class="cb wide" data-action="stream"/);
+    // Full width, a row of its own above the other PC buttons (which keep filling their row)
+    assert.match(one, /<div class="feat" data-k="sfeat"><button type="button" class="cb wide" data-action="stream"[^]*<\/div><div class="feat" data-k="feat"><button type="button" class="cb danger" data-action="pc" data-pc="shutdown"/);
     assert.doesNotMatch(one, /data-pick/);
     // Several: the choice inside the button
     const two = card.RENDERERS[style].pc(view({ streamOn: choice(2) }));
-    assert.match(two, /<div class="feat" data-k="feat"><div class="cb wide split"><button type="button" class="go" data-action="stream"/);
+    assert.match(two, /<div class="feat" data-k="sfeat"><div class="cb wide split"><button type="button" class="go" data-action="stream"/);
     assert.match(two, /<select data-pick="stream_on" data-key="pick:stream_on" aria-label="Stream on"><option value="media_player.living" selected>Living room<\/option><option value="media_player.bed">Bedroom<\/option><\/select>/);
     // Connected: it ends the stream
     const stop = card.RENDERERS[style].pc(view({ streamOn: choice(2), streamConnected: true }));
