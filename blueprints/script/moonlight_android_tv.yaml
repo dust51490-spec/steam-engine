@@ -10,8 +10,9 @@ blueprint:
 
     Needs the Android Debug Bridge integration (`androidtv`) for each TV and Moonlight installed and
     paired with the PC. The ADB entity of a TV is found by itself: the TV itself when it is an ADB
-    entity, else the one in the same area as the TV, else the only one picked. The ID of the
-    streaming host comes from the Steam Engine agent (variable `host_id`).
+    entity, else the one in the same area as the TV, else the only one picked. A stop without a TV
+    (after a restart of Home Assistant) closes Moonlight on every picked TV. The ID of the streaming
+    host comes from the Steam Engine agent (variable `host_id`).
   domain: script
   author: Steam Engine
   source_url: https://github.com/dust51490-spec/steam-engine/blob/main/blueprints/script/moonlight_android_tv.yaml
@@ -105,6 +106,10 @@ variables:
     {% elif same_area | count == 1 %}{{ same_area[0] }}
     {% elif players | count == 1 %}{{ players[0] }}
     {% endif %}
+  # Stop without a TV (Steam Engine knows none after a restart of Home Assistant): every picked one
+  stop_targets: >-
+    {% set players = [adb_input] if adb_input is string else (adb_input or []) | list %}
+    {{ [adb] if adb else (players if tv == '' else []) }}
   # Single quotes would end the argument in the shell of the TV
   safe_app: "{{ app_name | replace(\"'\", '') }}"
   safe_package: "{{ package | regex_replace('[^A-Za-z0-9._]', '') }}"
@@ -113,10 +118,10 @@ variables:
 sequence:
   - if:
       - condition: template
-        value_template: "{{ adb == '' }}"
+        value_template: "{{ adb == '' and (what == 'start' or tv != '') }}"
     then:
       - stop: >-
-          No ADB entity for {{ tv }}: put it in the same area as the TV, or pick only one.
+          No ADB entity for the TV: put the ADB device in the same area as the TV, or pick only one.
         error: true
   - choose:
       - conditions:
@@ -140,7 +145,7 @@ sequence:
     default:
       - action: androidtv.adb_command
         target:
-          entity_id: "{{ adb }}"
+          entity_id: "{{ stop_targets }}"
         data:
           command: "am force-stop {{ safe_package }}"
       - if:

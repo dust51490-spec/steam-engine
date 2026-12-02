@@ -484,7 +484,8 @@ integration for each TV and Moonlight paired with the PC. The start opens Moonli
 app on the PC (default *Steam Big Picture*) with the host ID from the agent, so the stream connects
 without a tap; the stop closes Moonlight and turns the TV off (can be switched off). The ADB entity
 of a TV is the TV itself when it is one, else the one in the same area as the TV, else the only one
-picked.
+picked. A stop without a known TV (after a restart of Home Assistant) closes Moonlight on every
+picked TV.
 
 A stream that is connected already only switches the TV on and runs the start action, nothing is
 woken. One start runs at a time (a second one answers `stream_starting`). *Stopping* runs the *Stop
