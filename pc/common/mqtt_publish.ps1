@@ -1348,14 +1348,15 @@ function Get-SteamStreamConfPath([string]$Conf, [string]$Key, [string]$ConfigDir
     return $path
 }
 
-# The host's ID from its state file (root.uniqueid, a UUID in upper case), '' when the file is missing,
+# The host's ID from its state file (root.uniqueid, a UUID as the host wrote it: Moonlight compares it
+# with the host's serverinfo exactly), '' when the file is missing,
 # cannot be read or holds none. Only that one value is taken from the file (it also lists the paired
 # clients); a pattern instead of a JSON parser, so nothing else of it is ever turned into objects.
 function Read-SteamStreamHostId([string]$Path) {
     if (-not $Path) { return '' }
     $text = Read-SharedTextFile $Path
     if ($text -and $text -match '"uniqueid"\s*:\s*"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})"') {
-        return $matches[1].ToUpperInvariant()
+        return $matches[1]
     }
     return ''
 }

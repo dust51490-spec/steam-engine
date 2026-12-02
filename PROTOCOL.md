@@ -53,7 +53,7 @@ Retained topics keep their last message, so Home Assistant has the state again a
 | `busy` | `{<plugin>: ON/OFF}` |
 | `stream_clients` | only with a streaming host (see below): the number of clients connected to it, 0 or more |
 | `stream_host` | only with a streaming host: `sunshine` or `apollo` |
-| `stream_host_id` | only with a streaming host that has written its state file: its ID (`uniqueid`, a UUID in upper case), e.g. for Moonlight's shortcut to this PC |
+| `stream_host_id` | only with a streaming host that has written its state file: its ID (`uniqueid`, a UUID as the host wrote it), e.g. for Moonlight's shortcut to this PC |
 
 `steam_downloading` is `ON` while the manifest of a game shows that Steam works on it right now
 (StateFlags: update running, reconfiguring, validating, adding files, preallocating, downloading,

@@ -189,7 +189,7 @@ try {
     Assert-Equal '' (Read-SteamStreamHostId $statePath) 'no state file: no ID'
     Assert-Equal '' (Read-SteamStreamHostId '') 'no path: no ID'
     [System.IO.File]::WriteAllText($statePath, '{"root":{"named_devices":[{"name":"TV","cert":"-----BEGIN"}],"uniqueid":"6d5a841d-6d8d-870b-fc97-a5de28a56dd7"}}', $utf8)
-    Assert-Equal '6D5A841D-6D8D-870B-FC97-A5DE28A56DD7' (Read-SteamStreamHostId $statePath) 'the uniqueid, in upper case'
+    Assert-Equal '6d5a841d-6d8d-870b-fc97-a5de28a56dd7' (Read-SteamStreamHostId $statePath) 'the uniqueid, as written'
     [System.IO.File]::WriteAllText($statePath, "{`n  `"root`": {`n    `"uniqueid`": `"not-a-uuid`"`n  }`n}", $utf8)
     Assert-Equal '' (Read-SteamStreamHostId $statePath) 'a uniqueid that is no UUID: no ID'
     [System.IO.File]::WriteAllText($conf, "sunshine_name = test`r`n", $utf8)

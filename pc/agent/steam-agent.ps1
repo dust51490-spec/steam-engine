@@ -300,11 +300,15 @@ function Update-StreamHost {
     if (-not $found -and $old -and $old.Source -eq 'process') { return }
     $key = if ($found) { (New-SteamStreamWatch $found).Key } else { '' }
     if ($old -and $old.Key -eq $key) {
-        # The same host: its ID once more while none is known (a new host writes its state file only
-        # after its first start)
-        if (-not $old.HostId -and $full) {
-            $old.HostId = Read-SteamStreamHostId $old.StatePath
-            if ($old.HostId -and -not $script:stateDueAt) { $script:stateDueAt = [datetime]::UtcNow }
+        # The same host: its ID once more (a new host writes its state file only after its first start,
+        # a reset one gets a new ID; file_state may have changed)
+        if ($full) {
+            $old.StatePath = $found.StatePath
+            $id = Read-SteamStreamHostId $old.StatePath
+            if ($id -cne $old.HostId) {
+                $old.HostId = $id
+                if (-not $script:stateDueAt) { $script:stateDueAt = [datetime]::UtcNow }
+            }
         }
         return
     }
