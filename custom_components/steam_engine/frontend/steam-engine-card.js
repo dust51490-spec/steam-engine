@@ -2759,6 +2759,14 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .cb.split { justify-content: stretch; }
 .cb.split > .go { flex: 1; flex-direction: column; gap: 4px; padding: 6px 4px 2px; width: 100%; }
 .cb.split .pick { width: 100%; padding: 2px 4px 5px; color: var(--se-text2); }
+.cb.wide { grid-column: 1 / -1; flex-direction: row; gap: 8px; min-height: 48px; padding: 6px 12px; font-size: 0.8125rem; }
+.cb.wide.split { padding: 0; gap: 0; }
+.cb.wide.split > .go { flex-direction: row; gap: 8px; padding: 6px 12px; }
+.cb.wide.split .pick {
+  align-self: stretch; width: auto; max-width: 50%; padding: 0 12px 0 10px; font-size: 0.8125rem;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.lpc .cb.wide { min-height: 44px; }
 .pill.split { padding: 0; gap: 0; }
 .pill.split > .go { flex: 1; gap: 6px; min-height: inherit; padding: 0 8px 0 16px; border-radius: inherit; font-size: inherit; }
 .pill.split .pick {
@@ -3048,17 +3056,17 @@ function streamButton(view) {
   const inner = `${icon(busy ? 'mdi:loading' : (stop ? 'mdi:television-off' : 'mdi:television-play'), busy)}
     <span aria-hidden="true">${escapeHtml(t(lang, stop ? 'btn_stream_stop' : 'btn_stream'))}</span>`;
   const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}`;
-  if (stop || m.streamOn.options.length < 2) return `<button type="button" class="cb" ${act}>${inner}</button>`;
-  return `<div class="cb split"><button type="button" class="go" ${act}>${inner}</button>
+  if (stop || m.streamOn.options.length < 2) return `<button type="button" class="cb wide" ${act}>${inner}</button>`;
+  return `<div class="cb wide split"><button type="button" class="go" ${act}>${inner}</button>
     ${targetPicker('stream_on', m.streamOn, t(lang, 'pick_stream_on'))}</div>`;
 }
 
 /** The PC buttons but the forced shut down, as tinted buttons with icon and short label; with TVs
- * for streaming the button Stream after Lock. */
+ * for streaming the button Stream first, as a full-width row above the others. */
 function pcButtons(view, shown) {
   const lang = view.lang;
   const offered = (a) => (a === 'stream' ? !!view.m.streamOn : shown[a]);
-  return ['wake', 'shutdown', 'restart', 'lock', 'stream', 'close_games'].filter(offered).map((a) => {
+  return ['stream', 'wake', 'shutdown', 'restart', 'lock', 'close_games'].filter(offered).map((a) => {
     if (a === 'stream') return streamButton(view);
     const key = `pc:${a}`;
     const busy = view.busy(key) || pcActionPending(view.m, a);
