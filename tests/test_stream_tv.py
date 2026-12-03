@@ -633,9 +633,10 @@ async def test_stop_mode_shutdown_by_the_button(hass: HomeAssistant, setup_entry
         "select", "select_option", {"entity_id": ENTITY_STREAM_ON, "option": "Living room"}, blocking=True
     )
     await hass.services.async_call(DOMAIN, "stream_start", {}, blocking=True, return_response=True)
-    presses = async_mock_service(hass, "button", "press")
     await hass.services.async_call("button", "press", {"entity_id": ENTITY_STREAM_STOP}, blocking=True)
     assert _close_games(rec) == 1
+    # Caught only now: the press above is the real button service
+    presses = async_mock_service(hass, "button", "press")
     await _stream_and_game_end(hass)
     assert SHUTDOWN in [c.data["entity_id"] for c in presses]
 

@@ -28,6 +28,7 @@ from custom_components.steam_engine.const import (
     CONF_START_ACTION,
     CONF_STEAM_ID,
     CONF_STOP_ACTION,
+    CONF_STOP_MODE,
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
     CONF_TVS,
@@ -40,6 +41,7 @@ from custom_components.steam_engine.const import (
     SECTION_PC,
     SECTION_STEAM,
     SECTION_STREAMING,
+    STOP_SHUTDOWN,
     merged_options,
 )
 from custom_components.steam_engine.config_flow import _overflow_drives
@@ -220,6 +222,7 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_APP_SOURCE: "",
         CONF_START_ACTION: "",
         CONF_STOP_ACTION: "",
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     }
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
     entry.add_to_hass(hass)
@@ -228,6 +231,7 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_STREAMING_ENABLED: False,
         CONF_LAUNCH_WAITS: False,
         CONF_WAIT_MINUTES: 5,
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     }
     form = _form_input()
     form[SECTION_STREAMING] = {
@@ -248,6 +252,7 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_APP_SOURCE: "",
         CONF_START_ACTION: "",
         CONF_STOP_ACTION: "",
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     }
     assert isinstance(result["data"][SECTION_STREAMING][CONF_WAIT_MINUTES], int)
 
@@ -257,6 +262,7 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_LAUNCH_WAITS: True,
         CONF_WAIT_MINUTES: 10,
         CONF_STREAM_ENTITY: "input_boolean.remote_play",
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     }
     form = _form_input(options=dict(entry.options))
     del form[SECTION_STREAMING][CONF_STREAM_ENTITY]
@@ -272,6 +278,7 @@ async def test_options_streaming(hass: HomeAssistant) -> None:
         CONF_APP_SOURCE: "",
         CONF_START_ACTION: "",
         CONF_STOP_ACTION: "",
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     }
 
 
@@ -448,6 +455,7 @@ async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -
         CONF_STREAMING_ENABLED: False,
         CONF_LAUNCH_WAITS: False,
         CONF_WAIT_MINUTES: 5,
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     }
 
 
