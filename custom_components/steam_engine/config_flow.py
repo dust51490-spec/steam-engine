@@ -55,6 +55,7 @@ from .const import (
     CONF_STEAM_ID,
     CONF_STEAM_LINK,
     CONF_STOP_ACTION,
+    CONF_STOP_MODE,
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
     CONF_REACHABLE_ENTITY,
@@ -73,6 +74,7 @@ from .const import (
     SECTION_REMINDER,
     SECTION_STEAM,
     SECTION_STREAMING,
+    STOP_MODES,
     WAKE_ACTIONS,
     merged_options,
 )
@@ -304,6 +306,13 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                                 _entity(CONF_START_ACTION, streaming[CONF_START_ACTION], sorted(WAKE_ACTIONS)),
                                 _entity(CONF_STOP_ACTION, streaming[CONF_STOP_ACTION], sorted(WAKE_ACTIONS)),
                             ]
+                        ),
+                        vol.Required(CONF_STOP_MODE, default=streaming[CONF_STOP_MODE]): SelectSelector(
+                            SelectSelectorConfig(
+                                options=list(STOP_MODES),
+                                mode=SelectSelectorMode.LIST,
+                                translation_key=CONF_STOP_MODE,
+                            )
                         ),
                     }
                 ),

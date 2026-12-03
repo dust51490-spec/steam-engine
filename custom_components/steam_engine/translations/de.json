@@ -115,7 +115,8 @@
               "tvs": "Fernseher",
               "app_source": "App oder Quelle am Fernseher (optional)",
               "start_action": "Start-Aktion (optional)",
-              "stop_action": "Stopp-Aktion (optional)"
+              "stop_action": "Stopp-Aktion (optional)",
+              "stop_mode": "Beim Beenden des Streams"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
@@ -125,7 +126,8 @@
               "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
               "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
               "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight).",
-              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Spiel und PC werden dabei nie beendet."
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Was mit Spiel und PC passiert: siehe die nächste Option.",
+              "stop_mode": "Was der Knopf „Stream beenden“ außer dem Ausschalten des Fernsehers (oder der Stopp-Aktion) tut. „Spiel beenden“: Laufende Spiele werden beendet, der PC bleibt an, das Auto-Aus greift wie gewohnt. „Spiel beenden und PC herunterfahren“: fährt den PC außerdem herunter, aber nur, wenn Home Assistant ihn eingeschaltet hat (für den Stream, einen Spielstart oder eine Automation) und niemand am PC sitzt; ein laufender Download oder ein Update hält ihn an. Beim Beenden eines Spiels geht nicht gespeicherter Fortschritt verloren. Endet der Stream am Fernseher selbst (App geschlossen, Verbindung weg), ändert sich nichts."
             }
           }
         }
@@ -251,7 +253,8 @@
               "tvs": "Fernseher",
               "app_source": "App oder Quelle am Fernseher (optional)",
               "start_action": "Start-Aktion (optional)",
-              "stop_action": "Stopp-Aktion (optional)"
+              "stop_action": "Stopp-Aktion (optional)",
+              "stop_mode": "Beim Beenden des Streams"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
@@ -261,7 +264,8 @@
               "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
               "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
               "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight).",
-              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Spiel und PC werden dabei nie beendet."
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Was mit Spiel und PC passiert: siehe die nächste Option.",
+              "stop_mode": "Was der Knopf „Stream beenden“ außer dem Ausschalten des Fernsehers (oder der Stopp-Aktion) tut. „Spiel beenden“: Laufende Spiele werden beendet, der PC bleibt an, das Auto-Aus greift wie gewohnt. „Spiel beenden und PC herunterfahren“: fährt den PC außerdem herunter, aber nur, wenn Home Assistant ihn eingeschaltet hat (für den Stream, einen Spielstart oder eine Automation) und niemand am PC sitzt; ein laufender Download oder ein Update hält ihn an. Beim Beenden eines Spiels geht nicht gespeicherter Fortschritt verloren. Endet der Stream am Fernseher selbst (App geschlossen, Verbindung weg), ändert sich nichts."
             }
           }
         }
@@ -404,7 +408,8 @@
               "tvs": "Fernseher",
               "app_source": "App oder Quelle am Fernseher (optional)",
               "start_action": "Start-Aktion (optional)",
-              "stop_action": "Stopp-Aktion (optional)"
+              "stop_action": "Stopp-Aktion (optional)",
+              "stop_mode": "Beim Beenden des Streams"
             },
             "data_description": {
               "enabled": "Schaltet die Stream-Funktionen der Steam Engine ein. Ob das an ist oder nicht: Solange ein Stream verbunden ist und noch 2 min danach, wird der PC nie heruntergefahren.",
@@ -414,7 +419,8 @@
               "tvs": "Braucht „Streaming nutzen“. Die Fernseher, auf denen ein Stream starten kann: Die Karte zeigt dann „Stream“ neben Aus, Neustart und Sperren und eine Wahl, wo ein Spiel startet. Eingeschaltet wird nur der Fernseher (media_player.turn_on); manche Fernseher lassen sich nur mit eingerichtetem Wake-on-LAN in ihrer Integration einschalten. Leer: keine Stream-Knöpfe.",
               "app_source": "Wird nach dem Einschalten am Fernseher gewählt, nur wenn er sie in seiner Quellenliste anbietet, z. B. Moonlight oder Steam Link. Viele Fernseher führen Apps nicht als Quelle: dann die App mit der Start-Aktion oder von Hand öffnen.",
               "start_action": "Knopf, Schalter oder Skript, das läuft, sobald PC und Fernseher bereit sind, z. B. ein Skript, das Moonlight am Fernseher öffnet und mit dem PC verbindet (ADB u. a.). Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight).",
-              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Spiel und PC werden dabei nie beendet."
+              "stop_action": "Läuft beim Beenden des Streams statt den Fernseher auszuschalten, z. B. ein Skript, das die App am Fernseher schließt. Ein Skript bekommt die Variablen media_player, pc, appid und host_id (die ID von Sunshine oder Apollo auf dem PC, für Moonlight). Was mit Spiel und PC passiert: siehe die nächste Option.",
+              "stop_mode": "Was der Knopf „Stream beenden“ außer dem Ausschalten des Fernsehers (oder der Stopp-Aktion) tut. „Spiel beenden“: Laufende Spiele werden beendet, der PC bleibt an, das Auto-Aus greift wie gewohnt. „Spiel beenden und PC herunterfahren“: fährt den PC außerdem herunter, aber nur, wenn Home Assistant ihn eingeschaltet hat (für den Stream, einen Spielstart oder eine Automation) und niemand am PC sitzt; ein laufender Download oder ein Update hält ihn an. Beim Beenden eines Spiels geht nicht gespeicherter Fortschritt verloren. Endet der Stream am Fernseher selbst (App geschlossen, Verbindung weg), ändert sich nichts."
             }
           }
         }
@@ -806,6 +812,13 @@
     "overflow_drive": {
       "options": {
         "none": "Keine"
+      }
+    },
+    "stop_mode": {
+      "options": {
+        "tv": "Nur Fernseher ausschalten",
+        "close_game": "Spiel beenden",
+        "shutdown": "Spiel beenden und PC herunterfahren"
       }
     }
   }

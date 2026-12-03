@@ -115,7 +115,8 @@
               "tvs": "TVs",
               "app_source": "App or source on the TV (optional)",
               "start_action": "Start action (optional)",
-              "stop_action": "Stop action (optional)"
+              "stop_action": "Stop action (optional)",
+              "stop_mode": "When ending the stream"
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
@@ -125,7 +126,8 @@
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
               "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). The game and the PC are never stopped by this."
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
+              "stop_mode": "What the button \"End stream\" does besides switching the TV off (or the stop action). \"Close the game\": the running games are closed, the PC stays on and auto off goes on as usual. \"Close the game and shut down the PC\": also shuts the PC down, but only when Home Assistant switched it on (for the stream, a game start or an automation) and nobody is at the PC; a running download or update keeps it on. Progress that was not saved is lost when a game is closed. A stream that ends on the TV itself (the app closed, the connection lost) changes nothing."
             }
           }
         }
@@ -251,7 +253,8 @@
               "tvs": "TVs",
               "app_source": "App or source on the TV (optional)",
               "start_action": "Start action (optional)",
-              "stop_action": "Stop action (optional)"
+              "stop_action": "Stop action (optional)",
+              "stop_mode": "When ending the stream"
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
@@ -261,7 +264,8 @@
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
               "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). The game and the PC are never stopped by this."
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
+              "stop_mode": "What the button \"End stream\" does besides switching the TV off (or the stop action). \"Close the game\": the running games are closed, the PC stays on and auto off goes on as usual. \"Close the game and shut down the PC\": also shuts the PC down, but only when Home Assistant switched it on (for the stream, a game start or an automation) and nobody is at the PC; a running download or update keeps it on. Progress that was not saved is lost when a game is closed. A stream that ends on the TV itself (the app closed, the connection lost) changes nothing."
             }
           }
         }
@@ -404,7 +408,8 @@
               "tvs": "TVs",
               "app_source": "App or source on the TV (optional)",
               "start_action": "Start action (optional)",
-              "stop_action": "Stop action (optional)"
+              "stop_action": "Stop action (optional)",
+              "stop_mode": "When ending the stream"
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
@@ -414,7 +419,8 @@
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
               "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). The game and the PC are never stopped by this."
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
+              "stop_mode": "What the button \"End stream\" does besides switching the TV off (or the stop action). \"Close the game\": the running games are closed, the PC stays on and auto off goes on as usual. \"Close the game and shut down the PC\": also shuts the PC down, but only when Home Assistant switched it on (for the stream, a game start or an automation) and nobody is at the PC; a running download or update keeps it on. Progress that was not saved is lost when a game is closed. A stream that ends on the TV itself (the app closed, the connection lost) changes nothing."
             }
           }
         }
@@ -806,6 +812,13 @@
     "overflow_drive": {
       "options": {
         "none": "None"
+      }
+    },
+    "stop_mode": {
+      "options": {
+        "tv": "Only switch the TV off",
+        "close_game": "Close the game",
+        "shutdown": "Close the game and shut down the PC"
       }
     }
   }

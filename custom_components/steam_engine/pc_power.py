@@ -75,6 +75,9 @@ FRESH_INPUT = timedelta(minutes=3)  # only input this fresh (by HA's clock) stop
 # A last input this much after the logon's (_input_base) is someone at the PC: less can be the PC
 # setting its clock right after the start
 INPUT_MARGIN = timedelta(seconds=30)
+# Input at a woken PC is held this long before it clears the wake flag: a stream that connects
+# meanwhile made it (Sunshine sends input as it connects; the agent may report it before the stream)
+STREAM_INPUT_WAIT = timedelta(seconds=30)
 BOOT_PAUSE = 20  # seconds to let a woken PC settle before its first job
 GOING_DOWN = timedelta(minutes=3)  # a PC shutting down at a wake call counts as off within this
 # A PC still off this long after our press of the wake entity is still starting: no second press (a
@@ -156,6 +159,7 @@ class PcPower(Part):
         # PC's time, so the PC's clock may differ from Home Assistant's. None: taken from the next
         # value, or from the current one while the agent is online.
         self._input_base: datetime | None = None
+        self._input_timer: CALLBACK_TYPE | None = None  # input at a woken PC, held (STREAM_INPUT_WAIT)
         self._started_at = dt_util.utcnow()
         self._last_reminder: datetime | None = None
 
@@ -196,6 +200,7 @@ class PcPower(Part):
     @callback
     def async_stop(self) -> None:
         self._cancel_off_timer()
+        self._cancel_input_timer()
         if self._wake_timer is not None:
             self._wake_timer()
             self._wake_timer = None
@@ -654,8 +659,35 @@ class PcPower(Part):
             # Gone (expired: the PC is off), or the first value since the agent came online: the logon
             self._input_base = last_input
             return
+        if self.stream.active:
+            # Input through a stream (the player's, or Sunshine's as it connects) is nobody at the PC:
+            # it becomes the base, so only later input at the PC counts (_input_after_logon)
+            self._input_base = last_input
+            return
+        if self._is(self.own.woken_by_automation, "on") and self.presence.on and self._input_after_logon(last_input):
+            if self._input_timer is None:
+                self._input_timer = async_call_later(self.hass, STREAM_INPUT_WAIT, self._on_input_held)
+
+    @callback
+    def _on_input_held(self, _now: datetime) -> None:
+        """Input at a woken PC, STREAM_INPUT_WAIT ago: a stream's if one connected meanwhile, else
+        someone at the PC."""
+        self._input_timer = None
+        last_input = self._timestamp(self.agent.last_input)
+        if self.stream.active:
+            self._input_base = last_input or self._input_base
+            return
         if self._is(self.own.woken_by_automation, "on") and self.presence.on and self._input_after_logon(last_input):
             self._clear_woken("input at an automatically woken PC, counts as manual now")
+
+    def _cancel_input_timer(self) -> None:
+        if self._input_timer is not None:
+            self._input_timer()
+            self._input_timer = None
+
+    def woken(self) -> bool:
+        """An automation woke the PC (the wake flag), as auto off and shutdown when idle need."""
+        return self._is(self.own.woken_by_automation, "on")
 
     # --- the PC switch ---------------------------------------------------------------------
 
@@ -840,8 +872,11 @@ class PcPower(Part):
         _LOGGER.info("Wake: woken=%s ready=%s", woken, is_ready)
         return {"woken": woken, "ready": is_ready}
 
-    async def async_shutdown_when_idle(self, max_wait: timedelta) -> dict[str, Any]:
-        """Shut down a PC that an automation woke, once Steam, game, plugins and stream are done."""
+    async def async_shutdown_when_idle(
+        self, max_wait: timedelta, abort: Callable[[], bool] | None = None
+    ) -> dict[str, Any]:
+        """Shut down a PC that an automation woke, once Steam, game, plugins and stream are done;
+        abort, when given, ends the wait without a shutdown once it is true (reason aborted)."""
         if not self._is(self.own.woken_by_automation, "on"):
             return {"shutdown": False, "reason": "not_woken_by_automation"}
 
@@ -853,7 +888,13 @@ class PcPower(Part):
                 and not self._is(self.agent.game_running, "on")
             )
 
-        if not await wait_until(free, max_wait):
+        def aborted() -> bool:
+            return abort is not None and abort()
+
+        await wait_until(lambda: free() or aborted(), max_wait)
+        if aborted():
+            return {"shutdown": False, "reason": "aborted"}
+        if not free():
             return {"shutdown": False, "reason": "still_busy"}
         # Someone at the PC: the flag is cleared by their input, and fresh input (a change of the
         # last input within FRESH_INPUT by HA's clock) is checked here once more before shutting down

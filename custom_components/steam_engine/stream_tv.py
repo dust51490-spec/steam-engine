@@ -29,10 +29,13 @@ from .const import (
     CONF_APP_SOURCE,
     CONF_START_ACTION,
     CONF_STOP_ACTION,
+    CONF_STOP_MODE,
     CONF_STREAMING_ENABLED,
     CONF_TVS,
     DOMAIN,
     SECTION_STREAMING,
+    STOP_MODES,
+    STOP_SHUTDOWN,
     STREAM_ENTITY_KEYS,
     WAKE_ACTIONS,
     unique_id,
@@ -62,6 +65,9 @@ class StreamTvs:
         self.app_source = str(streaming[CONF_APP_SOURCE] or "").strip()
         self.start_action = str(streaming[CONF_START_ACTION] or "")
         self.stop_action = str(streaming[CONF_STOP_ACTION] or "")
+        # What "End stream" does besides (steam_jobs.py async_stream_stop)
+        mode = str(streaming[CONF_STOP_MODE] or "")
+        self.stop_mode = mode if mode in STOP_MODES else STOP_SHUTDOWN
         # The TV of the button "Start stream" and of stream_start without a TV (select stream_on)
         self.stream_on = self.tvs[0] if self.tvs else ""
         # The TV switched on last (in memory only), the one stream_stop turns off

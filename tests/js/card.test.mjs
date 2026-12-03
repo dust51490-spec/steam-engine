@@ -2106,3 +2106,13 @@ test('the sheet: Start with the choice of where inside the button, only with TVs
   assert.match(html, /<span class="pv" aria-hidden="true">Wohnzimmer<\/span>/);
   assert.match(html, /<select data-pick="play_on" data-key="pick:play_on" aria-label="Spielen auf">/);
 });
+
+test('End stream says what it does besides (option stop_mode)', () => {
+  assert.equal(card.streamStopDoes('tv', true, true), 'tv');
+  assert.equal(card.streamStopDoes('close_game', true, true), 'close_game');
+  assert.equal(card.streamStopDoes('close_game', false, false), 'tv');
+  assert.equal(card.streamStopDoes('shutdown', true, false), 'shutdown');
+  assert.equal(card.streamStopDoes('shutdown', false, true), 'close_game');
+  assert.equal(card.streamStopDoes('shutdown', false, false), 'tv');
+  assert.equal(card.streamStopDoes(undefined, true, true), 'tv');
+});

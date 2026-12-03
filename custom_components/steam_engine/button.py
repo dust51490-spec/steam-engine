@@ -121,13 +121,14 @@ class StreamStartButton(SteamEngineEntity, ButtonEntity):
 
 
 class StreamStopButton(SteamEngineEntity, ButtonEntity):
-    """stream_stop: the stop action, else turns off the TV of the last stream start."""
+    """stream_stop: the stop action, else turns off the TV of the last stream start; then what the
+    option stop_mode says (steam_jobs.py async_stream_stop)."""
 
     _attr_icon = "mdi:television-off"
 
     def __init__(self, entry: ConfigEntry) -> None:
         super().__init__(entry, KEY_STREAM_STOP, ENTITY_STREAM_STOP)
-        self._tvs = entry.runtime_data.tvs
+        self._jobs = entry.runtime_data.jobs
 
     async def async_press(self) -> None:
-        await self._tvs.async_stop_stream()
+        await self._jobs.async_stream_stop()

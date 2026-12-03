@@ -407,7 +407,7 @@ async def _stream_start(hass: HomeAssistant, entry: SteamEngineConfigEntry, call
 
 async def _stream_stop(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: ServiceCall) -> ServiceResponse:
     _check_tv(entry, call.data.get("media_player"))
-    result = await entry.runtime_data.tvs.async_stop_stream(call.data.get("media_player"))
+    result = await entry.runtime_data.jobs.async_stream_stop(call.data.get("media_player"))
     return result if call.return_response else None
 
 

@@ -407,6 +407,8 @@ async def test_input_right_after_the_logon_counts(hass: HomeAssistant, setup_ent
 
     hass.states.async_set(LAST_INPUT, (logon + timedelta(seconds=50)).isoformat())
     await _settle(hass)
+    assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "on"  # held: a stream may connect
+    await _settle(hass, 31)
     assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "off"
     # Even with the flag on again (a wake path of one's own), the fresh input keeps the PC on
     await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: ENTITY_WOKEN_BY_AUTOMATION}, blocking=True)
@@ -427,7 +429,35 @@ async def test_agent_back_with_the_same_last_input(hass: HomeAssistant, setup_en
     hass.states.async_set(AGENT_ONLINE, "on")
     await _settle(hass)
     hass.states.async_set(LAST_INPUT, dt_util.utcnow().isoformat())
+    await _settle(hass, 31)
+    assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "off"
+
+
+async def test_stream_input_keeps_the_wake_flag(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """Input through a stream (Sunshine's as it connects, then the player's) is nobody at the PC:
+    the wake flag stays, also when the agent reports the input a moment before the stream. Input
+    after the stream (its grace over) is someone at the PC again."""
+    streaming = "binary_sensor.steam_pc_streaming"
+    _pc_on(hass)
+    hass.states.async_set(streaming, "off", {"clients": 0})
+    await setup_entry()
+    await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: ENTITY_WOKEN_BY_AUTOMATION}, blocking=True)
+    now = dt_util.utcnow()
+    hass.states.async_set(LAST_INPUT, now.isoformat())  # reported just before the stream
     await _settle(hass)
+    hass.states.async_set(streaming, "on", {"clients": 1})
+    await _settle(hass, 31)
+    assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "on"
+
+    hass.states.async_set(LAST_INPUT, (now + timedelta(minutes=5)).isoformat())  # playing
+    await _settle(hass, 31)
+    assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "on"
+
+    hass.states.async_set(streaming, "off", {"clients": 0})
+    await _settle(hass, 3 * 60)
+    assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "on"
+    hass.states.async_set(LAST_INPUT, (now + timedelta(minutes=10)).isoformat())  # at the PC
+    await _settle(hass, 31)
     assert hass.states.get(ENTITY_WOKEN_BY_AUTOMATION).state == "off"
 
 

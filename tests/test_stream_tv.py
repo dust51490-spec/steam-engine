@@ -23,7 +23,12 @@ import pytest
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import async_mock_service, mock_restore_cache
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    async_fire_time_changed,
+    async_mock_service,
+    mock_restore_cache,
+)
 
 from custom_components.steam_engine.const import (
     CONF_APP_SOURCE,
@@ -31,6 +36,7 @@ from custom_components.steam_engine.const import (
     CONF_NOTIFY_SERVICE,
     CONF_START_ACTION,
     CONF_STOP_ACTION,
+    CONF_STOP_MODE,
     CONF_STREAMING_ENABLED,
     CONF_TVS,
     CONF_WAKE_ENTITY,
@@ -44,10 +50,14 @@ from custom_components.steam_engine.const import (
     SECTION_NOTIFY,
     SECTION_PC,
     SECTION_STREAMING,
+    STOP_CLOSE_GAME,
+    STOP_SHUTDOWN,
+    STOP_TV,
 )
 
 from .test_launch_note import (  # noqa: F401 (short_waits and setup_entry are fixtures)
     GAME_RUNNING,
+    SHUTDOWN,
     WAKE,
     Recorder,
     Setup,
@@ -502,3 +512,156 @@ async def test_stream_stop_runs_the_stop_action(hass: HomeAssistant, setup_entry
     await hass.async_block_till_done()
     assert rec.order() == [f"script:{STOP_SCRIPT}"]
     assert rec.scripts[0]["variables"] == {"media_player": TV, "pc": "", "appid": "", "host_id": ""}
+
+
+# --- what "End stream" does besides (stop_mode) -------------------------------------------------
+
+
+def _stop_mode(mode: str) -> dict[str, Any]:
+    options = _options()
+    options[SECTION_STREAMING][CONF_STOP_MODE] = mode
+    return options
+
+
+def _close_games(rec: Recorder) -> int:
+    return sum(1 for kind, data in rec.events if kind == "mqtt" and data["payload"] == "close_games")
+
+
+def _playing(hass: HomeAssistant) -> None:
+    """The PC is on, a stream connected, a game runs (before the setup, as at a reload)."""
+    _pc_on(hass)
+    _tvs(hass)
+    hass.states.async_set(STREAMING, "on", {"clients": 1})
+    hass.states.async_set(GAME_RUNNING, "on", {"appid": 945360})
+
+
+async def _woken(hass: HomeAssistant) -> None:
+    await hass.services.async_call("switch", "turn_on", {"entity_id": ENTITY_WOKEN_BY_AUTOMATION}, blocking=True)
+
+
+async def _stream_and_game_end(hass: HomeAssistant) -> None:
+    """The games close, the client goes, the stream's grace (2 min) ends; the shut down waits on."""
+    hass.states.async_set(GAME_RUNNING, "off", {"appid": 0})
+    hass.states.async_set(STREAMING, "off", {"clients": 0})
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=3))
+    await hass.async_block_till_done()
+    await _turns(50)
+    await hass.async_block_till_done()
+
+
+def test_stop_mode_shuts_down_by_default() -> None:
+    from custom_components.steam_engine.const import DEFAULT_OPTIONS
+
+    assert DEFAULT_OPTIONS[SECTION_STREAMING][CONF_STOP_MODE] == STOP_SHUTDOWN
+
+
+async def test_stop_mode_tv_leaves_game_and_pc(hass: HomeAssistant, setup_entry: Setup) -> None:
+    _playing(hass)
+    rec = TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_TV))
+    await _woken(hass)
+    presses = async_mock_service(hass, "button", "press")
+    result = await hass.services.async_call(
+        DOMAIN, "stream_stop", {"media_player": TV}, blocking=True, return_response=True
+    )
+    assert result == {"stopped": True}
+    await _stream_and_game_end(hass)
+    assert _close_games(rec) == 0
+    assert presses == []
+
+
+async def test_stop_mode_close_game(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """close_game: the games are closed, the PC stays on (auto off decides), also when woken."""
+    _playing(hass)
+    rec = TvRecorder(hass)
+    entry = await setup_entry(_stop_mode(STOP_CLOSE_GAME))
+    await _woken(hass)
+    presses = async_mock_service(hass, "button", "press")
+    result = await hass.services.async_call(
+        DOMAIN, "stream_stop", {"media_player": TV}, blocking=True, return_response=True
+    )
+    assert result == {"stopped": True, "closing": True}
+    assert _close_games(rec) == 1
+    assert [d["topic"] for k, d in rec.events if k == "mqtt" and d["payload"] == "close_games"] == [
+        entry.runtime_data.jobs.names.agent_command_topic
+    ]
+    await _stream_and_game_end(hass)
+    assert presses == []
+
+
+async def test_stop_mode_shutdown_when_woken(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """shutdown with the wake flag: games closed, then the PC shut down once free (stream grace over)."""
+    _playing(hass)
+    rec = TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_SHUTDOWN))
+    await _woken(hass)
+    presses = async_mock_service(hass, "button", "press")
+    result = await hass.services.async_call(
+        DOMAIN, "stream_stop", {"media_player": TV}, blocking=True, return_response=True
+    )
+    assert result == {"stopped": True, "closing": True, "shutdown": True}
+    assert _close_games(rec) == 1
+    await _turns()
+    assert presses == []  # the game still runs
+    await _stream_and_game_end(hass)
+    assert [c.data["entity_id"] for c in presses] == [SHUTDOWN]
+
+
+async def test_stop_mode_shutdown_not_woken(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """A PC switched on by hand (no wake flag) is not shut down; the game is still closed."""
+    _playing(hass)
+    rec = TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_SHUTDOWN))
+    presses = async_mock_service(hass, "button", "press")
+    result = await hass.services.async_call(
+        DOMAIN, "stream_stop", {"media_player": TV}, blocking=True, return_response=True
+    )
+    assert result == {"stopped": True, "closing": True}
+    await _stream_and_game_end(hass)
+    assert _close_games(rec) == 1
+    assert presses == []
+
+
+async def test_stop_mode_shutdown_by_the_button(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """The button "End stream" does the same as the action."""
+    _playing(hass)
+    rec = TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_SHUTDOWN))
+    await _woken(hass)
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": ENTITY_STREAM_ON, "option": "Living room"}, blocking=True
+    )
+    await hass.services.async_call(DOMAIN, "stream_start", {}, blocking=True, return_response=True)
+    presses = async_mock_service(hass, "button", "press")
+    await hass.services.async_call("button", "press", {"entity_id": ENTITY_STREAM_STOP}, blocking=True)
+    assert _close_games(rec) == 1
+    await _stream_and_game_end(hass)
+    assert SHUTDOWN in [c.data["entity_id"] for c in presses]
+
+
+async def test_stop_mode_shutdown_aborted_by_a_new_stream(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """A stream that connects again after the stop keeps the PC on."""
+    _playing(hass)
+    TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_SHUTDOWN))
+    await _woken(hass)
+    presses = async_mock_service(hass, "button", "press")
+    await hass.services.async_call(DOMAIN, "stream_stop", {"media_player": TV}, blocking=True)
+    hass.states.async_set(GAME_RUNNING, "off", {"appid": 0})
+    hass.states.async_set(STREAMING, "off", {"clients": 0})
+    await hass.async_block_till_done()
+    hass.states.async_set(STREAMING, "on", {"clients": 1})
+    await hass.async_block_till_done()
+    await _turns(50)
+    hass.states.async_set(STREAMING, "off", {"clients": 0})
+    await _stream_and_game_end(hass)
+    assert presses == []
+
+
+async def test_stream_on_tells_the_stop_mode(hass: HomeAssistant, setup_entry: Setup) -> None:
+    _pc_on(hass)
+    _tvs(hass)
+    TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_CLOSE_GAME))
+    assert hass.states.get(ENTITY_STREAM_ON).attributes["stop_mode"] == STOP_CLOSE_GAME

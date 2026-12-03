@@ -4,6 +4,20 @@
 
 ### Changes (integration)
 
+- New option *When ending the stream* (settings page, section *Streaming*): what the button *End
+  stream* and `steam_engine.stream_stop` do besides switching the TV off or running the stop action.
+  *Only switch the TV off* (as before), *Close the game* (the running games are closed, the PC stays
+  on) or *Close the game and shut down the PC* (the default): the PC is shut down once it is free,
+  only when Home Assistant switched it on (the wake flag) and with the checks of
+  `pc_shutdown_when_idle` (Steam, plugins, someone at the PC, the stream's 2 minutes); a stream that
+  connects again keeps it on. A stream that ends on the TV itself changes nothing. The answer of
+  `stream_stop` has `closing` and `shutdown`; `select.steam_engine_stream_on` has the attribute
+  `stop_mode`, and the card's button says what it does (*End stream, PC off*).
+- Input through a stream no longer counts as someone at the PC: a PC woken for a stream or a game
+  start keeps its wake flag while it is streamed to (Sunshine sends input as the client connects),
+  so auto off works after a stream. Input at a woken PC is held 30 seconds before it clears the
+  flag, as the agent may report it a moment before the stream.
+
 - The start and stop actions of the TVs: a script gets the variable `host_id` too (the streaming
   host's ID from the agent, `''` without one), e.g. for Moonlight's shortcut on an Android TV.
 - New script blueprint *Moonlight on an Android TV (ADB)* (`blueprints/script/moonlight_android_tv.yaml`)

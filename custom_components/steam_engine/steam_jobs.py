@@ -102,6 +102,8 @@ from .const import (
     SECTION_PC,
     SECTION_STEAM,
     SECTION_STREAMING,
+    STOP_SHUTDOWN,
+    STOP_TV,
     STORAGE_VERSION,
     UNINSTALL_GUARD,
 )
@@ -134,6 +136,9 @@ GAME_SEEN_WAIT = 30
 AUTO_TRIES = 2  # automatic jobs per game and public state (a second try after a failed one)
 # After a successful move: the library is asked for if it does not show the game on its new drive by then
 MOVE_LIBRARY_CHECK = timedelta(seconds=90)
+# After "End stream" the PC is shut down once it is free (games closed, the stream's grace over);
+# not later than this, so a game that does not close keeps it on (auto off decides then)
+STREAM_STOP_WAIT = timedelta(minutes=10)
 # Lists in the store
 JOB = "job"
 QUEUE = "queue"
@@ -1381,6 +1386,41 @@ class SteamJobs(Part):
                 tv_on.cancel()
             if noted:
                 await self._clear_launch_note()
+
+    async def async_stream_stop(self, media_player: str | None = None) -> dict[str, Any]:
+        """The button "End stream" and the action stream_stop: the stop action, else the TV off
+        (stream_tv.py), then by the option stop_mode: close_game and shutdown close the running games,
+        shutdown also shuts the PC down when an automation woke it (the wake flag, as auto off). That
+        runs in the background through pc_power's shutdown when idle with all its checks (Steam,
+        plugins, someone at the PC, the stream's grace) and ends without a shutdown when a stream
+        connects again. A stream that ends by itself never comes here. Answer: as stream_tv, plus
+        closing (the games are being closed) and shutdown (the PC goes off once it is free)."""
+        result = await self.tvs.async_stop_stream(media_player)
+        mode = self.tvs.stop_mode
+        if mode == STOP_TV or not self.power.presence.on:
+            return result
+        if self.game_running():
+            try:
+                await async_send_agent_command(self.hass, "close_games", self.names)
+            except Exception:  # noqa: BLE001 - the PC stays on, as with mode tv
+                _LOGGER.warning("Stream stop: could not send close_games", exc_info=True)
+                return result
+            result["closing"] = True
+        if mode == STOP_SHUTDOWN and self.power.woken():
+            start_task(self.hass, self._entry, self._shutdown_after_stream(dt_util.utcnow()), "stream stop")
+            result["shutdown"] = True
+        return result
+
+    async def _shutdown_after_stream(self, since: datetime) -> None:
+        stream = self.power.stream
+
+        def reconnected() -> bool:
+            # A stream that connected after the stop: someone plays on (connected_since None is from
+            # before the start of the integration)
+            return stream.connected and stream.connected_since is not None and stream.connected_since > since
+
+        result = await self.power.async_shutdown_when_idle(STREAM_STOP_WAIT, reconnected)
+        _LOGGER.info("Stream stop: %s", result)
 
     async def _publish_launch_note(self, payload: str) -> bool:
         try:

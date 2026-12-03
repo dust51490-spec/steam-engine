@@ -196,6 +196,14 @@ CONF_APP_SOURCE = "app_source"
 # scripts get the variables media_player, pc, appid and host_id. "" = none (stop: the TV is turned off)
 CONF_START_ACTION = "start_action"
 CONF_STOP_ACTION = "stop_action"
+# What the button "End stream" (stream_stop) does besides the TV or the stop action (steam_jobs.py
+# async_stream_stop): nothing more, close the running games, or close them and shut the PC down when
+# an automation woke it (the wake flag, as for auto off)
+CONF_STOP_MODE = "stop_mode"
+STOP_TV = "tv"
+STOP_CLOSE_GAME = "close_game"
+STOP_SHUTDOWN = "shutdown"
+STOP_MODES = (STOP_TV, STOP_CLOSE_GAME, STOP_SHUTDOWN)
 
 DEFAULT_OPTIONS: dict[str, dict] = {
     SECTION_PC: {
@@ -246,6 +254,7 @@ DEFAULT_OPTIONS: dict[str, dict] = {
         CONF_APP_SOURCE: "",
         CONF_START_ACTION: "",
         CONF_STOP_ACTION: "",
+        CONF_STOP_MODE: STOP_SHUTDOWN,
     },
 }
 

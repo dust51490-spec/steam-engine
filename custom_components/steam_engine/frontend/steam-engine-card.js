@@ -82,6 +82,8 @@ export const TEXTS = {
     pc_lock: 'Lock the PC',
     pc_stream: 'Start a stream on {name}',
     pc_stream_stop: 'End the stream',
+    pc_stream_stop_close_game: 'End the stream and close the game',
+    pc_stream_stop_shutdown: 'End the stream, close the game and shut down the PC',
     pick_stream_on: 'Stream on',
     pick_play_on: 'Play on',
     action_shutdown: 'Shut down',
@@ -230,6 +232,8 @@ export const TEXTS = {
     msg_stream_connected: 'Stream on {name} connected',
     msg_stream_no_detection: '{name} is switched on: open Moonlight or Steam Link there and pick the PC.',
     msg_stream_stopped: 'Stream ended',
+    msg_stream_stopped_closing: 'Stream ended, the game is being closed',
+    msg_stream_stopped_shutdown: 'Stream ended, the PC shuts down once it is free',
     msg_install_sent: 'Installation of {name} started',
     msg_update_sent: 'Update of {name} started',
     msg_uninstall_sent: 'Uninstalling {name} started',
@@ -323,6 +327,8 @@ export const TEXTS = {
     btn_lock: 'Lock',
     btn_stream: 'Stream',
     btn_stream_stop: 'End stream',
+    btn_stream_stop_close_game: 'End stream and game',
+    btn_stream_stop_shutdown: 'End stream, PC off',
     btn_close_games: 'Close games',
     chip_downloading: 'Downloading {percent} %',
     chip_steam_downloading: 'Steam downloading',
@@ -370,6 +376,8 @@ export const TEXTS = {
     pc_lock: 'PC sperren',
     pc_stream: 'Stream auf {name} starten',
     pc_stream_stop: 'Stream beenden',
+    pc_stream_stop_close_game: 'Stream und Spiel beenden',
+    pc_stream_stop_shutdown: 'Stream und Spiel beenden, PC herunterfahren',
     pick_stream_on: 'Stream auf',
     pick_play_on: 'Spielen auf',
     action_shutdown: 'Herunterfahren',
@@ -518,6 +526,8 @@ export const TEXTS = {
     msg_stream_connected: 'Stream auf {name} verbunden',
     msg_stream_no_detection: '{name} ist eingeschaltet: dort Moonlight oder Steam Link öffnen und den PC wählen.',
     msg_stream_stopped: 'Stream beendet',
+    msg_stream_stopped_closing: 'Stream beendet, das Spiel wird beendet',
+    msg_stream_stopped_shutdown: 'Stream beendet, der PC fährt herunter, sobald er frei ist',
     msg_install_sent: 'Installation von {name} gestartet',
     msg_update_sent: 'Update von {name} gestartet',
     msg_uninstall_sent: 'Deinstallation von {name} gestartet',
@@ -611,6 +621,8 @@ export const TEXTS = {
     btn_lock: 'Sperren',
     btn_stream: 'Stream',
     btn_stream_stop: 'Stream beenden',
+    btn_stream_stop_close_game: 'Stream und Spiel beenden',
+    btn_stream_stop_shutdown: 'Stream beenden, PC aus',
     btn_close_games: 'Spiele beenden',
     chip_downloading: 'Lädt {percent} %',
     chip_steam_downloading: 'Steam lädt',
@@ -1722,7 +1734,18 @@ export function buildModel(states, ids, timeZone = '', images = null) {
     streamOn: targetChoice(st(own.stream_on)),
     playOn: targetChoice(st(own.play_on)),
     streamConnected: attrs(st(own.stream_on)).stream_connected === true,
+    // What End stream does besides (option stop_mode): the PC goes off only when an automation woke it
+    streamStop: streamStopDoes(attrs(st(own.stream_on)).stop_mode, isOn(own.woken_by_automation),
+      !!current || isOn(agent.game_running)),
   };
+}
+
+/** What the button End stream does: 'shutdown' (option shutdown and an automation woke the PC),
+ * 'close_game' (a game runs and the option closes it), else 'tv' (only the TV or the stop action). */
+export function streamStopDoes(mode, woken, gameRunning) {
+  if (mode === 'shutdown' && woken) return 'shutdown';
+  if ((mode === 'shutdown' || mode === 'close_game') && gameRunning) return 'close_game';
+  return 'tv';
 }
 
 /** The entity IDs whose change renders the card again: every entity buildModel reads. */
@@ -1735,7 +1758,7 @@ export function watchedIds(ids) {
     agent.agent_online, agent.steam_downloading, agent.game_running, agent.restart_button,
     agent.lock_button, own.auto_off_enabled, own.safe_to_shut_down, own.plugin_busy,
     agent.steam_running, agent.last_input, agent.network, agent.history, agent.shutdown_button,
-    agent.close_games_button, own.stream_on, own.play_on,
+    agent.close_games_button, own.stream_on, own.play_on, own.woken_by_automation,
   ].filter(Boolean);
 }
 
@@ -2363,7 +2386,10 @@ export function responseMessage(lang, action, name, response) {
     // Nothing on the PC tells when a stream connects: the TV is on, the rest is up to the user
     if (r.reason === 'no_stream_detection') return { type: 'info', text: t(lang, 'msg_stream_no_detection', { name }), track: false };
   }
-  if (action === 'stream_stop' && r.stopped === true) return { type: 'success', text: t(lang, 'msg_stream_stopped'), track: false };
+  if (action === 'stream_stop' && (r.stopped === true || r.closing === true || r.shutdown === true)) {
+    const key = r.shutdown === true ? 'msg_stream_stopped_shutdown' : (r.closing === true ? 'msg_stream_stopped_closing' : 'msg_stream_stopped');
+    return { type: 'success', text: t(lang, key), track: false };
+  }
   if (r.queued === true) return { type: 'success', text: t(lang, 'msg_queued', { name }), track: true };
   if (r.sent === true) return { type: 'success', text: t(lang, SENT_KEYS[action] || 'msg_install_sent', { name }), track: action !== 'launch' };
   if (r.reason) return { type: 'error', text: t(lang, 'msg_rejected', { name, reason: reasonText(lang, r.reason) }), track: false };
@@ -3052,9 +3078,10 @@ function streamButton(view) {
   const stop = m.streamConnected;
   const key = stop ? 'stream_stop' : 'stream';
   const busy = view.busy(key);
-  const label = stop ? t(lang, 'pc_stream_stop') : t(lang, 'pc_stream', { name: chosenOption(m.streamOn).label });
+  const does = m.streamStop && m.streamStop !== 'tv' ? `_${m.streamStop}` : '';
+  const label = stop ? t(lang, `pc_stream_stop${does}`) : t(lang, 'pc_stream', { name: chosenOption(m.streamOn).label });
   const inner = `${icon(busy ? 'mdi:loading' : (stop ? 'mdi:television-off' : 'mdi:television-play'), busy)}
-    <span aria-hidden="true">${escapeHtml(t(lang, stop ? 'btn_stream_stop' : 'btn_stream'))}</span>`;
+    <span aria-hidden="true">${escapeHtml(t(lang, stop ? `btn_stream_stop${does}` : 'btn_stream'))}</span>`;
   const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}`;
   if (stop || m.streamOn.options.length < 2) return `<button type="button" class="cb wide" ${act}>${inner}</button>`;
   return `<div class="cb wide split"><button type="button" class="go" ${act}>${inner}</button>

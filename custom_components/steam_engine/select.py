@@ -6,7 +6,7 @@ The buttons in button.py start the job, switch.py switches the automatic updates
 the game selects are the game names sorted by name; a name that two games share gets its app ID
 added. The options of the target selects are the TVs' names in the order of the settings page
 (play_on: "PC" first); the attribute targets holds the entity IDs in the same order ("pc" for the
-PC), target the chosen one, and stream_on also stream_connected (stream.py), for the card. They
+PC), target the chosen one, and stream_on also stream_connected (stream.py) and stop_mode, for the card. They
 keep their choice over restarts; a TV no longer on the settings page falls back to the first
 option.
 """
@@ -196,7 +196,11 @@ class StreamOnSelect(_TargetSelect):
         self._tvs.stream_on = self._target
 
     def _attributes(self) -> dict[str, Any]:
-        return {**super()._attributes(), "stream_connected": self._stream.connected}
+        return {
+            **super()._attributes(),
+            "stream_connected": self._stream.connected,
+            "stop_mode": self._tvs.stop_mode,  # what "End stream" does besides, for the card
+        }
 
 
 class PlayOnSelect(_TargetSelect):
