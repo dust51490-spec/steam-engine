@@ -10,12 +10,14 @@
             "data": {
               "reachable_entity": "PC erreichbar",
               "wake_entity": "Einschalten mit",
-              "launch_unlocked": "Spiele ohne Sperre starten"
+              "launch_unlocked": "Spiele ohne Sperre starten",
+              "lock_wait": "Wartezeit der Sperre bei der Anmeldung"
             },
             "data_description": {
               "reachable_entity": "Binärsensor, der an ist, solange der PC läuft, z. B. ein Ping-Sensor.",
               "wake_entity": "Knopf, Schalter oder Skript, der den PC einschaltet (Wake-on-LAN, Steckdose, Relais).",
-              "launch_unlocked": "Nur wenn ein Spiel aus Home Assistant gestartet wird, während der PC aus ist: Der PC wird eingeschaltet und die Sperre nach der automatischen Anmeldung einmal ausgelassen, damit das Spiel starten kann. Abwägung bei der Sicherheit: Bis du ihn sperrst, kann jeder am PC ihn benutzen. Der Hinweis für den PC gilt 10 Minuten."
+              "launch_unlocked": "Nur wenn ein Spiel aus Home Assistant gestartet wird, während der PC aus ist: Der PC wird eingeschaltet und die Sperre nach der automatischen Anmeldung einmal ausgelassen, damit das Spiel starten kann. Abwägung bei der Sicherheit: Bis du ihn sperrst, kann jeder am PC ihn benutzen. Der Hinweis für den PC gilt 10 Minuten.",
+              "lock_wait": "So lange sucht der PC nach der automatischen Anmeldung nach dem Hinweis auf einen Spiel- oder Stream-Start aus Home Assistant, bevor er sperrt. Direkt nach der Anmeldung braucht das Netzwerk manchmal ein paar Sekunden. Länger ist sicherer für den Start, aber ohne Hinweis bleibt der Desktop auch so lange offen. 5 bis 60 Sekunden; gilt ab der nächsten Anmeldung, sobald der PC einmal online war."
             }
           },
           "notify": {
@@ -148,12 +150,14 @@
             "data": {
               "reachable_entity": "PC erreichbar",
               "wake_entity": "Einschalten mit",
-              "launch_unlocked": "Spiele ohne Sperre starten"
+              "launch_unlocked": "Spiele ohne Sperre starten",
+              "lock_wait": "Wartezeit der Sperre bei der Anmeldung"
             },
             "data_description": {
               "reachable_entity": "Binärsensor, der an ist, solange der PC läuft, z. B. ein Ping-Sensor.",
               "wake_entity": "Knopf, Schalter oder Skript, der den PC einschaltet (Wake-on-LAN, Steckdose, Relais).",
-              "launch_unlocked": "Nur wenn ein Spiel aus Home Assistant gestartet wird, während der PC aus ist: Der PC wird eingeschaltet und die Sperre nach der automatischen Anmeldung einmal ausgelassen, damit das Spiel starten kann. Abwägung bei der Sicherheit: Bis du ihn sperrst, kann jeder am PC ihn benutzen. Der Hinweis für den PC gilt 10 Minuten."
+              "launch_unlocked": "Nur wenn ein Spiel aus Home Assistant gestartet wird, während der PC aus ist: Der PC wird eingeschaltet und die Sperre nach der automatischen Anmeldung einmal ausgelassen, damit das Spiel starten kann. Abwägung bei der Sicherheit: Bis du ihn sperrst, kann jeder am PC ihn benutzen. Der Hinweis für den PC gilt 10 Minuten.",
+              "lock_wait": "So lange sucht der PC nach der automatischen Anmeldung nach dem Hinweis auf einen Spiel- oder Stream-Start aus Home Assistant, bevor er sperrt. Direkt nach der Anmeldung braucht das Netzwerk manchmal ein paar Sekunden. Länger ist sicherer für den Start, aber ohne Hinweis bleibt der Desktop auch so lange offen. 5 bis 60 Sekunden; gilt ab der nächsten Anmeldung, sobald der PC einmal online war."
             }
           },
           "notify": {
@@ -303,12 +307,14 @@
             "data": {
               "reachable_entity": "PC erreichbar",
               "wake_entity": "Einschalten mit",
-              "launch_unlocked": "Spiele ohne Sperre starten"
+              "launch_unlocked": "Spiele ohne Sperre starten",
+              "lock_wait": "Wartezeit der Sperre bei der Anmeldung"
             },
             "data_description": {
               "reachable_entity": "Binärsensor, der an ist, solange der PC läuft, z. B. ein Ping-Sensor.",
               "wake_entity": "Knopf, Schalter oder Skript, der den PC einschaltet (Wake-on-LAN, Steckdose, Relais).",
-              "launch_unlocked": "Nur wenn ein Spiel aus Home Assistant gestartet wird, während der PC aus ist: Der PC wird eingeschaltet und die Sperre nach der automatischen Anmeldung einmal ausgelassen, damit das Spiel starten kann. Abwägung bei der Sicherheit: Bis du ihn sperrst, kann jeder am PC ihn benutzen. Der Hinweis für den PC gilt 10 Minuten."
+              "launch_unlocked": "Nur wenn ein Spiel aus Home Assistant gestartet wird, während der PC aus ist: Der PC wird eingeschaltet und die Sperre nach der automatischen Anmeldung einmal ausgelassen, damit das Spiel starten kann. Abwägung bei der Sicherheit: Bis du ihn sperrst, kann jeder am PC ihn benutzen. Der Hinweis für den PC gilt 10 Minuten.",
+              "lock_wait": "So lange sucht der PC nach der automatischen Anmeldung nach dem Hinweis auf einen Spiel- oder Stream-Start aus Home Assistant, bevor er sperrt. Direkt nach der Anmeldung braucht das Netzwerk manchmal ein paar Sekunden. Länger ist sicherer für den Start, aber ohne Hinweis bleibt der Desktop auch so lange offen. 5 bis 60 Sekunden; gilt ab der nächsten Anmeldung, sobald der PC einmal online war."
             }
           },
           "notify": {

@@ -106,6 +106,7 @@ from .const import (
     STOP_TV,
     STORAGE_VERSION,
     UNINSTALL_GUARD,
+    lock_wait,
 )
 from .game_size import known_game_bytes
 from .parts import Part, start_task, wait_until
@@ -214,6 +215,8 @@ class SteamJobs(Part):
         self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
         # Start a game on a switched-off PC without the lock at logon (see async_launch)
         self.launch_unlocked = bool(options[SECTION_PC][CONF_LAUNCH_UNLOCKED])
+        # How long the lock script looks for that note (sent to the PC in async_start)
+        self.lock_wait = lock_wait(options[SECTION_PC])
         # How long a start waits for a stream; a start that has to wake the PC waits only with the
         # option launch_waits (stream_wait None: it starts at once)
         streaming = options[SECTION_STREAMING]
@@ -309,6 +312,7 @@ class SteamJobs(Part):
         # A note for the lock script left by an earlier run (restart or reload during a game start,
         # or the option switched off since): nothing of this run set it
         start_task(self.hass, self._entry, self._clear_launch_note(at_start=True), "launch note")
+        start_task(self.hass, self._entry, self._send_agent_config(), "agent config")
         self._was_running = self.progress.job_running
         # The end found after a restart or reload is told by steam_progress.async_found_end once every
         # part listens, when it is news. What is open goes out once no job runs (also a hand-over a
@@ -1436,6 +1440,20 @@ class SteamJobs(Part):
 
         result = await self.power.async_shutdown_when_idle(STREAM_STOP_WAIT, reconnected)
         _LOGGER.info("Stream stop: %s", result)
+
+    async def _send_agent_config(self) -> None:
+        """The PC's settings from the options, retained on agent/config: the agent gets them at its
+        next connect and keeps lock_wait for the lock script, which runs before the network is up."""
+        payload = json.dumps({"lock_wait": self.lock_wait})
+        try:
+            await self.hass.services.async_call(
+                "mqtt",
+                "publish",
+                {"topic": self.names.agent_config_topic, "payload": payload, "qos": 1, "retain": True},
+                blocking=True,
+            )
+        except Exception:  # noqa: BLE001 - the PC keeps the value it has (or 5 s)
+            _LOGGER.warning("Could not send %s to %s", payload, self.names.agent_config_topic, exc_info=True)
 
     async def _publish_launch_note(self, payload: str) -> bool:
         try:

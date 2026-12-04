@@ -28,12 +28,15 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.steam_engine.const import (
+    AGENT_CONFIG_TOPIC,
     CONF_LAUNCH_UNLOCKED,
+    CONF_LOCK_WAIT,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
     DOMAIN,
     LAUNCH_PENDING_TOPIC,
     SECTION_PC,
+    lock_wait,
     merged_options,
 )
 
@@ -139,6 +142,36 @@ async def setup_entry(hass: HomeAssistant) -> AsyncGenerator[Setup]:
 
 def test_option_off_by_default() -> None:
     assert DEFAULT_OPTIONS[SECTION_PC][CONF_LAUNCH_UNLOCKED] is False
+    assert DEFAULT_OPTIONS[SECTION_PC][CONF_LOCK_WAIT] == 5
+
+
+def test_lock_wait_limits() -> None:
+    """Whole seconds from 5 to 60; the number selector stores a float, a broken value gives 5."""
+    assert lock_wait({}) == 5
+    assert lock_wait({CONF_LOCK_WAIT: 12.0}) == 12
+    assert lock_wait({CONF_LOCK_WAIT: 2}) == 5
+    assert lock_wait({CONF_LOCK_WAIT: 600}) == 60
+    assert lock_wait({CONF_LOCK_WAIT: "x"}) == 5
+    assert lock_wait({CONF_LOCK_WAIT: None}) == 5
+
+
+@pytest.mark.parametrize(("stored", "sent"), [(None, 5), (12.0, 12), (90, 60)])
+async def test_agent_config_sent_at_start(
+    hass: HomeAssistant, setup_entry: Setup, stored: float | None, sent: int
+) -> None:
+    """At every start the lock wait goes to the PC, retained on agent/config (the agent keeps it for
+    the lock script, which runs before the network is up)."""
+    _pc_off(hass)
+    rec = Recorder(hass)
+    options = _options(False)
+    if stored is not None:
+        options[SECTION_PC][CONF_LOCK_WAIT] = stored
+    await setup_entry(options)
+    configs = [data for kind, data in rec.events if kind == "mqtt" and data["topic"] == AGENT_CONFIG_TOPIC]
+    assert len(configs) == 1
+    assert configs[0]["retain"] is True
+    assert configs[0]["qos"] == 1
+    assert json.loads(configs[0]["payload"]) == {"lock_wait": sent}
 
 
 async def test_note_before_the_wake_and_cleared_after_the_launch(hass: HomeAssistant, setup_entry: Setup) -> None:

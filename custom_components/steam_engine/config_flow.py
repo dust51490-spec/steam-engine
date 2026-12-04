@@ -38,6 +38,7 @@ from .const import (
     CONF_CHECK_EVERY_HOURS,
     CONF_IDLE_MINUTES,
     CONF_LAUNCH_UNLOCKED,
+    CONF_LOCK_WAIT,
     CONF_LAUNCH_WAITS,
     CONF_LINK,
     CONF_MIN_AFTER_WAKE_MINUTES,
@@ -64,6 +65,8 @@ from .const import (
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
     DOMAIN,
+    LOCK_WAIT_MAX,
+    LOCK_WAIT_MIN,
     NOTIFY_NONE,
     PUSH_KINDS,
     SECTION_ACTIVE_HOURS,
@@ -76,6 +79,7 @@ from .const import (
     SECTION_STREAMING,
     STOP_MODES,
     WAKE_ACTIONS,
+    lock_wait,
     merged_options,
 )
 from . import protocol
@@ -166,6 +170,9 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                         vol.Required(
                             CONF_LAUNCH_UNLOCKED, default=bool(pc[CONF_LAUNCH_UNLOCKED])
                         ): BooleanSelector(),
+                        vol.Required(CONF_LOCK_WAIT, default=lock_wait(pc)): _number(
+                            LOCK_WAIT_MIN, LOCK_WAIT_MAX, "s"
+                        ),
                     }
                 ),
                 {"collapsed": False},

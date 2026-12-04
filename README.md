@@ -204,7 +204,9 @@ powershell -ExecutionPolicy Bypass -File setup\Install-SteamEngine.ps1 -Update -
 Before it locks, the lock script looks for a note from Home Assistant that a game start woke the PC
 (see *Start games without the lock* under [Settings](#settings)). It does this after every automatic
 logon, because the PC does not know whether the option is on, so the desktop can stay open for up to
-about 3 s before the lock. Without a valid note, or when the broker cannot be reached, it locks as
+5 s before the lock (*Lock wait at sign-in*, section PC of the settings, 5 to 60 s: raise it when
+the network of the PC takes longer after the sign-in and a start from Home Assistant ends at the
+lock screen). Without a valid note, or when the broker cannot be reached, it locks as
 before.
 
 ### More PCs
@@ -284,7 +286,7 @@ Then remove the integration under *Settings → Devices & services*.
 
 | Section | What you set |
 |---|---|
-| PC | "PC reachable" sensor, the entity that switches the PC on, and *Start games without the lock* (off by default, see below) |
+| PC | "PC reachable" sensor, the entity that switches the PC on, *Start games without the lock* (off by default, see below) and *Lock wait at sign-in* (5 s, see [The PC](#2-the-pc)) |
 | Notifications | Companion App notify service or *No pushes*, which kinds of pushes come, *Automatic updates quietly*, page to open when tapping a notification |
 | Auto off | Idle time, quiet time, minimum time after waking, network limit |
 | Idle prompt | When to ask about a PC that was started by hand |
@@ -422,7 +424,8 @@ once and the game starts. The desktop then stays open until you lock it or sign 
 can use your Windows account, Steam and everything you are signed in to. Only a start that has to wake
 the PC sets the note; a start while the PC is on, waking it by hand and install or uninstall jobs
 never do. Whoever can publish to your MQTT broker can set the note too, so give the broker its own
-users and an ACL that lets only Home Assistant and the PC write `steam/launch_pending`. Details in
+users and an ACL that lets only Home Assistant and the PC write `steam/launch_pending` (and only
+Home Assistant `steam/agent/config`). Details in
 [PROTOCOL.md](PROTOCOL.md).
 
 **Streaming:** while a stream to the PC is connected, and for 2 minutes after the last one ended,

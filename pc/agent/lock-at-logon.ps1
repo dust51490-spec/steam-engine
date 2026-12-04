@@ -4,12 +4,27 @@
 # the user signed in) and not in a remote desktop session. One line per logon in lock-at-logon.log.
 # Exception: a game start from Home Assistant woke the PC and left a note on steam/launch_pending
 # (integration option "Start games without the lock", see PROTOCOL.md). The script looks for it before
-# it locks, with a hard limit of about 3 s; only a valid note leaves the lock out (once: the note is
+# it locks, with a hard limit of 5 s, or what the option "Lock wait at sign-in" set (5 to 60 s, kept by
+# the agent in lock-at-logon.wait: right after the sign-in the network may take a few seconds and is
+# not there to ask Home Assistant); only a valid note leaves the lock out (once: the note is
 # cleared and remembered in lock-at-logon.used). No note, an expired, used or malformed one, one valid
 # for more than 15 minutes, a timeout or any error: it locks.
 # Started by the scheduled task "Steam Engine Lock" (Install-SteamEngine.ps1 -Update -LockAtLogon on).
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).
 $logFile = Join-Path $PSScriptRoot 'lock-at-logon.log'
+
+# How long to look for the note, in milliseconds: 5 s, or 5 to 60 s from lock-at-logon.wait (a value
+# out of range gives the nearest limit, a missing or unreadable file the 5 s)
+$waitMs = 5000
+try {
+    $waitFile = Join-Path $PSScriptRoot 'lock-at-logon.wait'
+    if (Test-Path -LiteralPath $waitFile) {
+        $waitSec = 0
+        if ([int]::TryParse([System.IO.File]::ReadAllText($waitFile).Trim(), [ref]$waitSec)) {
+            $waitMs = 1000 * [math]::Max(5, [math]::Min(60, $waitSec))
+        }
+    }
+} catch { }
 
 # Never throws. The shared library is loaded only here, after the decision: the lock must not depend
 # on it.
@@ -30,7 +45,7 @@ if ([System.Windows.Forms.SystemInformation]::TerminalServerSession) { Write-Log
 # The note, read in a runspace of its own so the limit holds whatever hangs (name lookup, broker).
 # Returns '<appid>|<until>' for a valid note, else ''. Throws on errors.
 $readNote = {
-    param([string]$LibPath, [string]$CredFile)
+    param([string]$LibPath, [string]$CredFile, [int]$WaitMs)
     $ErrorActionPreference = 'Stop'
     . $LibPath
     if ($SteamEngineNamesProblem) { throw $SteamEngineNamesProblem }
@@ -43,10 +58,10 @@ $readNote = {
         try {
             $bytes = Get-MqttRetainedMessage -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort `
                 -ClientId ($env:COMPUTERNAME.ToLowerInvariant() + '-steam-lock') -Username $cred.Username `
-                -Password $cred.Password -Topic $SteamEngineTopic.LaunchPending -TimeoutMs ([int][math]::Max(500, 2800 - $clock.ElapsedMilliseconds))
+                -Password $cred.Password -Topic $SteamEngineTopic.LaunchPending -TimeoutMs ([int][math]::Max(500, $WaitMs - 200 - $clock.ElapsedMilliseconds))
             break
         } catch {
-            if ($clock.ElapsedMilliseconds -ge 2300) { throw }
+            if ($clock.ElapsedMilliseconds -ge $WaitMs - 700) { throw }
             Start-Sleep -Milliseconds 300
         }
     }
@@ -69,13 +84,13 @@ $noteProblem = ''
 try {
     $seRoot = Split-Path $PSScriptRoot -Parent
     $ps = [PowerShell]::Create()
-    [void]$ps.AddScript($readNote).AddArgument((Join-Path $seRoot 'mqtt_publish.ps1')).AddArgument((Join-Path $seRoot 'mqtt_credentials.txt'))
+    [void]$ps.AddScript($readNote).AddArgument((Join-Path $seRoot 'mqtt_publish.ps1')).AddArgument((Join-Path $seRoot 'mqtt_credentials.txt')).AddArgument($waitMs)
     $run = $ps.BeginInvoke()
-    if ($run.AsyncWaitHandle.WaitOne(3000)) {
+    if ($run.AsyncWaitHandle.WaitOne($waitMs)) {
         $noteKey = "$(@($ps.EndInvoke($run)) | Select-Object -Last 1)"
     } else {
         # Left running: the process ends after the lock
-        $noteProblem = 'timeout'
+        $noteProblem = "timeout after $($waitMs / 1000) s"
     }
 } catch {
     $noteProblem = $_.Exception.GetBaseException().Message

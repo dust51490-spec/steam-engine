@@ -21,6 +21,7 @@ Retained topics keep their last message, so Home Assistant has the state again a
 | `steam/uninstall` | no | `uninstall.ps1` | uninstall result |
 | `steam/move` | end states only, QoS 1 | `move.ps1`, `report.ps1` (an end state `move.ps1` could not send) | progress and result of moving a game to another drive, see below |
 | `steam/launch_pending` | yes, QoS 1 | HA (set and clear), lock script (clear) | note that a game start from Home Assistant woke the PC, so the lock at logon is left out once, see below |
+| `steam/agent/config` | yes, QoS 1 | HA (at each start or reload of the integration) | settings for the PC, `{"lock_wait": <seconds>}`: how long the lock script looks for the note above (option *Lock wait at sign-in*, 5 to 60). The agent keeps the value in `lock-at-logon.wait` next to it, as the lock script runs before the network is up; an empty message removes the file (5 s) |
 
 ## Commands (`steam/agent/command`)
 
@@ -547,14 +548,15 @@ without the lock* (settings page, section PC, off by default) Home Assistant lea
 |---|---|
 | HA sets it | for `steam_engine.launch` (also the *Start game* button and the card) only with the option on, and for a stream start (`steam_engine.stream_start`, `launch` with a TV as `target`, the *Start stream* button) always; in both cases only when the start has to wake the PC (it is off): right before the wake entity is triggered. A stream start without a game sends `appid` `0`. A start while the PC is on, a manual wake (`pc_wake`, the PC switch) and install or uninstall jobs never set it |
 | HA clears it | once the `launch:<appid>` command was sent (or sending it failed) or a stream start ended, when the agent does not come online within the wake timeout, 10 minutes after setting it at the latest (timer), and at every start or reload of the integration (a note an earlier run left, or one left while the option was on). A clear the broker does not take is sent again every minute as long as the note may still be valid |
-| The lock script reads and clears it | before it locks (autologon on, not a remote session): it reads the retained message with a hard limit of about 3 s. A valid note (`until` in exactly the form above, in the future and at most 15 minutes ahead, `appid` only digits, not the note it used last, which it keeps in `lock-at-logon.used`) means it does not lock and clears the note (empty retained). No note, an expired, used or malformed one, a timeout or any error: it locks as before |
+| The lock script reads and clears it | before it locks (autologon on, not a remote session): it reads the retained message with a hard limit of 5 s, or the seconds in `lock-at-logon.wait` (see `steam/agent/config`; tries again while the network is not up yet). A valid note (`until` in exactly the form above, in the future and at most 15 minutes ahead, `appid` only digits, not the note it used last, which it keeps in `lock-at-logon.used`) means it does not lock and clears the note (empty retained). No note, an expired, used or malformed one, a timeout or any error: it locks as before |
 
 The PC does not know the option, so the lock script always looks for the note, which can leave the
-desktop open for up to about 3 s after each automatic sign-in.
+desktop open for up to 5 s (or the *Lock wait at sign-in*) after each automatic sign-in.
 
 The note is not signed: any MQTT client allowed to publish on `steam/launch_pending` can leave the
 lock out at the next automatic sign-in. With the option or *Use streaming* on, give the broker an ACL that lets only
-Home Assistant's MQTT user and the PC's user write this topic.
+Home Assistant's MQTT user and the PC's user write this topic, and only Home Assistant's user
+`steam/agent/config` (a long lock wait keeps the desktop open longer).
 
 ## PC names
 

@@ -99,6 +99,7 @@ LIBRARY_TOPIC = UNNAMED.library_topic
 # Note for the lock script on the PC (retained, QoS 1): a game start from Home Assistant woke the PC,
 # so the lock at logon is left out once. {"appid": "<appid>", "until": "<UTC ISO 8601>"}; empty clears.
 LAUNCH_PENDING_TOPIC = UNNAMED.launch_pending_topic
+AGENT_CONFIG_TOPIC = UNNAMED.agent_config_topic
 # How long the note is valid (its "until"); the integration clears it after this time at the latest
 LAUNCH_PENDING_VALID = timedelta(minutes=10)
 # A second uninstall of the same game within this time is ignored (the list in the dashboard lags behind);
@@ -156,6 +157,11 @@ CONF_REACHABLE_ENTITY = "reachable_entity"
 CONF_WAKE_ENTITY = "wake_entity"
 # Start a game on a switched-off PC without the lock at logon (security trade-off, off by default)
 CONF_LAUNCH_UNLOCKED = "launch_unlocked"
+# How long the lock script at logon looks for that note before it locks (seconds). Sent to the PC
+# as agent/config (retained), the agent keeps it in a local file: at logon the network may not be up.
+CONF_LOCK_WAIT = "lock_wait"
+LOCK_WAIT_MIN = 5
+LOCK_WAIT_MAX = 60
 # Entity domains that can wake the PC, and how they are triggered
 WAKE_ACTIONS = {"button": "press", "input_button": "press", "switch": "turn_on", "script": "turn_on"}
 
@@ -210,6 +216,7 @@ DEFAULT_OPTIONS: dict[str, dict] = {
         CONF_REACHABLE_ENTITY: "",
         CONF_WAKE_ENTITY: "",
         CONF_LAUNCH_UNLOCKED: False,
+        CONF_LOCK_WAIT: LOCK_WAIT_MIN,
     },
     SECTION_NOTIFY: {
         CONF_NOTIFY_SERVICE: "",
@@ -265,3 +272,13 @@ def merged_options(options: dict) -> dict[str, dict]:
         section: {**defaults, **(options.get(section) or {})}
         for section, defaults in DEFAULT_OPTIONS.items()
     }
+
+
+def lock_wait(pc: dict) -> int:
+    """The lock wait of the PC section, a whole number of seconds from LOCK_WAIT_MIN to LOCK_WAIT_MAX
+    (the number selector stores a float; an old or broken value gives the nearest limit)."""
+    try:
+        seconds = int(float(pc.get(CONF_LOCK_WAIT, LOCK_WAIT_MIN)))
+    except (TypeError, ValueError):
+        seconds = LOCK_WAIT_MIN
+    return max(LOCK_WAIT_MIN, min(LOCK_WAIT_MAX, seconds))

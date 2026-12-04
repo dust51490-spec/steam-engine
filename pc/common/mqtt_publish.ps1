@@ -1917,6 +1917,7 @@ function Get-SteamEngineNames([string]$PcName = '') {
             AgentCommand   = "$base/agent/command"
             AgentTelemetry = "$base/agent/telemetry"   # every round: last input, network rate
             AgentInfo      = "$base/agent/info"        # who runs as this PC (computer name), retained
+            AgentConfig    = "$base/agent/config"      # settings from HA (lock_wait), retained, read by the agent
             Job            = "$base/job"               # install.ps1, report.ps1
             Library        = "$base/library"           # report.ps1
             Depots         = "$base/depots"            # report.ps1

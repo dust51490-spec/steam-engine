@@ -104,6 +104,10 @@ class PcNames:
     def launch_pending_topic(self) -> str:
         return self.topic("launch_pending")
 
+    @property
+    def agent_config_topic(self) -> str:
+        return self.topic("agent/config")
+
     # --- the agent's entities and device ---------------------------------------------------
 
     def agent_entity(self, field: str) -> tuple[str, str]:

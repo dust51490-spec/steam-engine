@@ -10,12 +10,14 @@
             "data": {
               "reachable_entity": "PC reachable",
               "wake_entity": "Turn on with",
-              "launch_unlocked": "Start games without the lock"
+              "launch_unlocked": "Start games without the lock",
+              "lock_wait": "Lock wait at sign-in"
             },
             "data_description": {
               "reachable_entity": "Binary sensor that is on while the PC is running, e.g. a Ping sensor.",
               "wake_entity": "Button, switch or script that turns the PC on (Wake-on-LAN, smart plug, relay).",
-              "launch_unlocked": "Only when a game is started from Home Assistant while the PC is off: the PC is switched on and the lock after the automatic sign-in is left out once, so the game can start. Security trade-off: until you lock it, anyone at the PC can use it. The note for the PC is valid for 10 minutes."
+              "launch_unlocked": "Only when a game is started from Home Assistant while the PC is off: the PC is switched on and the lock after the automatic sign-in is left out once, so the game can start. Security trade-off: until you lock it, anyone at the PC can use it. The note for the PC is valid for 10 minutes.",
+              "lock_wait": "How long the PC looks for the note of a game or stream start from Home Assistant after the automatic sign-in before it locks. Right after the sign-in the network can take a few seconds. Longer is safer for the start, but without a note the desktop stays open that long too. 5 to 60 seconds; takes effect at the next sign-in once the PC has been online."
             }
           },
           "notify": {
@@ -148,12 +150,14 @@
             "data": {
               "reachable_entity": "PC reachable",
               "wake_entity": "Turn on with",
-              "launch_unlocked": "Start games without the lock"
+              "launch_unlocked": "Start games without the lock",
+              "lock_wait": "Lock wait at sign-in"
             },
             "data_description": {
               "reachable_entity": "Binary sensor that is on while the PC is running, e.g. a Ping sensor.",
               "wake_entity": "Button, switch or script that turns the PC on (Wake-on-LAN, smart plug, relay).",
-              "launch_unlocked": "Only when a game is started from Home Assistant while the PC is off: the PC is switched on and the lock after the automatic sign-in is left out once, so the game can start. Security trade-off: until you lock it, anyone at the PC can use it. The note for the PC is valid for 10 minutes."
+              "launch_unlocked": "Only when a game is started from Home Assistant while the PC is off: the PC is switched on and the lock after the automatic sign-in is left out once, so the game can start. Security trade-off: until you lock it, anyone at the PC can use it. The note for the PC is valid for 10 minutes.",
+              "lock_wait": "How long the PC looks for the note of a game or stream start from Home Assistant after the automatic sign-in before it locks. Right after the sign-in the network can take a few seconds. Longer is safer for the start, but without a note the desktop stays open that long too. 5 to 60 seconds; takes effect at the next sign-in once the PC has been online."
             }
           },
           "notify": {
@@ -303,12 +307,14 @@
             "data": {
               "reachable_entity": "PC reachable",
               "wake_entity": "Turn on with",
-              "launch_unlocked": "Start games without the lock"
+              "launch_unlocked": "Start games without the lock",
+              "lock_wait": "Lock wait at sign-in"
             },
             "data_description": {
               "reachable_entity": "Binary sensor that is on while the PC is running, e.g. a Ping sensor.",
               "wake_entity": "Button, switch or script that turns the PC on (Wake-on-LAN, smart plug, relay).",
-              "launch_unlocked": "Only when a game is started from Home Assistant while the PC is off: the PC is switched on and the lock after the automatic sign-in is left out once, so the game can start. Security trade-off: until you lock it, anyone at the PC can use it. The note for the PC is valid for 10 minutes."
+              "launch_unlocked": "Only when a game is started from Home Assistant while the PC is off: the PC is switched on and the lock after the automatic sign-in is left out once, so the game can start. Security trade-off: until you lock it, anyone at the PC can use it. The note for the PC is valid for 10 minutes.",
+              "lock_wait": "How long the PC looks for the note of a game or stream start from Home Assistant after the automatic sign-in before it locks. Right after the sign-in the network can take a few seconds. Longer is safer for the start, but without a note the desktop stays open that long too. 5 to 60 seconds; takes effect at the next sign-in once the PC has been online."
             }
           },
           "notify": {

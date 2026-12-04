@@ -37,6 +37,9 @@ $pluginsFile = Join-Path $PSScriptRoot 'plugins.psd1'
 # The discovery topics of plugin entities (and of the sensor "Streaming") announced so far, to clear
 # those of removed plugins (and the sensor once no streaming host is found)
 $announcedFile = Join-Path $PSScriptRoot 'announced_plugins.txt'
+# The lock wait from Home Assistant (agent/config, option "Lock wait at sign-in"), kept here for
+# lock-at-logon.ps1, which runs before the network is up; no file = its default
+$lockWaitFile = Join-Path $PSScriptRoot 'lock-at-logon.wait'
 $keepAliveSec = 60     # the broker disconnects after 1.5 x this much silence; the agent pings every round
 $refreshSec   = 300    # send the state regularly even without a change (HA: unavailable after 900 s)
 # Waiting before the next connect: a refused login is tried less and less often, up to this
@@ -113,6 +116,7 @@ $mqttClientId   = ($env:COMPUTERNAME.ToLowerInvariant() + '-steam-agent')
 $stateTopic     = $SteamEngineTopic.AgentState
 $statusTopic    = $SteamEngineTopic.AgentStatus
 $commandTopic   = $SteamEngineTopic.AgentCommand
+$configTopic    = $SteamEngineTopic.AgentConfig
 $telemetryTopic = $SteamEngineTopic.AgentTelemetry
 $mqttHost       = $seCfg.MqttHost
 $mqttPort       = $seCfg.MqttPort
@@ -553,10 +557,13 @@ function Connect-Mqtt {
     if ($ack.Type -ne 0x20 -or $ack.Body.Length -ne 2) { throw 'Unexpected CONNACK from the broker.' }
     if ($ack.Body[1] -ne 0) { throw "MQTT connection refused by the broker, return code $($ack.Body[1])." }
 
-    # SUBSCRIBE to the command topic (QoS 1); the SUBACK arrives in Wait-Commands
+    # SUBSCRIBE to the command topic and the retained settings from HA (both QoS 1); the SUBACK
+    # arrives in Wait-Commands
     $sub = [System.Collections.Generic.List[byte]]::new()
     $sub.Add(0); $sub.Add(1)
     $sub.AddRange((Get-MqttStringBytes $commandTopic))
+    $sub.Add(1)
+    $sub.AddRange((Get-MqttStringBytes $configTopic))
     $sub.Add(1)
     Write-MqttPacket 0x82 $sub.ToArray()
 
@@ -846,6 +853,38 @@ function Invoke-AgentCommand([string]$command) {
     }
 }
 
+# The settings Home Assistant sends on agent/config, JSON like {"lock_wait": 10}. lock_wait (whole
+# seconds, 5 to 60) goes to lock-at-logon.wait when it changes; an empty message (cleared) or one
+# without it removes the file, so the lock script takes its default. Never throws.
+function Set-AgentConfig([string]$text) {
+    try {
+        $wait = $null
+        if ($text.Trim()) {
+            $cfg = $text | ConvertFrom-Json
+            $value = 0
+            if ($null -ne $cfg.lock_wait -and [int]::TryParse("$($cfg.lock_wait)", [ref]$value) -and $value -ge 5 -and $value -le 60) {
+                $wait = $value
+            } elseif ($null -ne $cfg.lock_wait) {
+                Write-Log "Settings from Home Assistant: lock_wait '$(Get-ShortText "$($cfg.lock_wait)")' ignored (5 to 60 seconds)."
+                return
+            }
+        }
+        $old = ''
+        if ([System.IO.File]::Exists($lockWaitFile)) { $old = [System.IO.File]::ReadAllText($lockWaitFile).Trim() }
+        if ($null -eq $wait) {
+            if ($old) {
+                [System.IO.File]::Delete($lockWaitFile)
+                Write-Log 'Lock wait at sign-in: default (no value from Home Assistant).'
+            }
+        } elseif ($old -ne "$wait") {
+            [System.IO.File]::WriteAllText($lockWaitFile, "$wait")
+            Write-Log "Lock wait at sign-in: $wait s (from Home Assistant)."
+        }
+    } catch {
+        Write-Log "Warning: settings from Home Assistant not taken: $($_.Exception.Message)"
+    }
+}
+
 function Get-ShortText([string]$text) {
     if ($text.Length -gt 40) { return $text.Substring(0, 40) }
     return $text
@@ -879,11 +918,15 @@ function Wait-Commands([int]$seconds) {
         if ($script:mqtt.Available -eq 0) { throw 'MQTT connection closed by the broker.' }
         $pkt = Read-MqttPacket
         if ($pkt.Type -eq 0x90) {
-            # SUBACK: 0x80 = the broker refused the subscription (ACL), no commands would arrive
-            if ($pkt.Body.Length -ge 3 -and $pkt.Body[$pkt.Body.Length - 1] -eq 0x80) {
-                Write-LogProblem 'subscribe' "the broker refused the subscription to $commandTopic, no commands arrive (check the MQTT user's rights)."
+            # SUBACK: a return code per topic in the order of the SUBSCRIBE, 0x80 = the broker refused
+            # it (ACL): no commands would arrive, or no settings from HA
+            $refused = @()
+            if ($pkt.Body.Length -ge 3 -and $pkt.Body[2] -eq 0x80) { $refused += $commandTopic }
+            if ($pkt.Body.Length -ge 4 -and $pkt.Body[3] -eq 0x80) { $refused += $configTopic }
+            if ($refused) {
+                Write-LogProblem 'subscribe' "the broker refused the subscription to $($refused -join ' and '), check the MQTT user's rights."
             } else {
-                Write-LogProblem 'subscribe' '' "Subscription to $commandTopic accepted again."
+                Write-LogProblem 'subscribe' '' "Subscriptions to $commandTopic and $configTopic accepted again."
             }
             continue
         }
@@ -896,6 +939,11 @@ function Wait-Commands([int]$seconds) {
         if ($qos -gt 0) {
             Write-MqttPacket 0x40 ([byte[]]@($b[$pos], $b[$pos + 1]))   # PUBACK
             $pos += 2
+        }
+        if ($topic -eq $configTopic) {
+            # Retained on purpose: the settings arrive with each connect
+            Set-AgentConfig ([System.Text.Encoding]::UTF8.GetString($b, $pos, $b.Length - $pos))
+            continue
         }
         if ($topic -ne $commandTopic) { continue }
         if (($pkt.Flags -band 0x01) -ne 0) {

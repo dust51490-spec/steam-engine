@@ -87,8 +87,17 @@
 - Card: with TVs a *Stream* button next to *Lock* (the TV to pick inside it when there are several;
   *End stream* while a stream is connected), and in the game's sheet *Start* has the choice *PC* or a
   TV inside the button, kept in Home Assistant for every device and every game.
+- New option *Lock wait at sign-in* (settings page, section PC, 5 to 60 seconds, 5 by default): how
+  long the lock script looks for the note of a game or stream start from Home Assistant before it
+  locks. Sent to the PC on the retained topic `steam/agent/config`.
 
 ### Changes (PC side)
+
+- The lock script waits 5 seconds instead of about 3 for the note of a start from Home Assistant,
+  or what *Lock wait at sign-in* says, and tries again while the network is not up yet: right after
+  the automatic sign-in the network can take a few seconds, and a stream started from Home Assistant
+  then showed the lock screen. The agent subscribes to `steam/agent/config` and keeps the value in
+  `lock-at-logon.wait`.
 
 - The agent starts right at logon instead of a minute later, and until its first connection it
   tries the broker every 2 seconds (for 3 minutes), so a woken PC shows in Home Assistant about a

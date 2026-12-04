@@ -90,6 +90,7 @@ def test_unnamed_pc_keeps_every_name() -> None:
     assert const.DEPOTS_TOPIC == "steam/depots"
     assert const.LIBRARY_TOPIC == "steam/library"
     assert const.LAUNCH_PENDING_TOPIC == "steam/launch_pending"
+    assert const.AGENT_CONFIG_TOPIC == "steam/agent/config"
     assert const.AGENT_DEVICE == ("mqtt", "steam_pc")
     assert const.LABEL_PC_BUSY == "pc_busy"
     assert const.STORAGE_KEY == "steam_engine.lists"
@@ -113,6 +114,7 @@ def test_named_pc() -> None:
     assert kids.depots_topic == "steam/pc/kinderpc/depots"
     assert kids.library_topic == "steam/pc/kinderpc/library"
     assert kids.launch_pending_topic == "steam/pc/kinderpc/launch_pending"
+    assert kids.agent_config_topic == "steam/pc/kinderpc/agent/config"
     # As the PC side announces them (seen in the sandbox test of 2026-11-09)
     assert kids.agent_entity("library") == ("steam_pc_kinderpc_library", "sensor.steam_pc_kinderpc_library")
     assert kids.agent_entity("shutdown_button") == ("steam_pc_kinderpc_shutdown", "button.steam_pc_kinderpc_shutdown")

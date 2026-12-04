@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import patch
 
+import pytest
+import voluptuous as vol
+
 from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_MQTT, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -20,6 +23,7 @@ from custom_components.steam_engine.const import (
     CONF_APP_SOURCE,
     CONF_LAUNCH_UNLOCKED,
     CONF_LAUNCH_WAITS,
+    CONF_LOCK_WAIT,
     CONF_NOTIFY_SERVICE,
     CONF_OVERFLOW_DRIVE,
     CONF_PUSH_KINDS,
@@ -349,6 +353,27 @@ async def test_options_launch_unlocked(hass: HomeAssistant) -> None:
     assert result["data"][SECTION_PC][CONF_LAUNCH_UNLOCKED] is True
 
 
+async def test_options_lock_wait(hass: HomeAssistant) -> None:
+    """5 s by default, shown and saved in the PC section; a value from 5 to 60 s is taken, others not."""
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _shown(result, SECTION_PC)[CONF_LOCK_WAIT] == 5
+    form = _form_input()
+    form[SECTION_PC][CONF_LOCK_WAIT] = 15
+    with patch("custom_components.steam_engine.async_setup_entry", return_value=True):
+        result = await hass.config_entries.options.async_configure(result["flow_id"], form)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][SECTION_PC][CONF_LOCK_WAIT] == 15
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    for wrong in (4, 61):
+        form = _form_input()
+        form[SECTION_PC][CONF_LOCK_WAIT] = wrong
+        with pytest.raises(vol.Invalid):
+            await hass.config_entries.options.async_configure(result["flow_id"], form)
+
+
 async def test_options_overflow_drive(hass: HomeAssistant) -> None:
     """None by default; the choice lists the drives the PC reports (with what is known of them, the
     default library's drive marked as without effect) and the stored drive also when it is not
@@ -448,7 +473,7 @@ async def test_further_pc_keeps_no_pc_fields_of_the_first(hass: HomeAssistant) -
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {"pc_name": "Kinder-PC"})
     assert result["step_id"] == "settings"
-    assert _shown(result, SECTION_PC) == {CONF_LAUNCH_UNLOCKED: False}
+    assert _shown(result, SECTION_PC) == {CONF_LAUNCH_UNLOCKED: False, CONF_LOCK_WAIT: 5}
     assert _shown(result, SECTION_NOTIFY)[CONF_NOTIFY_SERVICE] == "mobile_app_phone"
     assert _shown(result, SECTION_STEAM)[CONF_OVERFLOW_DRIVE] == "none"
     assert _shown(result, SECTION_STREAMING) == {
