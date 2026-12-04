@@ -35,6 +35,9 @@ GRACE = timedelta(minutes=2)
 # A fresh connection gets this long before a game is started into it (the host switches its display).
 # A safety margin, not a setting.
 SETTLE = timedelta(seconds=5)
+# The agent's sensor comes with its first state, a few seconds after the agent is online: a stream
+# start waits this long for it (its host_id is what Moonlight connects to). A safety margin.
+REPORT_WAIT = timedelta(seconds=30)
 NOT_KNOWN = (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
@@ -66,6 +69,12 @@ class PcStream(Part):
         """A stream can be seen at all: the stream entity is set, or the agent's sensor exists (its
         entity ID is never empty, it may just not be there)."""
         return bool(self.entity) or self.hass.states.get(self.sensor) is not None
+
+    def reported(self) -> bool:
+        """The agent has reported its sensor (a known state, with host_id), or there is no such sensor
+        (no Sunshine or Apollo on the PC)."""
+        state = self.hass.states.get(self.sensor)
+        return state is None or state.state not in NOT_KNOWN
 
     def settled(self) -> bool:
         """Connected, and the connection is at least SETTLE old (or older than the start)."""

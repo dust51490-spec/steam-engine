@@ -280,6 +280,30 @@ async def test_stream_start_runs_the_start_action_right_after_the_wake(
         assert await asyncio.wait_for(start, 5) == {"connected": True}
 
 
+async def test_start_action_waits_for_the_host_id_after_the_wake(
+    hass: HomeAssistant, setup_entry: Setup
+) -> None:
+    """A woken PC's agent reports its sensor (with host_id) only a few seconds after it is online:
+    the start action waits for it instead of running without a host ID."""
+    _pc_off(hass)
+    _tvs(hass)
+    hass.states.async_set(STREAMING, "unavailable")
+    rec = TvRecorder(hass)
+    entry = await setup_entry(_options(start=START_SCRIPT))
+    rec.events.clear()
+    host_id = "6D5A841D-6D8D-870B-FC97-A5DE28A56DD7"
+    start = asyncio.create_task(entry.runtime_data.jobs.async_stream_start())
+    await _turns()
+    assert rec.pc_side() == ["note", "wake"]
+    assert f"script:{START_SCRIPT}" not in rec.order()
+
+    hass.states.async_set(STREAMING, "off", {"clients": 0, "host": "sunshine", "host_id": host_id})
+    await _turns()
+    assert rec.scripts[0]["variables"]["host_id"] == host_id
+    hass.states.async_set(STREAMING, "on", {"clients": 1, "host": "sunshine", "host_id": host_id})
+    assert await asyncio.wait_for(start, 5) == {"connected": True}
+
+
 async def test_start_action_gets_the_host_id(hass: HomeAssistant, setup_entry: Setup) -> None:
     """The script gets the streaming host's ID the agent reports (attribute host_id of Streaming)."""
     _pc_on(hass)

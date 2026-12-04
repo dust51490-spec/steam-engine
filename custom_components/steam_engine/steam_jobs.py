@@ -116,6 +116,7 @@ from .space import drive_letter, drives_of, find_drive, needed_gb
 from .steam_move import SteamMove
 from .steam_progress import SteamProgress
 from .steam_updates import EVENT_CHECK_DONE, SteamUpdates
+from .stream import REPORT_WAIT
 from .stream_tv import TARGET_PC, StreamTvs
 from .texts import Texts
 from .values import number
@@ -1299,7 +1300,8 @@ class SteamJobs(Part):
         TV is switched on (stream_tv.py) while the PC is woken if it is off: with the note for the
         lock script whatever the option launch_unlocked says, as the stream was asked for and a locked
         PC cannot open Big Picture in it, and with the wake flag (pc_power.py). Once the agent and the
-        TV are ready (a push when the TV does not come, the rest goes on) the start action runs, then
+        TV are ready (a push when the TV does not come, the rest goes on) and the agent has reported its
+        streaming host (stream.py, REPORT_WAIT) the start action runs, then
         it waits up to wait_minutes for the stream (a push when none comes) and starts the game;
         without a stream nothing starts. Without any stream detection it does not wait: a game
         starts at once (Steam Link and others show it in the stream), without one the answer is
@@ -1365,6 +1367,10 @@ class SteamJobs(Part):
                         "mdi:television-off",
                     )
                 if self.tvs.start_action:
+                    # The streaming host's ID comes with the agent's first state, just after it is online
+                    await wait_until(lambda: stream.reported() or stream.stopped or stopped(), REPORT_WAIT)
+                    if stream.stopped or stopped():
+                        return answer("cancelled")
                     await self.tvs.async_run(self.tvs.start_action, tv, game)
             if not stream.detects:
                 if not game:
