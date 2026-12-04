@@ -274,7 +274,30 @@ def test_stream_discovery_matches_the_windows_agent() -> None:
     assert config["default_entity_id"] == "binary_sensor.steam_pc_streaming"
     assert config["state_topic"] == "steam/agent/state"
     assert config["expire_after"] == 900
+    # Unavailable while the agent is offline: a PC shut down during a stream is not streamed to
+    assert config["availability_topic"] == "steam/agent/status"
+    assert (config["payload_available"], config["payload_not_available"]) == ("online", "offline")
     source = (Path(__file__).resolve().parents[2] / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
     for key in ("value_template", "json_attributes_template", "icon", "device_class"):
         assert f"'{config[key]}'" in source, key
     assert discovery.stream_topic(Names("Kids PC")) == "homeassistant/binary_sensor/steam_pc_kidspc_streaming/config"
+
+
+def test_quick_broker_tries_only_until_the_first_connection() -> None:
+    """As the Windows agent: every 2 s for 3 minutes after the start, then 20 s and more."""
+    from steamengine import mqtt
+
+    delays: list[tuple[int, int]] = []
+    conn = mqtt.Connection("127.0.0.1", 1883, mqtt.Credentials("u", "p"), "test", "t/status", "t/command", lambda: None, lambda _t, _r: None, lambda _k, _t: None)
+    conn._client.reconnect_delay_set = lambda min_delay, max_delay: delays.append((min_delay, max_delay))  # type: ignore[method-assign]
+    conn._connect_failed()
+    assert delays == []  # still inside the 3 minutes
+    conn._quick_until = 1.0  # the 3 minutes are over
+    conn._connect_failed()
+    conn._connect_failed()
+    assert delays == [(20, 300)]
+
+    conn = mqtt.Connection("127.0.0.1", 1883, mqtt.Credentials("u", "p"), "test", "t/status", "t/command", lambda: None, lambda _t, _r: None, lambda _k, _t: None)
+    conn._client.reconnect_delay_set = lambda min_delay, max_delay: delays.append((min_delay, max_delay))  # type: ignore[method-assign]
+    conn._connected(conn._client, None, None, 5)  # a refused login is not tried every 2 s
+    assert delays == [(20, 300), (20, 300)]

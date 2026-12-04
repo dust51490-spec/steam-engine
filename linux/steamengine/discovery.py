@@ -282,6 +282,11 @@ def stream_entity(names: Names) -> tuple[str, dict[str, Any]]:
             "json_attributes_topic": names.agent_state,
             "json_attributes_template": '{{ {"clients": value_json.stream_clients | default(0), "host": value_json.stream_host | default(none), "host_id": value_json.stream_host_id | default(none)} | tojson }}',
             "expire_after": EXPIRE_SEC,
+            # Unavailable once the agent is gone (last will): a PC shut down during a stream leaves
+            # stream_clients > 0 in the retained state, which must not count as a connected stream
+            "availability_topic": names.agent_status,
+            "payload_available": "online",
+            "payload_not_available": "offline",
             "device": _device(names),
         },
     )

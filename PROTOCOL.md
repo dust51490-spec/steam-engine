@@ -590,7 +590,8 @@ same topics and announces the same entities. What differs:
   ends with `drive_not_suitable`: *New library* is not done yet.
 - **`move:<appid>@<letter>`** is answered at once on `steam/move` with the end state `error`,
   `reason_code` `unexpected_error` (*Move* is not done yet); `steam_moving` is always `OFF`.
-- **`steam/launch_pending`** is not read: there is no lock at logon to leave out.
+- **`steam/launch_pending`** and **`steam/agent/config`** are not read: there is no lock at logon
+  to leave out, so no lock wait either.
 - **Streaming host**: only Sunshine (Apollo has no Linux version), looked for as a systemd user
   service whose name starts with `sunshine` (also the Flatpak's
   `app-dev.lizardbyte.app.Sunshine.service`; a masked one does not count), else as a running

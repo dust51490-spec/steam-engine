@@ -157,6 +157,11 @@ def read_retained(host: str, port: int, creds: Credentials, client_id: str, topi
         client.loop_stop()
 
 
+# Until the agent's first connection: a try this often, for this long after its start
+START_RETRY_SEC = 2
+START_RETRY_FOR_SEC = 180
+
+
 class Connection:
     """The agent's connection: kept open, connected again by itself, with a last will that tells
     Home Assistant when the agent is gone. Messages of the subscribed topic are handed to
@@ -186,8 +191,11 @@ class Connection:
         self._client.username_pw_set(creds.username, creds.password)
         # The broker sends this when the connection drops without a goodbye (PC off, agent crashed)
         self._client.will_set(will_topic, "offline", qos=1, retain=True)
-        # A refused login is tried less and less often, up to 5 minutes
-        self._client.reconnect_delay_set(min_delay=20, max_delay=300)
+        # The agent starts at sign-in, often before the network is up: until its first connection
+        # it tries the broker every 2 s for 3 minutes (a woken PC shows in Home Assistant sooner).
+        # After that, and for a refused login, less and less often, up to 5 minutes.
+        self._quick_until = time.monotonic() + START_RETRY_FOR_SEC
+        self._client.reconnect_delay_set(min_delay=START_RETRY_SEC, max_delay=START_RETRY_SEC)
         self._client.on_connect = self._connected
         self._client.on_disconnect = self._disconnected
         self._client.on_message = self._message
@@ -227,6 +235,7 @@ class Connection:
 
     def _connected(self, client: Any, _userdata: Any, _flags: Any, rc: Any, *_rest: Any) -> None:
         code = _rc(rc)
+        self._normal_retry()
         if code != 0:
             self.connected.clear()
             self._on_problem("connect", _connect_error(code))
@@ -245,7 +254,15 @@ class Connection:
     def _connect_failed(self, *_args: Any) -> None:
         # The broker is not there (PC booting before the network, Home Assistant restarting)
         self.connected.clear()
+        if time.monotonic() >= self._quick_until:
+            self._normal_retry()
         self._on_problem("connect", f"Cannot connect to {self.host}:{self.port}.")
+
+    def _normal_retry(self) -> None:
+        """Ends the quick tries of the start: the broker answered, or the 3 minutes are over."""
+        if self._quick_until:
+            self._quick_until = 0.0
+            self._client.reconnect_delay_set(min_delay=20, max_delay=300)
 
     def _subscribed(self, _client: Any, _userdata: Any, _mid: Any, granted: Any, *_rest: Any) -> None:
         # 0x80 (128) = the broker refused the subscription (ACL): no commands would arrive
