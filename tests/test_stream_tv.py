@@ -538,8 +538,9 @@ async def test_switch_as_stop_action_is_turned_off(hass: HomeAssistant, setup_en
     _pc_on(hass)
     _tvs(hass)
     rec = TvRecorder(hass)
-    calls = {s: async_mock_service(hass, "switch", s) for s in ("turn_on", "turn_off")}
     await setup_entry(_options(stop="switch.tv_moonlight"))
+    # After the setup: the switch platform of the integration registers the real services
+    calls = {s: async_mock_service(hass, "switch", s) for s in ("turn_on", "turn_off")}
     rec.events.clear()
     await hass.services.async_call(DOMAIN, "stream_stop", {"media_player": TV}, blocking=True)
     await hass.async_block_till_done()
