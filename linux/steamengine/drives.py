@@ -31,6 +31,8 @@ class Mount:
     mountpoint: str
     fstype: str
     source: str
+    # The mount options, e.g. "rw,nosuid,nodev,relatime" ('' when unknown)
+    options: str = ""
 
 
 def _unescape(text: str) -> str:
@@ -47,7 +49,7 @@ def read_mounts(path: str = "/proc/self/mountinfo") -> list[Mount]:
         tail = right.split()
         if not sep or len(fields) < 5 or len(tail) < 2:
             continue
-        mounts.append(Mount(_unescape(fields[4]), tail[0], _unescape(tail[1])))
+        mounts.append(Mount(_unescape(fields[4]), tail[0], _unescape(tail[1]), fields[5] if len(fields) > 5 else ""))
     return mounts
 
 
@@ -260,6 +262,18 @@ class DriveMap:
     def mount_of_key(self, key: str | None) -> Mount | None:
         return next((m for m in self._mounts if key and self._key(m) == key), None)
 
+    def key_of_mount(self, mount: Mount) -> str:
+        return self._key(mount)
+
+    def new_library_mounts(self, taken: set[str]) -> dict[str, Mount]:
+        """The drives without a library (new_library_mounts), by their file system."""
+        return new_library_mounts(self._mounts, self._key, taken)
+
+    def new_library_mount(self, letter: str, taken: set[str]) -> Mount | None:
+        """The mount a new library goes to on the drive with this letter, None when it can take none."""
+        key = self.key_of_letter(letter)
+        return self.new_library_mounts(taken).get(key) if key else None
+
     def letter_of_path(self, path: str) -> str:
         """The letter of the drive a path lies on right now ('' when it has none)."""
         mount = self.mount_of(path)
@@ -280,6 +294,79 @@ class DriveMap:
             return LibraryDrive(self.letter_of_key(known, assign=False), known, False, False, None)
         # The folder is gone on a drive that is there (or was never seen)
         return LibraryDrive(self.letter_of_key(now) if now else "", now, bool(now), False, mount)
+
+
+# --- drives without a library (PROTOCOL.md "New library") -----------------------------------------
+
+# The file systems a Steam library is added to: what Steam itself runs games from on Linux
+NATIVE_FS = frozenset({"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs"})
+# A drive without a library is offered only with this much free
+NEW_LIBRARY_MIN_FREE = 10 * GB
+NEW_LIBRARY_FOLDER = "SteamLibrary"
+# Mount points that are part of the system, also when the user may write there
+_SYSTEM_MOUNTS = ("/", "/tmp", "/var/tmp", "/home", "/var/home", "/var", "/root")
+_SYSTEM_TREES = ("/boot", "/efi", "/sysroot", "/usr", "/etc", "/proc", "/sys", "/dev", "/var/lib", "/var/log", "/snap", "/nix", "/run/user")
+
+
+def new_library_path(mount: Mount) -> str:
+    return os.path.join(mount.mountpoint, NEW_LIBRARY_FOLDER)
+
+
+def mount_problem(mount: Mount, access: Callable[[str, int], bool] = os.access) -> str:
+    """Why the file system of a mount cannot take a new Steam library, or '': it must be a disk
+    with a Linux file system, mounted to write and to run programs, at a place of the user's (not a
+    part of the system), where the user may create a folder."""
+    mp = mount.mountpoint.rstrip("/") or "/"
+    options = mount.options.split(",")
+    if not mount.source.startswith("/dev/"):
+        return f"{mp} is not a disk ({mount.source})"
+    if mount.fstype not in NATIVE_FS:
+        return f"{mp} has the file system {mount.fstype} (wanted: {', '.join(sorted(NATIVE_FS))})"
+    if "ro" in options:
+        return f"{mp} is mounted read-only"
+    if "noexec" in options:
+        return f"{mp} is mounted noexec (games could not run there)"
+    if mp in _SYSTEM_MOUNTS or any(mp == tree or mp.startswith(tree + "/") for tree in _SYSTEM_TREES):
+        return f"{mp} is a part of the system"
+    if not access(mp, os.W_OK | os.X_OK):
+        return f"{mp} cannot be written by this user"
+    return ""
+
+
+def library_folder_problem(path: str) -> str:
+    """Why a folder cannot become a new library, or '': it must not exist or be empty. An old
+    library there (libraryfolder.vdf) is never taken over or overwritten. Only reads."""
+    try:
+        if os.path.islink(path):
+            return f"{path} is a symbolic link"
+        if not os.path.lexists(path):
+            return ""
+        if not os.path.isdir(path):
+            return f"{path} is a file"
+        if os.path.exists(os.path.join(path, "libraryfolder.vdf")):
+            return f"{path} holds an old Steam library (libraryfolder.vdf)"
+        if os.listdir(path):
+            return f"{path} is not empty"
+        return ""
+    except OSError as err:
+        return f"{path} cannot be read: {err}"
+
+
+def new_library_mounts(mounts: list[Mount], key: Callable[[Mount], str], taken: set[str]) -> dict[str, Mount]:
+    """The drives without a library a first install or a move may add one to: per file system
+    (drive_key) the first mount that can take one (mount_problem, library_folder_problem). taken:
+    the file systems Steam lists a library on (also one whose folder is gone)."""
+    found: dict[str, Mount] = {}
+    for m in mounts:
+        if mount_problem(m):
+            continue
+        k = key(m)
+        if not k or k in taken or k in found:
+            continue
+        if library_folder_problem(new_library_path(m)):
+            continue
+        found[k] = m
+    return found
 
 
 # --- test switch for the space check (PROTOCOL.md) ------------------------------------------------

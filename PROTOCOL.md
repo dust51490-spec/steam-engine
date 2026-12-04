@@ -586,10 +586,25 @@ same topics and announces the same entities. What differs:
   says letter: `drives[].drive`, `games[].drive`, `no_space[].drive` and the `@<letter>` of a
   command. Each entry of `drives` has one more field, `mount`: the mount point behind the letter
   (e.g. `"/mnt/games"`), `null` when unknown. `library` is the library's path as Steam lists it.
-- **Drives without a library** are not listed, and a first install to one (`install:<appid>@<letter>`)
-  ends with `drive_not_suitable`: *New library* is not done yet.
-- **`move:<appid>@<letter>`** is answered at once on `steam/move` with the end state `error`,
-  `reason_code` `unexpected_error` (*Move* is not done yet); `steam_moving` is always `OFF`.
+- **Drives without a library**: a file system counts when it is a disk (`/dev/...`) with ext2/3/4,
+  Btrfs, XFS or F2FS, mounted to write and without `noexec`, at a place that is no part of the
+  system (not `/`, `/home`, `/var`, `/boot`, `/usr`, ...), the user may write its mount point and it
+  has at least 10 GB free. A USB disk or stick counts too (`bus` says `usb`). The letter is given
+  when the drive is first seen. They are looked for every round (the mounts are read, nothing is
+  written). The new library is `<mount point>/SteamLibrary`; its `libraryfolder.vdf` has no
+  `launcher`. Steam on Linux writes the line as `Loaded <n> apps from install folder
+  "<library>/steamapps\appmanifest_*.acf"`.
+- **`move:<appid>@<letter>`** as above, with these differences: the copy is done by the job itself
+  (no robocopy log); the Proton folder of a Windows game, `steamapps/compatdata/<appid>` (its Wine
+  prefix, with saves that are not in the Steam Cloud), moves with the game like the workshop
+  content (staging folder `steamapps/compatdata/.se-move-<appid>`, on a drive without a library
+  `<mount point>/.se-move-<appid>-compatdata`) and is part of the space needed and of
+  `target_exists`; symbolic links inside the folders are copied as links and never followed (a
+  link that names a place inside the moving folder by its full path gives `copy_failed`, and so
+  does a device file, socket or pipe); files are compared by count, bytes and number of links.
+  Whether Steam runs the game is told by its processes, not by a registry value. The journal is
+  `~/.local/state/steam-engine/move_pending_<appid>_<time>.json`, the agent starts
+  `steam-engine move --recover` when it finds one at its start.
 - **`steam/launch_pending`** and **`steam/agent/config`** are not read: there is no lock at logon
   to leave out, so no lock wait either.
 - **Streaming host**: only Sunshine (Apollo has no Linux version), looked for as a systemd user

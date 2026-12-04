@@ -332,6 +332,7 @@ def test_first_install_to_a_drive(fake_steam: FakeSteam, ctx: context.Context, s
         manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
 
     clock.steps = [finished]
+    before = (fake_steam.root / "config" / "libraryfolders.vdf").read_text()
     # 440 goes to the library on D:, 570 names a drive without a library, 730 one that is not there
     job = make_job(ctx, clock, "440@d,570@e,730@q", tmp_path, info=tf2_info())
     assert job.run() == 1
@@ -339,8 +340,13 @@ def test_first_install_to_a_drive(fake_steam: FakeSteam, ctx: context.Context, s
     assert end["state"] == "done_with_errors" and end["ok"] == ["440"] and end["failed"] == ["570", "730"]
     assert manifest.exists() and not (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
     codes = {body["appid"]: body["reason_code"] for _k, _t, body, _r in sent if body["state"] == "error"}
-    assert codes == {"570": "drive_not_suitable", "730": "drive_unavailable"}
+    # This client never loads the new library on E:, so it is taken back: libraryfolders.vdf as
+    # before, nothing left on the drive, the client running again
+    assert codes == {"570": "library_not_created", "730": "drive_unavailable"}
     assert not (empty / "SteamLibrary").exists()
+    for file in ("steamapps", "config"):
+        assert (fake_steam.root / file / "libraryfolders.vdf").read_text() == before
+    assert ctx.client.running()
 
 
 def test_no_space_and_game_running(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

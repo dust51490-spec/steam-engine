@@ -1,0 +1,441 @@
+"""A new library on a drive without one, and moving a game to another drive."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from conftest import FakeSteam, manifest_text
+from steamengine import context, drives, move, newlib, steam, vdf
+from steamengine.drives import Mount
+from steamengine.util import GB, Log
+
+
+def loaded_line(fake: FakeSteam, steamapps: Path, count: int = 1) -> None:
+    fake.log(f'Loaded {count} apps from install folder "{steamapps}\\appmanifest_*.acf".')
+
+
+def empty_drive(fake: FakeSteam, ctx: context.Context, tmp_path: Path, name: str = "stick") -> Path:
+    steam.read_libraries(ctx.steam_root, ctx.drives)  # the letters C: and D: first
+    folder = tmp_path / "mnt" / name
+    folder.mkdir()
+    fake.mounts.append(Mount(str(folder), "ext4", f"/dev/{name}", "rw,nosuid,nodev,relatime"))
+    ctx.drives.refresh()
+    assert ctx.drives.letter_of_path(str(folder)) == "E:"  # as the agent gives it in its drives list
+    return folder
+
+
+def make_move(ctx: context.Context, tmp_path: Path, app_id: str, drive: str) -> move._Run:
+    job = move._Run(ctx, Log(tmp_path / "move.log"), app_id, drive)
+    job.sleep = lambda seconds: None
+    return job
+
+
+def move_messages(sent: list) -> list[dict[str, Any]]:
+    return [body for _kind, topic, body, _retain in sent if topic == "steam/move"]
+
+
+# --- drives ---------------------------------------------------------------------------------------
+
+
+def test_mount_problem() -> None:
+    def yes(path: str, mode: int) -> bool:
+        return True
+
+    good = Mount("/run/media/me/Lexar", "ext4", "/dev/sda1", "rw,nosuid,nodev,relatime")
+    assert drives.mount_problem(good, yes) == ""
+    assert "read-only" in drives.mount_problem(Mount("/mnt/a", "ext4", "/dev/sda1", "ro,relatime"), yes)
+    assert "noexec" in drives.mount_problem(Mount("/mnt/a", "ext4", "/dev/sda1", "rw,noexec"), yes)
+    assert "file system vfat" in drives.mount_problem(Mount("/mnt/a", "vfat", "/dev/sda1", "rw"), yes)
+    assert "not a disk" in drives.mount_problem(Mount("/mnt/a", "nfs4", "server:/games", "rw"), yes)
+    for system in ("/", "/boot", "/boot/efi", "/var/home", "/var/lib/docker"):
+        assert "part of the system" in drives.mount_problem(Mount(system, "ext4", "/dev/sda1", "rw"), yes), system
+    assert "cannot be written" in drives.mount_problem(good, lambda path, mode: False)
+
+
+def test_drives_without_a_library(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path) -> None:
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    libs = steam.read_libraries(ctx.steam_root, ctx.drives)
+    taken = {k for k in (ctx.drives.key_of_letter(lib.letter) for lib in libs) if k}
+    assert list(ctx.drives.new_library_mounts(taken)) == ["/dev/stick"]
+    mount = ctx.drives.new_library_mount("E:", taken)
+    assert mount is not None and drives.new_library_path(mount) == str(stick / "SteamLibrary")
+    # An old library there, or a folder with something in it: not offered
+    (stick / "SteamLibrary").mkdir()
+    assert ctx.drives.new_library_mounts(taken)
+    (stick / "SteamLibrary" / "libraryfolder.vdf").write_text("x")
+    assert not ctx.drives.new_library_mounts(taken)
+
+
+# --- new library ----------------------------------------------------------------------------------
+
+
+def test_new_library_is_written_and_taken_back(fake_steam: FakeSteam, tmp_path: Path) -> None:
+    root = str(fake_steam.root)
+    target = tmp_path / "mnt" / "stick"
+    target.mkdir(parents=True)
+    path = str(target / "SteamLibrary")
+    before = (fake_steam.root / "config" / "libraryfolders.vdf").read_text()
+    with pytest.raises(newlib.LibraryError) as refused:
+        newlib.create(root, path, lambda: True)
+    assert refused.value.code == "drive_not_suitable"
+
+    lib = newlib.create(root, path, lambda: False)
+    assert lib.index == 2 and lib.old_paths == sorted([root, str(fake_steam.second)])
+    for file in newlib.config_files(root):
+        blocks = vdf.library_blocks(Path(file).read_text())
+        assert blocks is not None and [b["path"] for b in blocks] == [root, str(fake_steam.second), path]
+        assert blocks[2]["contentid"] == lib.content_id and blocks[2]["index"] == 2
+    assert (target / "SteamLibrary" / "steamapps").is_dir()
+    assert lib.content_id in (target / "SteamLibrary" / "libraryfolder.vdf").read_text()
+    assert newlib.listed(root, path) and newlib.lost_libraries(root, lib.old_paths) == []
+    # A second one at the same place is refused, nothing changes
+    with pytest.raises(newlib.LibraryError) as again:
+        newlib.create(root, path, lambda: False)
+    assert again.value.code == "drive_not_suitable"
+
+    assert newlib.restore_config(lib) and newlib.remove_folder(lib)
+    assert (fake_steam.root / "config" / "libraryfolders.vdf").read_text() == before
+    assert (fake_steam.root / "steamapps" / "libraryfolders.vdf").read_text() == before
+    assert not (target / "SteamLibrary").exists()
+
+
+def test_new_library_keeps_files_steam_put_there(fake_steam: FakeSteam, tmp_path: Path) -> None:
+    target = tmp_path / "stick"
+    target.mkdir()
+    lib = newlib.create(str(fake_steam.root), str(target / "SteamLibrary"), lambda: False)
+    (target / "SteamLibrary" / "steamapps" / "common").mkdir()
+    (target / "SteamLibrary" / "steamapps" / "appmanifest_1.acf").write_text("x")
+    assert not newlib.remove_folder(lib)
+    assert (target / "SteamLibrary" / "steamapps" / "appmanifest_1.acf").exists()
+    assert not (target / "SteamLibrary" / "steamapps" / "common").exists()
+    assert not (target / "SteamLibrary" / "libraryfolder.vdf").exists()
+
+
+def test_loaded_line_as_steam_on_linux_writes_it(fake_steam: FakeSteam, tmp_path: Path) -> None:
+    log = fake_steam.root / "logs" / "content_log.txt"
+    apps = tmp_path / "mnt" / "stick" / "SteamLibrary" / "steamapps"
+    loaded_line(fake_steam, fake_steam.root / "steamapps", 30)
+    assert not newlib.wait_loaded(str(log), str(apps), 0, 2, sleep=lambda s: None)
+    loaded_line(fake_steam, apps, 0)
+    assert newlib.wait_loaded(str(log), str(apps), 0, 2, sleep=lambda s: None)
+
+
+# --- copying --------------------------------------------------------------------------------------
+
+
+def test_mirror_copies_links_and_removes_what_is_gone(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    (src / "bin").mkdir(parents=True)
+    (src / "bin" / "game").write_text("program")
+    os.chmod(src / "bin" / "game", 0o755)
+    (src / "data.pak").write_bytes(b"x" * 5000)
+    os.symlink("bin/game", src / "start")
+    os.symlink("/usr/lib/libc.so", src / "outside.so")
+    dst = tmp_path / "dst"
+    (dst / "old").mkdir(parents=True)
+    (dst / "old" / "file").write_text("gone")
+    copied: list[int] = []
+    move.mirror(str(src), str(dst), copied.append, lambda: None)
+    assert sum(copied) == 5007
+    assert os.readlink(dst / "start") == "bin/game" and os.readlink(dst / "outside.so") == "/usr/lib/libc.so"
+    assert os.access(dst / "bin" / "game", os.X_OK) and not (dst / "old").exists()
+    assert move.tree_stats(str(src)) == move.tree_stats(str(dst)) == (2, 5007, 2)
+    # Again: nothing is copied anew, only what changed
+    (src / "data.pak").write_bytes(b"y" * 6000)
+    written: list[str] = []
+    real_open = open
+
+    def spy(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if "w" in mode:
+            written.append(os.path.basename(file))
+        return real_open(file, mode, *args, **kwargs)
+
+    import builtins
+
+    builtins.open = spy  # type: ignore[assignment]
+    try:
+        move.mirror(str(src), str(dst), lambda n: None, lambda: None)
+    finally:
+        builtins.open = real_open
+    assert written == ["data.pak"] and (dst / "data.pak").read_bytes() == b"y" * 6000
+    # A link into the folder by its full path would point to the deleted source later
+    os.symlink(str(src / "bin"), src / "self")
+    with pytest.raises(move.CopyError):
+        move.mirror(str(src), str(dst), lambda n: None, lambda: None)
+
+
+# --- the move -------------------------------------------------------------------------------------
+
+
+def add_game(fake: FakeSteam, app_id: str = "440", name: str = "Team Fortress 2") -> Path:
+    manifest = fake.add_game(app_id, name, size=10)
+    apps = fake.root / "steamapps"
+    (apps / "common" / name / "sub").mkdir()
+    (apps / "common" / name / "sub" / "data").write_bytes(b"d" * 3000)
+    os.symlink("sub/data", apps / "common" / name / "link")
+    (apps / "workshop" / "content" / app_id / "1").mkdir(parents=True)
+    (apps / "workshop" / "content" / app_id / "1" / "mod").write_text("mod")
+    (apps / "workshop" / f"appworkshop_{app_id}.acf").write_text('"AppWorkshop"\n{\n\t"SizeOnDisk"\t\t"3"\n}\n')
+    (apps / "compatdata" / app_id / "pfx").mkdir(parents=True)
+    (apps / "compatdata" / app_id / "pfx" / "save").write_text("save")
+    (apps / "shadercache" / app_id).mkdir(parents=True)
+    (apps / "shadercache" / app_id / "cache").write_text("c")
+    return manifest
+
+
+def test_move_to_a_library(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    manifest = add_game(fake_steam)
+    text = manifest.read_text()
+    target = fake_steam.second / "steamapps"
+    ctx.client.on_start = lambda: loaded_line(fake_steam, target)  # type: ignore[attr-defined]
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 0
+    assert (target / "appmanifest_440.acf").read_text() == text and not manifest.exists()
+    game = target / "common" / "Team Fortress 2"
+    assert (game / "sub" / "data").read_bytes() == b"d" * 3000 and os.readlink(game / "link") == "sub/data"
+    assert (target / "workshop" / "content" / "440" / "1" / "mod").read_text() == "mod"
+    assert (target / "workshop" / "appworkshop_440.acf").exists()
+    assert (target / "compatdata" / "440" / "pfx" / "save").read_text() == "save"
+    source = fake_steam.root / "steamapps"
+    for gone in ("common/Team Fortress 2", "workshop/content/440", "workshop/appworkshop_440.acf", "compatdata/440", "shadercache/440"):
+        assert not (source / gone).exists(), gone
+    assert not [p for p in target.rglob(".se-move-*")] and not move.journals(ctx.state)
+    assert ctx.client.calls == ["stop", "start"] and ctx.client.running()  # type: ignore[attr-defined]
+    messages = move_messages(sent)
+    assert [m["phase"] for m in messages[:-1] if m["state"] == "running"][0] == "copy"
+    assert {"sync", "switch", "verify", "cleanup"} <= {m.get("phase") for m in messages}
+    end = messages[-1]
+    assert sent[-1][3] is True  # retained
+    assert end["state"] == "ok" and end["appid"] == "440" and end["name"] == "Team Fortress 2"
+    assert (end["from"], end["drive"], end["library"], end["new_library"], end["warning"]) == ("C:", "D:", str(fake_steam.second), False, None)
+    assert all(m["started"] == end["started"] for m in messages)
+    assert not ctx.file("move.lock").exists()
+
+
+def test_move_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    add_game(fake_steam)
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    target = stick / "SteamLibrary" / "steamapps"
+    ctx.client.on_start = lambda: loaded_line(fake_steam, target)  # type: ignore[attr-defined]
+    assert make_move(ctx, tmp_path, "440", "E:").run() == 0
+    end = move_messages(sent)[-1]
+    assert end["state"] == "ok" and end["new_library"] is True and end["library"] == str(stick / "SteamLibrary")
+    assert (target / "appmanifest_440.acf").exists() and (target / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert (target / "compatdata" / "440" / "pfx" / "save").exists()
+    assert sorted(os.listdir(stick)) == ["SteamLibrary"]
+    assert newlib.listed(ctx.steam_root, str(stick / "SteamLibrary"))
+    assert not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+
+
+def test_move_steam_does_not_take_is_taken_back(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    manifest = add_game(fake_steam)
+    text = manifest.read_text()
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    before = (fake_steam.root / "config" / "libraryfolders.vdf").read_text()
+    # This client never loads the library
+    assert make_move(ctx, tmp_path, "440", "e").run() == 1
+    end = move_messages(sent)[-1]
+    assert end["state"] == "error" and end["reason_code"] == "library_not_created" and "taken back" in end["reason"]
+    assert "rollback" in {m.get("phase") for m in move_messages(sent)}
+    assert manifest.read_text() == text
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "sub" / "data").exists()
+    assert (fake_steam.root / "steamapps" / "compatdata" / "440" / "pfx" / "save").exists()
+    assert os.listdir(stick) == [] and (fake_steam.root / "config" / "libraryfolders.vdf").read_text() == before
+    assert not move.journals(ctx.state) and ctx.client.running()  # type: ignore[attr-defined]
+
+
+def test_move_not_accepted_in_a_library(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    manifest = add_game(fake_steam)
+    target = fake_steam.second / "steamapps"
+
+    def start() -> None:
+        loaded_line(fake_steam, target)
+        if ctx.client.calls.count("start") > 1:  # type: ignore[attr-defined]
+            return  # the start after the move was taken back
+        # Steam starts an update of the game instead of showing it installed
+        (target / "appmanifest_440.acf").write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2", flags=1026))
+
+    ctx.client.on_start = start  # type: ignore[attr-defined]
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    end = move_messages(sent)[-1]
+    assert end["reason_code"] == "not_accepted"
+    assert manifest.exists() and not (target / "appmanifest_440.acf").exists()
+    assert not (target / "common" / "Team Fortress 2").exists() and not (target / "compatdata" / "440").exists()
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+
+
+@pytest.mark.parametrize(
+    ("prepare", "drive", "code"),
+    [
+        ("none", "d", "not_installed"),
+        ("game", "c", "same_drive"),
+        ("game", "q", "drive_unavailable"),
+        ("busy", "d", "steam_busy"),
+        ("target", "d", "target_exists"),
+        ("space", "d", "no_space"),
+        ("running", "d", "game_running"),
+        ("shared", "d", "shared_folder"),
+        ("game", "1", "invalid_request"),
+    ],
+)
+def test_move_refused(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prepare: str, drive: str, code: str) -> None:
+    if prepare != "none":
+        manifest = add_game(fake_steam)
+        if prepare == "busy":
+            manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2", flags=1026))
+        if prepare == "target":
+            (fake_steam.second / "steamapps" / "compatdata" / "440").mkdir(parents=True)
+        if prepare == "space":
+            ctx.space_test.write_text("d=4\n")
+        if prepare == "running":
+            monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 570)
+        if prepare == "shared":
+            fake_steam.add_game("441", "Editor", "Team Fortress 2")
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    assert make_move(ctx, tmp_path, "440", drive).run() == 1
+    end = move_messages(sent)[-1]
+    assert end["state"] == "error" and end["reason_code"] == code
+    assert sent[-1][3] is True
+    if code == "no_space":
+        assert end["target_free_gb"] == 4.0 and end["needed_gb"] >= 5
+    if prepare != "none":
+        assert (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
+        assert ctx.client.calls == []  # type: ignore[attr-defined]
+        assert not list((fake_steam.second / "steamapps").rglob(".se-move-*"))
+
+
+def test_move_stops_when_a_game_starts_during_the_copy(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    add_game(fake_steam)
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    calls = {"n": 0}
+
+    def running(proc: str = "/proc") -> int:
+        calls["n"] += 1
+        return 730 if calls["n"] > 1 else 0
+
+    monkeypatch.setattr(steam, "running_app_id", running)
+    monkeypatch.setattr(move, "WATCH_EVERY_SEC", 0)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    assert move_messages(sent)[-1]["reason_code"] == "game_running"
+    assert not list((fake_steam.second / "steamapps").rglob(".se-move-*"))
+    assert ctx.client.calls == []  # type: ignore[attr-defined]
+
+
+def test_end_state_kept_when_the_broker_is_down(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from steamengine import mqtt
+
+    sent_later: list[tuple[str, bool]] = []
+    down = {"is": True}
+
+    def publish(self: context.Context, kind: str, topic: str, payload: str, retain: bool = False) -> None:
+        if down["is"]:
+            raise mqtt.MqttError("no broker")
+        sent_later.append((payload, retain))
+
+    monkeypatch.setattr(context.Context, "publish", publish)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    kept = json.loads(ctx.file("move_final.json").read_text())
+    assert kept["reason_code"] == "not_installed" and kept["late"] is True
+    down["is"] = False
+    move.send_pending_final(ctx, Log(tmp_path / "x.log"))
+    assert json.loads(sent_later[0][0]) == kept and sent_later[0][1] is True
+    assert not ctx.file("move_final.json").exists()
+
+
+# --- journals -------------------------------------------------------------------------------------
+
+
+def cut_off_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A move that dies right after its switch (PC off): the journal is all that tells of it."""
+    manifest = add_game(fake)
+
+    died: list[int] = []
+
+    def off(self: Any) -> None:
+        # Only once: the job's own clean-up then frees its lock, as the end of the process would
+        if not died:
+            died.append(1)
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(move._Run, "start_client", off)
+    with pytest.raises(KeyboardInterrupt):
+        make_move(ctx, tmp_path, "440", "d").run()
+    monkeypatch.undo()
+    ctx.client.is_running = True  # type: ignore[attr-defined]
+    assert len(move.journals(ctx.state)) == 1 and not manifest.exists()
+    assert move.switch_journal_of(ctx.state, "440") and not move.switch_journal_of(ctx.state, "441")
+    return manifest
+
+
+def test_journal_finishes_a_move_steam_took(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cut_off_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    messages: list[tuple[str, str, Any, bool]] = []
+    monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: messages.append((kind, topic, json.loads(payload), retain)))
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 0)
+    monkeypatch.setattr(steam, "folder_processes", lambda folder, proc="/proc": [])
+    assert make_move(ctx, tmp_path, "", "", ).run(recover_only=True) == 0
+    end = messages[-1][2]
+    assert end["state"] == "ok" and end["appid"] == "440" and end["drive"] == "D:" and end["from"] == "C:"
+    assert not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state)
+
+
+def test_journal_takes_back_a_move_without_its_game_folder(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+
+    manifest = cut_off_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    # The copy is gone (another disk, a failed rename): the game is not in the target
+    shutil.rmtree(fake_steam.second / "steamapps" / "common" / "Team Fortress 2")
+    messages: list[Any] = []
+    monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: messages.append(json.loads(payload)))
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 0)
+    monkeypatch.setattr(steam, "folder_processes", lambda folder, proc="/proc": [])
+    # A new move is answered with the taken-back one first, then goes on (and finds the game)
+    assert make_move(ctx, tmp_path, "", "").run(recover_only=True) == 0
+    assert messages[-1]["state"] == "error" and messages[-1]["reason_code"] == "interrupted"
+    assert manifest.exists() and not (fake_steam.second / "steamapps" / "appmanifest_440.acf").exists()
+    assert not (fake_steam.second / "steamapps" / "compatdata" / "440").exists()
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state)
+    assert ctx.client.calls[-2:] == ["stop", "start"]  # type: ignore[attr-defined]
+
+
+def test_uninstall_waits_for_a_journal(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from steamengine import uninstall
+
+    cut_off_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    messages: list[Any] = []
+    monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: messages.append(json.loads(payload)))
+    assert uninstall.UninstallJob(ctx, Log(tmp_path / "u.log"), "440").run() == 1
+    assert messages[-1]["reason"] == "job_running"
+    assert (fake_steam.second / "steamapps" / "appmanifest_440.acf").exists()
+
+
+def test_install_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from test_jobs import Clock, make_job, tf2_info
+    from steamengine import install
+
+    clock = Clock()
+    monkeypatch.setattr(install, "time", clock)
+    monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    target = stick / "SteamLibrary" / "steamapps"
+    manifest = target / "appmanifest_440.acf"
+    ctx.client.on_start = lambda: loaded_line(fake_steam, target, 0)  # type: ignore[attr-defined]
+
+    def finished() -> None:
+        fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
+        manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
+
+    clock.steps = [finished]
+    job = make_job(ctx, clock, "440@e", tmp_path, info=tf2_info())
+    assert job.run() == 0
+    assert sent[-1][2]["state"] == "done" and sent[-1][2]["ok"] == ["440"]
+    assert manifest.exists() and newlib.listed(ctx.steam_root, str(stick / "SteamLibrary"))
+    assert GB  # the space check ran against the drive, not the folder that was not there yet

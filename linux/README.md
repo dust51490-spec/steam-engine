@@ -30,8 +30,8 @@ Home Assistant                                Linux PC
 | Plugins (commands and "busy" sensors) | yes, [`plugins.example.ini`](plugins.example.ini) |
 | A second PC on the same Home Assistant (PC name) | yes |
 | Streaming with Sunshine (clients connected, the host's ID) | yes, see [Streaming](#streaming) |
-| Move a game to another drive (`move`) | **not yet**: answered with an error at once |
-| First install to a drive without a Steam library (a new library) | **not yet**: add the library in Steam, then it is offered |
+| Move a game to another drive (`move`), with its workshop content and Proton folder | yes |
+| First install or move to a drive without a Steam library (a new library `SteamLibrary` there) | yes, see [Drives](#drives) |
 | Automatic sign-in and the lock right after it, game start without the lock | **not yet**, see [Starting with the PC](#starting-with-the-pc) |
 
 ## Requirements
@@ -100,8 +100,16 @@ mount point as the attribute `mount`.
 - A library whose disk is not mounted counts as "not there", like an unplugged drive on Windows:
   its games keep their last known state and are not reported as removed.
 
-Only drives that already have a Steam library are offered. To use another disk, add a library on it
-in Steam (*Settings → Storage*) once.
+A disk without a Steam library is offered too, when it has a Linux file system (ext4, Btrfs, XFS,
+F2FS), is mounted where you may write (e.g. under `/run/media/<you>` or `/mnt`, not `noexec`) and
+has at least 10 GB free. A first install or a move to it adds the library `SteamLibrary` there,
+the way Steam's own storage settings do; if Steam does not take it, `libraryfolders.vdf` is put
+back from its backup. The disk must be mounted before the agent can see it: a USB disk your desktop
+mounts only when you open it is not there after a boot until then.
+
+Moving a game copies it while Steam runs, closes Steam for the switch and deletes the old folder
+only once Steam shows the game installed in the new place. The Proton folder of a Windows game
+(`compatdata/<appid>`, where saves outside the Steam Cloud live) moves with it.
 
 ## Last input
 

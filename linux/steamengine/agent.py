@@ -22,9 +22,9 @@ import threading
 import time
 from typing import Any
 
-from . import context, discovery, idle, mqtt, plugins, steam, stream, telemetry, vdf
+from . import context, discovery, idle, move, mqtt, plugins, steam, stream, telemetry, vdf
 from .config import plugins_file
-from .drives import GB, hardware_of, space_of
+from .drives import GB, NEW_LIBRARY_MIN_FREE, hardware_of, space_of
 from .util import FileLock, Log, read_text, utc_iso
 
 INTERVAL_SEC = 20
@@ -274,7 +274,7 @@ class Agent:
             del self._manifest_cache[path]
         # The kind of disk (bus, SSD/HDD): looked up now and then, and when a drive comes or goes
         letters = sorted(space)
-        if time.monotonic() - self._hardware_at >= HARDWARE_EVERY_SEC or sorted(self._hardware) != letters:
+        if time.monotonic() - self._hardware_at >= HARDWARE_EVERY_SEC or not set(letters) <= set(self._hardware):
             self._hardware = {}
             for lib in libs:
                 if lib.ready and lib.letter and lib.letter not in self._hardware:
@@ -305,6 +305,24 @@ class Agent:
             )
         # The default first, the rest in its order
         drives.sort(key=lambda d: not d["default"])
+        # Then the drives without a library, by letter: a first install or a move there adds one
+        taken = {k for k in (ctx.drives.key_of_letter(lib.letter) for lib in libs if lib.letter) if k}
+        empty: list[dict[str, Any]] = []
+        for key, mount in ctx.drives.new_library_mounts(taken).items():
+            measured = space_of(mount.mountpoint)
+            if not measured or measured[0] < NEW_LIBRARY_MIN_FREE:
+                continue
+            letter = ctx.drives.letter_of_key(key)
+            if not letter:
+                continue
+            if letter not in self._hardware:
+                try:
+                    self._hardware[letter] = hardware_of(mount.source)
+                except OSError:
+                    self._hardware[letter] = (None, None)
+            bus, media = self._hardware[letter]
+            empty.append({"drive": letter, "free_gb": measured[0] // GB, "total_gb": round(measured[1] / GB), "library": None, "default": False, "bus": bus, "media": media, "mount": mount.mountpoint})
+        drives += sorted(empty, key=lambda d: d["drive"])
         return {
             "drives": drives,
             "downloading": downloading,
@@ -324,6 +342,9 @@ class Agent:
                     continue
         return False
 
+    def _moving(self) -> bool:
+        return context.read_marker(self.ctx.file("move.lock")).running
+
     def _state(self, scan: dict[str, Any]) -> dict[str, Any]:
         """The message for steam/agent/state."""
         game = steam.running_app_id()
@@ -332,8 +353,8 @@ class Agent:
             "steam_running": "ON" if self.ctx.client.running() else "OFF",
             "steam_downloading": "ON" if scan["downloading"] else "OFF",
             "downloading_appids": scan["downloading"],
-            # Moving games is not done on Linux yet (PROTOCOL.md "Move")
-            "steam_moving": "OFF",
+            # A move job runs (it names itself in move.lock)
+            "steam_moving": "ON" if self._moving() else "OFF",
             "game_running": "ON" if game else "OFF",
             "game_appid": game,
             # Most free space of all drives with a library
@@ -538,7 +559,7 @@ class Agent:
             return
         m = _MOVE.fullmatch(command)
         if m:
-            self.log(f"Command move: appid={m.group(1)} to {m.group(2)}: (not done on Linux yet, answered with an error).")
+            self.log(f"Command move: appid={m.group(1)} to {m.group(2)}:")
             context.start_job("move", "--app-id", m.group(1), "--drive", m.group(2))
             return
         m = _LAUNCH.fullmatch(command)
@@ -621,6 +642,10 @@ class Agent:
         if ctx.settings.problem:
             self.log(f"Warning: {ctx.settings.problem}.")
         self.log(f"Steam folder: {ctx.steam_root}; client: {shlex.join(ctx.client.command)}; screen on before a client start: {shlex.join(ctx.client.wake_command) if ctx.client.wake_command else 'no command for this desktop'}.")
+        # A move cut off after its switch (PC off): finished or taken back now
+        if move.journals(ctx.state) and not self._moving():
+            self.log("A journal of an interrupted move is there, starting its recovery.")
+            context.start_job("move", "--recover")
         self._plugins = plugins.load(plugins_file(), self.names, self.log)
         self.log(f"Plugins: commands [{', '.join(self._plugins.commands)}], busy [{', '.join(self._plugins.busy)}]")
         self._idle = idle.make_source(ctx.settings.idle_backend, self.log)

@@ -3,7 +3,7 @@ uninstall:<appid>). The result goes to Home Assistant over MQTT (topic steam/uni
 PROTOCOL.md) with a reason code on errors. The agent notices the removed manifest in its next round
 and sends the library then.
 
-One Steam job at a time: the job lock is shared with the install job. The Steam client is closed for
+One Steam job at a time: the job lock is shared with the install and the move job. The Steam client is closed for
 the uninstall and always started again afterwards, also when it exits late.
 
 The Linux counterpart of pc/jobs/uninstall.ps1; the messages are the same.
@@ -20,7 +20,7 @@ from typing import Any
 
 from . import context, mqtt, steam, vdf
 from .drives import space_of
-from .util import GB, Log, read_text, utc_iso
+from .util import GB, Log, read_text
 
 # Waiting for the job lock while another uninstall runs (an install job is answered at once)
 JOB_LOCK_WAIT_SEC = 180
@@ -133,6 +133,12 @@ class UninstallJob:
                 self.log("Waiting for another uninstall to end.")
                 if not lock.acquire(JOB_LOCK_WAIT_SEC):
                     raise Stop("job_running", None, f"another job still runs after {JOB_LOCK_WAIT_SEC} s")
+            # A move of this game cut off after its switch: its journal decides where the game is
+            from .move import switch_journal_of
+
+            waiting = switch_journal_of(ctx.state, self.app_id)
+            if waiting:
+                raise Stop("job_running", None, f"an interrupted move of the game is not dealt with yet ({waiting.name})")
             ctx.drives.refresh()
             try:
                 libs = steam.read_libraries(ctx.steam_root, ctx.drives)
@@ -251,33 +257,3 @@ def main(app_id: str) -> int:
         return 1
     return UninstallJob(ctx, log, app_id).run()
 
-
-def move_not_supported(app_id: str, drive: str) -> int:
-    """Answers the command move:<appid>@<letter>: moving a game to another drive is not done on
-    Linux yet. Home Assistant gets an end state right away instead of waiting for one (PROTOCOL.md
-    "Move")."""
-    log = Log(context.state_dir() / "move.log")
-    try:
-        ctx = context.Context.load()
-    except (ValueError, OSError) as err:
-        log(f"Stopped: {err}")
-        return 1
-    now = utc_iso()
-    body = {
-        "state": "error",
-        "started": now,
-        "appid": app_id,
-        "name": None,
-        "from": None,
-        "drive": (drive[:1].upper() + ":") if drive else None,
-        "updated": now,
-        "reason_code": "unexpected_error",
-        "reason": "moving a game to another drive is not supported by the Linux agent yet",
-        "warning": None,
-    }
-    log(f"Move of appid={app_id} to {drive}: not supported on Linux yet.")
-    try:
-        ctx.publish("move", ctx.names.move, json.dumps(body), retain=True)
-    except mqtt.MqttError as err:
-        log(f"Warning: could not report the result to HA: {err}")
-    return 1

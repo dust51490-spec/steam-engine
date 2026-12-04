@@ -29,7 +29,7 @@ import urllib.request
 from datetime import datetime
 from typing import Any, Callable
 
-from . import context, drives, mqtt, steam, vdf
+from . import context, drives, mqtt, newlib, steam, vdf
 from .util import GB, MB, Log, file_size, read_new_lines, read_tail, read_text, utc_iso, write_atomic
 
 RETAINED_STATES = ("done", "done_with_errors")
@@ -216,6 +216,8 @@ class InstallJob:
         self.steam_started: float | None = None
         # The library for first installs, found once per job before it stops the Steam client
         self.new_game_library: str | None = None
+        # Set by install_game for a first install to a drive without a library: the library to add
+        self.new_library_path = ""
         self.new_game_library_problem = ""
         # The length of Steam's content log right before update_by_manifest started the client
         self.restart_log_offset = 0
@@ -584,7 +586,16 @@ class InstallJob:
             # First install: Steam reads new manifests only when it starts
             if not self.stop_client():
                 return "error", "the Steam client did not exit", "steam_did_not_exit"
-            owner = self.manifest_owner(os.path.dirname(manifest))
+            added: newlib.NewLibrary | None = None
+            if self.new_library_path:
+                try:
+                    added = newlib.create(ctx.steam_root, self.new_library_path, ctx.client.running)
+                except newlib.LibraryError as err:
+                    self.start_client()
+                    return "error", str(err), err.code
+                self.log(f"New library {added.path} added to libraryfolders.vdf (index {added.index}, backups: {', '.join(b for _f, b in added.files if b)}).")
+            # The owner as the other games have it: from the main library when this one is new
+            owner = self.manifest_owner(os.path.join(ctx.steam_root, "steamapps") if added else os.path.dirname(manifest))
             lines = ['"AppState"', "{", f'\t"appid"\t\t"{app_id}"', '\t"Universe"\t\t"1"']
             if app_name:
                 # The name as a vdf string: no quotes or control characters, a backslash escaped
@@ -601,6 +612,8 @@ class InstallJob:
                 # that later jobs would take for an installed game
                 write_atomic(manifest, "\n".join(lines) + "\n")
             except OSError as err:
+                if added:
+                    self.take_library_back(added, True)
                 self.start_client()
                 return "error", f"manifest not written: {err}", "manifest_not_written"
             created_manifest = True
@@ -608,6 +621,11 @@ class InstallJob:
             log_offset = file_size(ctx.content_log)
             self.sleep(2)
             self.start_client()
+            if added:
+                # Steam must load the new library and keep every library from before
+                failed = self.check_new_library(added, manifest, app_id, log_offset)
+                if failed:
+                    return failed
             # Steam takes the manifest once it is signed in (with the screen switched on, see
             # steam.display_wake_command). Not signed in after 3 minutes: said in the log, and the
             # start timeout below decides.
@@ -872,6 +890,45 @@ class InstallJob:
             # Home Assistant or an MQTT reconnect the running job shows again within seconds
             self.send_state("downloading", attrs)
 
+    def take_library_back(self, added: "newlib.NewLibrary", remove_folder: bool) -> str:
+        """Puts libraryfolders.vdf back after a new library that failed (the Steam client is
+        closed) and removes what was created there when remove_folder. Returns what could not be
+        done ('' when all is back)."""
+        left = ""
+        if not newlib.restore_config(added):
+            newlib.set_restore_pending(added, "the backups could not be put back")
+            left = f"libraryfolders.vdf NOT restored, see {newlib.restore_pending_file(added.steam_root)}"
+        if remove_folder and not newlib.remove_folder(added):
+            left += ("; " if left else "") + f"{added.path} not fully removed"
+        return left
+
+    def check_new_library(self, added: "newlib.NewLibrary", manifest: str, app_id: str, log_offset: int) -> tuple[str, str, str] | None:
+        """After the client start with a new library: Steam must load it (its line in
+        content_log.txt within 90 s) and still list every library from before. Otherwise the client
+        is closed, libraryfolders.vdf put back, the manifest removed and the client started again;
+        returns the error then, None when Steam took the library."""
+        ctx = self.ctx
+        loaded = newlib.wait_loaded(ctx.content_log, added.steamapps, log_offset, newlib.LOAD_TIMEOUT, sleep=self.sleep)
+        lost = newlib.lost_libraries(ctx.steam_root, added.old_paths)
+        if loaded and lost == []:
+            self.log(f"Steam loaded the new library {added.path}.")
+            newlib.remove_old_backups(added)
+            return None
+        if lost:
+            code, reason = "library_config_lost", f"Steam no longer lists {', '.join(lost)} after the new library {added.path}"
+        else:
+            code, reason = "library_not_created", f"Steam did not load the new library {added.path}"
+        self.log(f"ERROR: {reason}; taking it back.")
+        if not self.stop_client():
+            newlib.set_restore_pending(added, reason + "; the Steam client did not exit")
+            return "error", f"{reason}; the Steam client did not exit, libraryfolders.vdf NOT restored, see {newlib.restore_pending_file(added.steam_root)}", code
+        self.sleep(3)
+        # With lost libraries the new folder stays (with its libraryfolder.vdf it is no longer offered)
+        self.remove_manifest_files(manifest, app_id)
+        left = self.take_library_back(added, remove_folder=not lost)
+        self.start_client()
+        return "error", reason + (f"; {left}" if left else "; libraryfolders.vdf was put back"), code
+
     def resolve_new_game_library(self) -> None:
         """Steam's default library, read before this job stops the Steam client (Steam rewrites
         localconfig.vdf when it exits) and kept for all games of the job. When the star cannot be
@@ -896,6 +953,7 @@ class InstallJob:
         """The cheap local checks first, then the one web call (app info), then the space check."""
         ctx = self.ctx
         self.game_is_new = False
+        self.new_library_path = ""
         ctx.drives.refresh()
         try:
             libs = steam.read_libraries(ctx.steam_root, ctx.drives)
@@ -935,11 +993,20 @@ class InstallJob:
                 if dead:
                     # Steam lists a library there whose folder is gone: not replaced by a second one
                     self.complete(app_id, "failed", f"the library {dead.path} on the target drive {letter} has no steamapps folder (see libraryfolders.vdf)", "not_a_library")
-                else:
-                    self.complete(app_id, "failed", f"the target drive {letter} cannot take a Steam library", "drive_not_suitable", detail="a new Steam library is not created on Linux yet: add one in Steam > Settings > Storage")
-                return
+                    return
+                # A drive without a library: it gets <mount point>/SteamLibrary while the client is
+                # closed for this install (client_install)
+                taken = {k for k in (ctx.drives.key_of_letter(lib.letter) for lib in libs if lib.letter) if k}
+                mount = ctx.drives.new_library_mount(letter, taken)
+                if mount is None:
+                    there = ctx.drives.mount_of_key(key)
+                    problem = (drives.mount_problem(there) or drives.library_folder_problem(drives.new_library_path(there))) if there else ""
+                    self.complete(app_id, "failed", f"the target drive {letter} cannot take a Steam library", "drive_not_suitable", detail=problem)
+                    return
+                target = steam.Library(drives.new_library_path(mount), drive_ready=True, ready=False, letter=letter, mount=mount)
+                self.new_library_path = target.path
             library = target
-            self.log(f"Library for appid={app_id}: {library.path} (target drive {letter}).")
+            self.log(f"Library for appid={app_id}: {library.path} (target drive {letter}{', a new library' if self.new_library_path else ''}).")
             manifest = library.manifest(app_id)
             self.game_is_new = True
         else:
@@ -987,7 +1054,7 @@ class InstallJob:
         else:
             self.complete(app_id, "failed", "install folder unknown", "install_folder_unknown", detail="no app info from api.steamcmd.net")
             return
-        if not os.path.isdir(library.steamapps):
+        if not self.new_library_path and not os.path.isdir(library.steamapps):
             self.complete(app_id, "failed", f"the drive of the library {library.path} is not available", "drive_unavailable")
             return
 
@@ -1008,7 +1075,9 @@ class InstallJob:
                 missing = max(0, size - (vdf.number_of(manifest_text, "SizeOnDisk") or 0))
                 reserve = space_reserve(size)
                 needed = missing + reserve
-                free = drives.free_bytes(ctx.space_test, library.path, library.letter)
+                # A library that is added only now has no folder yet: its drive counts
+                space_path = library.mount.mountpoint if self.new_library_path and library.mount else library.path
+                free = drives.free_bytes(ctx.space_test, space_path, library.letter)
                 test = " (TEST VALUE from space_test_free_gb.txt)" if drives.space_test_gb(ctx.space_test, library.letter) is not None else ""
                 if free is None:
                     self.log(f"Warning: appid={app_id} - free space on {library.path} unknown, installing without a space check.")

@@ -104,6 +104,21 @@ def last_played_times(steam_root: str, log: Log) -> dict[str, int]:
     return found
 
 
+def send_late_move_end(ctx: context.Context, log: Log) -> None:
+    """The end state a move could not send (move_final.json), while no Steam job runs."""
+    if not ctx.file("move_final.json").exists():
+        return
+    lock = ctx.job_lock()
+    if not lock.acquire(0):
+        return
+    try:
+        from .move import send_pending_final
+
+        send_pending_final(ctx, log)
+    finally:
+        lock.release()
+
+
 def check_interrupted_job(ctx: context.Context, log: Log) -> None:
     """An interrupted Steam job: install.lock is still there, but no job holds the job lock (the PC
     was switched off in the middle of a job, or it was stopped). HA would otherwise keep the last
@@ -334,6 +349,7 @@ def run(ctx: context.Context, log: Log) -> int:
         log(f"Stopped: MQTT login not usable: {ctx.creds.problem}.")
         return 1
     check_interrupted_job(ctx, log)
+    send_late_move_end(ctx, log)
     try:
         games, depots, last_updated, unavailable = collect_games(ctx, log)
     except OSError as err:

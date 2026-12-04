@@ -16,9 +16,10 @@ def main(argv: list[str] | None = None) -> int:
     p_install.add_argument("--job-id", default="", help="the job ID Home Assistant gave the job")
     p_uninstall = sub.add_parser("uninstall", help="uninstall a game (started by the agent)")
     p_uninstall.add_argument("--app-id", required=True)
-    p_move = sub.add_parser("move", help="move a game to another drive (not supported yet)")
-    p_move.add_argument("--app-id", required=True)
-    p_move.add_argument("--drive", required=True)
+    p_move = sub.add_parser("move", help="move a game to another drive (started by the agent)")
+    p_move.add_argument("--app-id", default="")
+    p_move.add_argument("--drive", default="")
+    p_move.add_argument("--recover", action="store_true", help="only finish or take back a move that was cut off")
     p_setup = sub.add_parser("setup", help="set up this PC: MQTT broker and login, the systemd service")
     p_setup.add_argument("--mqtt-host", help="address of the MQTT broker")
     p_setup.add_argument("--mqtt-port", type=int, help="port of the MQTT broker (1883)")
@@ -46,9 +47,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return uninstall.main(args.app_id)
     if args.command == "move":
-        from . import uninstall
+        from . import move
 
-        return uninstall.move_not_supported(args.app_id, args.drive)
+        return move.main(args.app_id, args.drive, args.recover)
     from . import setup_pc
 
     if args.command == "setup":
