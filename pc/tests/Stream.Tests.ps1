@@ -206,6 +206,7 @@ try {
     Assert-Equal 'running' $d.Config.device_class 'device_class'
     Assert-Equal $true ($d.Config.json_attributes_template -match '"host_id": value_json.stream_host_id') 'attribute host_id'
     Assert-Equal 'steam/agent/state' $d.Config.state_topic 'state topic'
+    Assert-Equal 'steam/agent/status' $d.Config.availability_topic 'unavailable while the agent is offline'
     Assert-Equal 'homeassistant/binary_sensor/steam_pc_kinderpc_streaming/config' (Get-SteamEngineStreamTopic (Get-SteamEngineNames 'Kinder-PC')) 'topic of a named PC'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

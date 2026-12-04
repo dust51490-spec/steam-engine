@@ -1341,10 +1341,13 @@ export function chosenOption(choice) {
   return choice.options.find((o) => o.target === choice.target) || choice.options[0];
 }
 
-/** The data of steam_engine.launch: with a TV chosen in Play on its target, without (the PC, or
- * streaming off) none, so the start is the one on the PC as before. */
+/** How long the stop button stays locked after a stream connected while the card was open */
+export const STREAM_STOP_LOCK_MS = 3000;
+
+/** The data of steam_engine.launch: with Play on its target ('pc' plays on the PC itself and never
+ * waits for a stream), without Play on (streaming off, a start outside the sheet) none. */
 export function launchData(appid, playOn) {
-  return playOn && playOn.target !== 'pc' ? { appid, target: playOn.target } : { appid };
+  return playOn ? { appid, target: playOn.target } : { appid };
 }
 
 /** The game whose start waits for a stream (attribute launch_wait), '' when none. */
@@ -2386,7 +2389,7 @@ export function responseMessage(lang, action, name, response) {
     // Nothing on the PC tells when a stream connects: the TV is on, the rest is up to the user
     if (r.reason === 'no_stream_detection') return { type: 'info', text: t(lang, 'msg_stream_no_detection', { name }), track: false };
   }
-  if (action === 'stream_stop' && (r.stopped === true || r.closing === true || r.shutdown === true)) {
+  if (action === 'stream_stop' && r.stopped === true) {
     const key = r.shutdown === true ? 'msg_stream_stopped_shutdown' : (r.closing === true ? 'msg_stream_stopped_closing' : 'msg_stream_stopped');
     return { type: 'success', text: t(lang, key), track: false };
   }
@@ -3078,11 +3081,13 @@ function streamButton(view) {
   const stop = m.streamConnected;
   const key = stop ? 'stream_stop' : 'stream';
   const busy = view.busy(key);
+  // Locked for a moment after the stream connected: the button changes under a finger that may still tap Stream
+  const locked = stop && !busy && view.streamLocked === true;
   const does = m.streamStop && m.streamStop !== 'tv' ? `_${m.streamStop}` : '';
   const label = stop ? t(lang, `pc_stream_stop${does}`) : t(lang, 'pc_stream', { name: chosenOption(m.streamOn).label });
   const inner = `${icon(busy ? 'mdi:loading' : (stop ? 'mdi:television-off' : 'mdi:television-play'), busy)}
     <span aria-hidden="true">${escapeHtml(t(lang, stop ? `btn_stream_stop${does}` : 'btn_stream'))}</span>`;
-  const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}`;
+  const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}${locked ? ' disabled' : ''}`;
   if (stop || m.streamOn.options.length < 2) return `<button type="button" class="cb wide" ${act}>${inner}</button>`;
   return `<div class="cb wide split"><button type="button" class="go" ${act}>${inner}</button>
     ${targetPicker('stream_on', m.streamOn, t(lang, 'pick_stream_on'))}</div>`;
@@ -4129,6 +4134,9 @@ function defineElements() {
       this._closeSheet();
       this._scheduleDayChange(null);
       this._disconnectImages();
+      clearTimeout(this._streamLockTimer);
+      this._streamLockTimer = null;
+      this._streamLockUntil = 0;
     }
 
     // --- resolved image URLs -------------------------------------------------------------
@@ -4354,6 +4362,7 @@ function defineElements() {
         details: this._details,
         openDrive: this._openDrive,
         busy: (key) => this._busy.has(key),
+        streamLocked: this._busy.has('stream') || Date.now() < (this._streamLockUntil || 0),
         failed: (url) => this._failedImages.has(url),
         gameSize: (appid) => this._gameSizes.get(String(appid)),
       };
@@ -4440,6 +4449,20 @@ function defineElements() {
 
     // The body is one element per part; only parts whose HTML changed are replaced, so a progress
     // tick in the status area does not rebuild (and swallow taps on) the list buttons.
+    /** A stream that connects while the card is open locks the stop button for STREAM_STOP_LOCK_MS
+     * (streamButton); not when the card opens on a stream that is already connected. */
+    _noteStream(connected) {
+      if (connected && this._streamSeen === false) {
+        this._streamLockUntil = Date.now() + STREAM_STOP_LOCK_MS;
+        clearTimeout(this._streamLockTimer);
+        this._streamLockTimer = setTimeout(() => {
+          this._streamLockTimer = null;
+          this._renderBody();
+        }, STREAM_STOP_LOCK_MS + 50);
+      }
+      this._streamSeen = connected;
+    }
+
     _renderBody() {
       if (!this._built) return;
       const lang = this._lang;
@@ -4450,6 +4473,7 @@ function defineElements() {
       } else {
         this._model = buildModel(this._hass.states, this._ids, this._hass.config && this._hass.config.time_zone, this._images);
         this._notePcPhase(this._model.pcPhase);
+        this._noteStream(this._model.streamConnected);
         this._scheduleDayChange(this._model);
         this._refreshPcDialog();
         parts = this._renderer.parts(this._view()).filter((p) => p[1]);

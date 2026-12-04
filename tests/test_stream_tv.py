@@ -321,6 +321,26 @@ async def test_tv_that_does_not_come(hass: HomeAssistant, setup_entry: Setup) ->
         assert await start == {"connected": True}
 
 
+@pytest.mark.parametrize("comes", [False, True])
+async def test_tv_in_standby_is_not_on(hass: HomeAssistant, setup_entry: Setup, comes: bool) -> None:
+    """A TV that reports standby is still asleep: it counts only once it is on (no source before)."""
+    _pc_on(hass)
+    _tvs(hass)
+    hass.states.async_set(TV, "standby", {"friendly_name": "Living room", "source_list": ["Moonlight"]})
+    rec = TvRecorder(hass)
+    rec.tv_comes = False
+    entry = await setup_entry(_options(source="Moonlight"))
+    tvs = entry.runtime_data.tvs
+    with patch("custom_components.steam_engine.stream_tv.TV_WAIT", timedelta(seconds=0.3)):
+        turn_on = asyncio.create_task(tvs.async_turn_on(TV))
+        await _turns(5)
+        assert f"select_source:{TV}" not in rec.order()
+        if comes:
+            hass.states.async_set(TV, "on", {"friendly_name": "Living room", "source_list": ["Moonlight"]})
+        assert await turn_on is comes
+    assert (f"select_source:{TV}" in rec.order()) is comes
+
+
 async def test_stream_connected_already_needs_no_wake(hass: HomeAssistant, setup_entry: Setup) -> None:
     _pc_on(hass)
     _tvs(hass)
@@ -514,6 +534,38 @@ async def test_stream_stop_runs_the_stop_action(hass: HomeAssistant, setup_entry
     assert rec.scripts[0]["variables"] == {"media_player": TV, "pc": "", "appid": "", "host_id": ""}
 
 
+async def test_switch_as_stop_action_is_turned_off(hass: HomeAssistant, setup_entry: Setup) -> None:
+    _pc_on(hass)
+    _tvs(hass)
+    rec = TvRecorder(hass)
+    calls = {s: async_mock_service(hass, "switch", s) for s in ("turn_on", "turn_off")}
+    await setup_entry(_options(stop="switch.tv_moonlight"))
+    rec.events.clear()
+    await hass.services.async_call(DOMAIN, "stream_stop", {"media_player": TV}, blocking=True)
+    await hass.async_block_till_done()
+    assert [c.data["entity_id"] for c in calls["turn_off"]] == ["switch.tv_moonlight"]
+    assert calls["turn_on"] == []
+
+
+async def test_last_tv_kept_over_a_reload(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """An options change reloads the entry: End stream still knows the TV of the last start."""
+    _pc_on(hass)
+    _tvs(hass)
+    hass.states.async_set(STREAMING, "on", {"clients": 1})
+    rec = TvRecorder(hass)
+    entry = await setup_entry(_options(tvs=(TV, TV2)))
+    await entry.runtime_data.jobs.async_stream_start(TV2)
+    streaming = {**entry.options[SECTION_STREAMING], CONF_STOP_MODE: STOP_TV}
+    hass.config_entries.async_update_entry(entry, options={**entry.options, SECTION_STREAMING: streaming})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.tvs.last_target == TV2
+    rec.events.clear()
+    result = await hass.services.async_call(DOMAIN, "stream_stop", {}, blocking=True, return_response=True)
+    assert result == {"stopped": True}
+    await hass.async_block_till_done()
+    assert rec.order() == [f"turn_off:{TV2}"]
+
+
 # --- what "End stream" does besides (stop_mode) -------------------------------------------------
 
 
@@ -657,6 +709,21 @@ async def test_stop_mode_shutdown_aborted_by_a_new_stream(hass: HomeAssistant, s
     await _turns(50)
     hass.states.async_set(STREAMING, "off", {"clients": 0})
     await _stream_and_game_end(hass)
+    assert presses == []
+
+
+async def test_stop_mode_without_a_tv_does_nothing(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """No stop action and no TV known (after a restart): nothing stopped, so no game closed and no
+    shut down either; the stream may still run."""
+    _playing(hass)
+    rec = TvRecorder(hass)
+    await setup_entry(_stop_mode(STOP_SHUTDOWN))
+    await _woken(hass)
+    presses = async_mock_service(hass, "button", "press")
+    result = await hass.services.async_call(DOMAIN, "stream_stop", {}, blocking=True, return_response=True)
+    assert result == {"stopped": False, "reason": "no_tv"}
+    await _stream_and_game_end(hass)
+    assert _close_games(rec) == 0
     assert presses == []
 
 

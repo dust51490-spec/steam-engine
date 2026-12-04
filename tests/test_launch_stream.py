@@ -187,6 +187,18 @@ async def test_switch_or_option_off_is_unchanged(
     assert rec.order() == ["wake", "launch:1234"]
 
 
+async def test_target_pc_never_waits(hass: HomeAssistant, setup_entry: Setup) -> None:
+    """Play on: PC chosen (target pc): the woken PC starts the game without waiting for a stream."""
+    _pc_off(hass)
+    hass.states.async_set(STREAMING, "off", {"clients": 0})
+    rec = Recorder(hass)
+    entry = await setup_entry(_options())
+    assert entry.runtime_data.jobs.stream_wait is not None
+    rec.events.clear()
+    assert await entry.runtime_data.jobs.async_launch("1234", "pc") == {"sent": True}
+    assert rec.order() == ["wake", "launch:1234"]
+
+
 async def test_pc_on_is_unchanged(hass: HomeAssistant, setup_entry: Setup) -> None:
     """A PC that is on starts the game at once, stream or not."""
     _pc_on(hass)

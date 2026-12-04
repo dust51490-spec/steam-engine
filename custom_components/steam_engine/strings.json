@@ -120,13 +120,13 @@
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
-              "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
+              "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. A start with *PC* chosen in *Play on* never waits. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
               "wait_minutes": "Needs *Use streaming* and the option above. 1 to 15 minutes.",
               "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
               "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV (a switch is turned off). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
               "stop_mode": "What the button \"End stream\" does besides switching the TV off (or the stop action). \"Close the game\": the running games are closed, the PC stays on and auto off goes on as usual. \"Close the game and shut down the PC\": also shuts the PC down, but only when Home Assistant switched it on (for the stream, a game start or an automation) and nobody is at the PC; a running download or update keeps it on. Progress that was not saved is lost when a game is closed. A stream that ends on the TV itself (the app closed, the connection lost) changes nothing."
             }
           }
@@ -258,13 +258,13 @@
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
-              "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
+              "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. A start with *PC* chosen in *Play on* never waits. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
               "wait_minutes": "Needs *Use streaming* and the option above. 1 to 15 minutes.",
               "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
               "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV (a switch is turned off). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
               "stop_mode": "What the button \"End stream\" does besides switching the TV off (or the stop action). \"Close the game\": the running games are closed, the PC stays on and auto off goes on as usual. \"Close the game and shut down the PC\": also shuts the PC down, but only when Home Assistant switched it on (for the stream, a game start or an automation) and nobody is at the PC; a running download or update keeps it on. Progress that was not saved is lost when a game is closed. A stream that ends on the TV itself (the app closed, the connection lost) changes nothing."
             }
           }
@@ -413,13 +413,13 @@
             },
             "data_description": {
               "enabled": "Switches on the stream features of Steam Engine. Whether this is on or not, the PC is never shut down while a stream is connected, nor for 2 min after it ended.",
-              "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
+              "launch_waits": "Needs *Use streaming*. When a game start has to switch the PC on, the game starts only once a stream to the PC is connected (Moonlight, Steam Link), so it shows on the TV; without a stream in time it does not start. A start with *PC* chosen in *Play on* never waits. Without Sunshine or Apollo and without an own stream sensor the game starts as usual. Best together with *Start games without the lock*: a locked PC cannot be reached through the stream.",
               "wait_minutes": "Needs *Use streaming* and the option above. 1 to 15 minutes.",
               "stream_entity": "A binary sensor or toggle that is on while a stream to this PC is connected. Leave empty when the PC streams with Sunshine or Apollo: the agent detects them itself.",
               "tvs": "Needs *Use streaming*. The TVs a stream can be started on: the card then shows *Stream* next to Shut down, Restart and Lock, and a choice of where a game starts. Only the TV is switched on (media_player.turn_on); some TVs can only be switched on with Wake-on-LAN set up in their integration. Empty: no stream buttons.",
               "app_source": "Picked on the TV after it is switched on, only when the TV offers it in its source list, e.g. Moonlight or Steam Link. Many TVs do not list apps as sources: then open the app with the start action or by hand.",
               "start_action": "A button, switch or script that runs once the PC and the TV are ready, e.g. a script that opens Moonlight on the TV and connects to the PC (ADB and others). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight).",
-              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV. A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
+              "stop_action": "Runs when the stream is stopped, instead of turning the TV off, e.g. a script that closes the app on the TV (a switch is turned off). A script gets the variables media_player, pc, appid and host_id (the ID of Sunshine or Apollo on the PC, for Moonlight). What happens to the game and the PC: see the next option.",
               "stop_mode": "What the button \"End stream\" does besides switching the TV off (or the stop action). \"Close the game\": the running games are closed, the PC stays on and auto off goes on as usual. \"Close the game and shut down the PC\": also shuts the PC down, but only when Home Assistant switched it on (for the stream, a game start or an automation) and nobody is at the PC; a running download or update keeps it on. Progress that was not saved is lost when a game is closed. A stream that ends on the TV itself (the app closed, the connection lost) changes nothing."
             }
           }
@@ -566,7 +566,7 @@
         },
         "target": {
           "name": "Target",
-          "description": "Only with streaming and TVs: pc (the default) or a TV of the settings page; on a TV the game starts in a stream to it (see Start stream). Without it the game starts on the PC, whatever is chosen in Play on."
+          "description": "Only with streaming and TVs: pc (the default) or a TV of the settings page; on a TV the game starts in a stream to it (see Start stream). Without it the game starts on the PC, whatever is chosen in Play on. With pc a start that wakes the PC never waits for a stream."
         }
       }
     },
@@ -590,7 +590,7 @@
     },
     "stream_stop": {
       "name": "Stop stream",
-      "description": "Runs the stop action, else turns the TV off. The game keeps running and the PC stays on (auto off decides later). Response: stopped, reason.",
+      "description": "Runs the stop action, else turns the TV off. Then, by the option \"When ending the stream\" (default: close the game and shut down the PC), closes the running games and shuts the PC down once it is free, but only when Home Assistant switched it on. With no TV known nothing is stopped, closed or shut down. Response: stopped, reason, closing, shutdown.",
       "fields": {
         "media_player": {
           "name": "TV",

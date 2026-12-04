@@ -3,10 +3,11 @@ stop_action) and what is chosen for them: the TV the button "Start stream" strea
 stream_on) and where the card starts a game (select play_on: "pc" or a TV).
 
 Only generic actions and the user's own entities: no ADB, no app intents, nothing of a TV platform.
-A TV is switched on with media_player.turn_on and counts as ready once it is neither off nor
-unavailable (within TV_WAIT); the source app_source is picked only when the TV offers it in its
+A TV is switched on with media_player.turn_on and counts as ready once it is neither off, in standby,
+unknown nor unavailable (within TV_WAIT); the source app_source is picked only when the TV offers it in its
 source list. The start action runs once the PC and the TV are ready, the stop action instead of
-turning the TV off; they are triggered like the wake entity (WAKE_ACTIONS), without waiting, and
+turning the TV off; they are triggered like the wake entity (WAKE_ACTIONS; a switch as stop action is
+turned off), without waiting, and
 only scripts get the variables media_player, pc, appid and host_id (the streaming host's ID the
 agent reports, '' without one). The flows that wake the PC and wait for
 the stream are in steam_jobs.py (async_stream_start).
@@ -21,7 +22,7 @@ from datetime import timedelta
 import logging
 from typing import Any
 
-from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE
+from homeassistant.const import STATE_OFF, STATE_STANDBY, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
@@ -50,7 +51,9 @@ _LOGGER = logging.getLogger(__name__)
 TARGET_PC = "pc"
 # A TV that was switched on gets this long to report that it is on
 TV_WAIT = timedelta(seconds=30)
-NOT_ON = (STATE_OFF, STATE_UNAVAILABLE)
+NOT_ON = (STATE_OFF, STATE_STANDBY, STATE_UNKNOWN, STATE_UNAVAILABLE)
+# hass.data key: the TV switched on last per PC, kept over reloads of the entry (an options change)
+LAST_TARGETS = f"{DOMAIN}_last_tv"
 
 
 class StreamTvs:
@@ -70,10 +73,18 @@ class StreamTvs:
         self.stop_mode = mode if mode in STOP_MODES else STOP_SHUTDOWN
         # The TV of the button "Start stream" and of stream_start without a TV (select stream_on)
         self.stream_on = self.tvs[0] if self.tvs else ""
-        # The TV switched on last (in memory only), the one stream_stop turns off
-        self.last_target = ""
         # Counts the stops: a stream start that is still waiting ends when it changes
         self.stops = 0
+
+    @property
+    def last_target(self) -> str:
+        """The TV switched on last, the one stream_stop turns off: in memory only, kept over reloads of
+        the entry, gone after a restart of Home Assistant."""
+        return self.hass.data.get(LAST_TARGETS, {}).get(self.names.store_key, "")
+
+    @last_target.setter
+    def last_target(self, tv: str) -> None:
+        self.hass.data.setdefault(LAST_TARGETS, {})[self.names.store_key] = tv
 
     def name(self, tv: str) -> str:
         state = self.hass.states.get(tv)
@@ -110,11 +121,11 @@ class StreamTvs:
         value = state.attributes.get("host_id") if state is not None else None
         return value if isinstance(value, str) else ""
 
-    async def async_run(self, entity: str, tv: str, appid: str = "") -> None:
+    async def async_run(self, entity: str, tv: str, appid: str = "", stop: bool = False) -> None:
         """Trigger the start or stop action; a script gets the variables media_player, pc, appid and
-        host_id."""
+        host_id. A switch is turned on to start and off to stop."""
         domain = entity.split(".", 1)[0]
-        service = WAKE_ACTIONS.get(domain)
+        service = "turn_off" if stop and domain == "switch" else WAKE_ACTIONS.get(domain)
         if service is None:
             return
         data: dict[str, Any] = {"entity_id": entity}
@@ -134,7 +145,7 @@ class StreamTvs:
         self.stops += 1
         tv = tv or self.last_target
         if self.stop_action:
-            await self.async_run(self.stop_action, tv)
+            await self.async_run(self.stop_action, tv, stop=True)
         elif tv:
             await self._call("media_player", "turn_off", {"entity_id": tv})
         else:

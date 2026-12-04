@@ -1214,10 +1214,11 @@ class SteamJobs(Part):
         With the option "game start waits for the stream" (streaming switched on) a start that has
         to wake the PC sends the command only once a stream is connected and SETTLE old (stream.py),
         within wait_minutes; without one in time nothing starts (stream_not_connected, a push). An
-        unload during the wait ends it quietly (cancelled). Without any stream detection, or with the PC already on, it starts as usual.
+        unload during the wait ends it quietly (cancelled). Without any stream detection, with the PC
+        already on, or with the target "pc" chosen (play on the PC itself), it starts as usual.
 
         With a TV as target (steam_engine.launch with target, the card) the game starts in a stream to
-        that TV (async_stream_start). Without a target, or with "pc", none of that."""
+        that TV (async_stream_start). Without a target, or with "pc", no stream is started."""
         appid = str(appid).strip()
         if not protocol.valid_appid(appid):
             return {"sent": False, "reason": "invalid_appid"}
@@ -1240,7 +1241,7 @@ class SteamJobs(Part):
                 "launch_failed_title", TAG_LAUNCH, "mdi:gamepad-variant-outline", before_wake
             ):
                 return {"sent": False, "reason": "agent_offline"}
-            if woken and self.stream_wait is not None and self.power.stream.detects:
+            if woken and target != TARGET_PC and self.stream_wait is not None and self.power.stream.detects:
                 settled = await self._wait_for_stream(appid, self.stream_wait)
                 if self.power.stream.stopped:
                     # Unloaded during the wait (a reload): the stream is no longer seen, end quietly
@@ -1393,11 +1394,12 @@ class SteamJobs(Part):
         shutdown also shuts the PC down when an automation woke it (the wake flag, as auto off). That
         runs in the background through pc_power's shutdown when idle with all its checks (Steam,
         plugins, someone at the PC, the stream's grace) and ends without a shutdown when a stream
-        connects again. A stream that ends by itself never comes here. Answer: as stream_tv, plus
-        closing (the games are being closed) and shutdown (the PC goes off once it is free)."""
+        connects again. A stream that ends by itself never comes here. Nothing stopped (no_tv): no game
+        is closed and the PC stays on, the stream may still run. Answer: as stream_tv, plus closing
+        (the games are being closed) and shutdown (the PC goes off once it is free)."""
         result = await self.tvs.async_stop_stream(media_player)
         mode = self.tvs.stop_mode
-        if mode == STOP_TV or not self.power.presence.on:
+        if not result.get("stopped") or mode == STOP_TV or not self.power.presence.on:
             return result
         if self.game_running():
             try:

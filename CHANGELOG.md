@@ -17,6 +17,18 @@
   start keeps its wake flag while it is streamed to (Sunshine sends input as the client connects),
   so auto off works after a stream. Input at a woken PC is held 30 seconds before it clears the
   flag, as the agent may report it a moment before the stream.
+- *End stream* without a known TV (no stop action, after a restart of Home Assistant) stops nothing,
+  so it no longer closes the game or shuts the PC down either; the card says so instead of
+  *Stream ended*. The TV of the last stream start is kept over a reload of the entry (an options
+  change), so *End stream* still turns it off.
+- *Play on: PC* in the card sends `target: pc`: a start that wakes the PC then never waits for a
+  stream, also with *Game start waits for the stream*.
+- A TV counts as on only once it is neither off, in standby nor unknown, so the source and the start
+  action no longer go to a TV that is still asleep.
+- A switch as stop action is turned off (it was turned on).
+- The card locks *End stream* for 3 seconds after a stream connected: the button Stream turns into
+  it in place, a second tap no longer closes the game that just started.
+- The texts of `steam_engine.stream_stop` describe *When ending the stream*.
 
 - The start and stop actions of the TVs: a script gets the variable `host_id` too (the streaming
   host's ID from the agent, `''` without one), e.g. for Moonlight's shortcut on an Android TV.
@@ -75,6 +87,8 @@
 
 ### Changes (PC side)
 
+- The sensor *Streaming* is unavailable while the agent is offline: a PC shut down during a stream
+  no longer looks streamed to for 15 minutes (which kept a stream start from waking it).
 - The agent reports the ID of the streaming host (`uniqueid` of Sunshine's or Apollo's state file
   `sunshine_state.json`, nothing else of it is read) as `stream_host_id` in `steam/agent/state` and
   as attribute `host_id` of *Streaming*. The host gives it out without sign-in anyway; Moonlight

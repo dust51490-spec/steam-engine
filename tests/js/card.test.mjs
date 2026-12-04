@@ -2019,8 +2019,8 @@ test('the target selects of streaming: their options, the chosen one and the lau
   assert.equal(card.targetChoice(state('PC', { options: ['PC'], targets: [] })), null);
   // A target that is not among the options: the first option
   assert.equal(card.targetChoice(state('PC', { options: ['PC'], targets: ['pc'], target: 'media_player.gone' })).target, 'pc');
-  // The PC: the launch data of today, no target; a TV: its entity ID as target
-  assert.deepEqual(card.launchData('10', card.targetChoice(playOn)), { appid: '10' });
+  // The PC chosen: target pc (never waits for a stream); a TV: its entity ID as target
+  assert.deepEqual(card.launchData('10', card.targetChoice(playOn)), { appid: '10', target: 'pc' });
   assert.deepEqual(card.launchData('10', null), { appid: '10' });
   const onTv = card.targetChoice(state('Living room', { ...playOn.attributes, target: 'media_player.living' }));
   assert.deepEqual(card.launchData('10', onTv), { appid: '10', target: 'media_player.living' });
@@ -2049,6 +2049,10 @@ test('the answers of stream start and stop', () => {
   assert.deepEqual(card.responseMessage('en', 'stream_stop', 'End the stream', { stopped: true }),
     { type: 'success', text: 'Stream ended', track: false });
   assert.equal(card.responseMessage('en', 'stream_stop', 'End the stream', { stopped: false, reason: 'no_tv' }).type, 'error');
+  assert.deepEqual(card.responseMessage('en', 'stream_stop', 'End the stream', { stopped: true, closing: true, shutdown: true }),
+    { type: 'success', text: 'Stream ended, the PC shuts down once it is free', track: false });
+  // Nothing stopped: never a success, also with closing or shutdown in the answer
+  assert.equal(card.responseMessage('en', 'stream_stop', 'End the stream', { stopped: false, reason: 'no_tv', closing: true }).type, 'error');
   // A game started on a TV answers as a start on the PC
   assert.deepEqual(card.responseMessage('en', 'launch', 'Raft', { connected: true, sent: true }),
     { type: 'success', text: 'Raft is starting', track: false });
@@ -2087,6 +2091,10 @@ test('the button Stream: with the TV choice inside for several TVs, ending a con
     const stop = card.RENDERERS[style].pc(view({ streamOn: choice(2), streamConnected: true }));
     assert.match(stop, /data-action="stream_stop"/);
     assert.doesNotMatch(stop, /data-pick/);
+    assert.doesNotMatch(stop, /disabled/);
+    // Just connected (or the start still busy): locked for a moment
+    const locked = card.RENDERERS[style].pc({ ...view({ streamOn: choice(2), streamConnected: true }), streamLocked: true });
+    assert.match(locked, /data-action="stream_stop"[^>]* disabled/);
   }
 });
 
