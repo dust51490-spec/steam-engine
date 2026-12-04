@@ -16,13 +16,16 @@ def steam_engine_device(hass: HomeAssistant, entry: ConfigEntry, names: PcNames 
     """Device info for all entities of the integration. The link to "Steam PC" is set only when the
     agent has created that device (a via_device_id of an unknown device is an error in HA), so a
     device the agent creates later is linked on the next start of the integration."""
-    info = DeviceInfo(
+    # The link goes in as an argument, not by item assignment afterwards: DeviceInfo is a dataclass in
+    # newer Home Assistant versions (item assignment is deprecated there) and a TypedDict in older ones
+    link: dict[str, str] = {}
+    if agent := dr.async_get(hass).async_get_devices(identifiers={names.agent_device}):
+        link["via_device_id"] = agent[0].id
+    return DeviceInfo(
         identifiers={(DOMAIN, entry.entry_id)},
         name=names.device_name,
         manufacturer="Steam Engine",
         entry_type=DeviceEntryType.SERVICE,
         sw_version=str(async_get_loaded_integration(hass, DOMAIN).version),
+        **link,
     )
-    if agent := dr.async_get(hass).async_get_devices(identifiers={names.agent_device}):
-        info["via_device_id"] = agent[0].id
-    return info
