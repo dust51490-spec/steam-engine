@@ -3080,14 +3080,14 @@ function streamButton(view) {
   const { lang, m } = view;
   const stop = m.streamConnected;
   const key = stop ? 'stream_stop' : 'stream';
-  const busy = view.busy(key);
-  // Locked for a moment after the stream connected: the button changes under a finger that may still tap Stream
-  const locked = stop && !busy && view.streamLocked === true;
+  // Locked for a moment after the stream connected (the button changes under a finger that may still
+  // tap Stream): shown as busy, with the spinner
+  const busy = view.busy(key) || (stop && view.streamLocked === true);
   const does = m.streamStop && m.streamStop !== 'tv' ? `_${m.streamStop}` : '';
   const label = stop ? t(lang, `pc_stream_stop${does}`) : t(lang, 'pc_stream', { name: chosenOption(m.streamOn).label });
   const inner = `${icon(busy ? 'mdi:loading' : (stop ? 'mdi:television-off' : 'mdi:television-play'), busy)}
     <span aria-hidden="true">${escapeHtml(t(lang, stop ? `btn_stream_stop${does}` : 'btn_stream'))}</span>`;
-  const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}${locked ? ' disabled' : ''}`;
+  const act = `data-action="${key}" data-key="${key}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${busyAttr(busy)}`;
   if (stop || m.streamOn.options.length < 2) return `<button type="button" class="cb wide" ${act}>${inner}</button>`;
   return `<div class="cb wide split"><button type="button" class="go" ${act}>${inner}</button>
     ${targetPicker('stream_on', m.streamOn, t(lang, 'pick_stream_on'))}</div>`;

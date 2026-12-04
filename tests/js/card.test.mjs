@@ -2094,7 +2094,8 @@ test('the button Stream: with the TV choice inside for several TVs, ending a con
     assert.doesNotMatch(stop, /disabled/);
     // Just connected (or the start still busy): locked for a moment
     const locked = card.RENDERERS[style].pc({ ...view({ streamOn: choice(2), streamConnected: true }), streamLocked: true });
-    assert.match(locked, /data-action="stream_stop"[^>]* disabled/);
+    assert.match(locked, /data-action="stream_stop"[^>]* disabled aria-busy="true"/);
+    assert.match(locked, /mdi:loading/);
   }
 });
 

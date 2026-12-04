@@ -26,8 +26,8 @@
 - A TV counts as on only once it is neither off, in standby nor unknown, so the source and the start
   action no longer go to a TV that is still asleep.
 - A switch as stop action is turned off (it was turned on).
-- The card locks *End stream* for 3 seconds after a stream connected: the button Stream turns into
-  it in place, a second tap no longer closes the game that just started.
+- The card locks *End stream* for 3 seconds after a stream connected, with the spinner: the button
+  Stream turns into it in place, a second tap no longer closes the game that just started.
 - The texts of `steam_engine.stream_stop` describe *When ending the stream*.
 
 - The start and stop actions of the TVs: a script gets the variable `host_id` too (the streaming
