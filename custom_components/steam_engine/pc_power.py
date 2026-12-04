@@ -78,7 +78,7 @@ INPUT_MARGIN = timedelta(seconds=30)
 # Input at a woken PC is held this long before it clears the wake flag: a stream that connects
 # meanwhile made it (Sunshine sends input as it connects; the agent may report it before the stream)
 STREAM_INPUT_WAIT = timedelta(seconds=30)
-BOOT_PAUSE = 20  # seconds to let a woken PC settle before its first job
+BOOT_PAUSE = 20  # seconds to let a woken PC settle before its first job (not before a stream)
 GOING_DOWN = timedelta(minutes=3)  # a PC shutting down at a wake call counts as off within this
 # A PC still off this long after our press of the wake entity is still starting: no second press (a
 # device that presses the power button would switch it off again)
@@ -818,11 +818,14 @@ class PcPower(Part):
         wait_for_state: str | None,
         timeout: timedelta,
         before_wake: Callable[[], Awaitable[None]] | None = None,
+        settle: bool = True,
     ) -> dict[str, bool]:
         """Wake the PC if it is off (and mark it as woken, which allows auto off), then wait
         until the Steam agent and optionally another entity are ready. before_wake runs right
         before the PC is woken, only when it really has to be woken (a game start leaves a note
-        for the lock script there, steam_jobs.py)."""
+        for the lock script there, steam_jobs.py). A woken PC gets BOOT_PAUSE more before the
+        answer, unless settle is False (a stream: the streaming host runs as a service, and a game
+        waits for the stream anyway)."""
         woken = False
         if not self.presence.on:
             if self._wake_action() is None:
@@ -867,7 +870,7 @@ class PcPower(Part):
                 woken = True
 
         is_ready = await wait_until(ready, timeout, wake_if_went_off)
-        if woken and is_ready:
+        if woken and is_ready and settle:
             await asyncio.sleep(BOOT_PAUSE)  # let the PC settle after booting
         _LOGGER.info("Wake: woken=%s ready=%s", woken, is_ready)
         return {"woken": woken, "ready": is_ready}

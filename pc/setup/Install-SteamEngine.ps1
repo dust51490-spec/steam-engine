@@ -462,9 +462,13 @@ if (-not $Update -and $loginOk) {
 }
 
 # --- 4. Scheduled tasks and autologon -------------------------------------------------------
-if (-not $Update -or -not (Get-ScheduledTask -TaskName $taskAgent -ErrorAction SilentlyContinue)) {
+# The agent starts right at logon (a stream to a woken PC waits for it); a task of an older setup
+# that still starts it later is set up again by -Update
+$agentTask = Get-ScheduledTask -TaskName $taskAgent -ErrorAction SilentlyContinue
+$agentDelay = if ($agentTask) { @($agentTask.Triggers | ForEach-Object { $_.Delay }) -join ',' } else { '' }
+if (-not $Update -or -not $agentTask -or $agentDelay -ne 'PT0S') {
     Step 'Scheduled task'
-    Register-Task $taskAgent (Join-Path $dirAgent 'steam-agent.ps1') 'PT1M' 'PT0S'
+    Register-Task $taskAgent (Join-Path $dirAgent 'steam-agent.ps1') 'PT0S' 'PT0S'
 }
 # Autologon: a setup without -Update asks while it does not sign in this account (off, or set up for
 # another one); it is set up after the lock below. Set-Autologon.ps1 asks for the password in a window

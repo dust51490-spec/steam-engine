@@ -523,10 +523,16 @@ class SteamJobs(Part):
         )
 
     async def _agent_ready(
-        self, title_key: str, tag: str, icon: str, before_wake: Callable[[], Awaitable[None]] | None = None
+        self,
+        title_key: str,
+        tag: str,
+        icon: str,
+        before_wake: Callable[[], Awaitable[None]] | None = None,
+        settle: bool = True,
     ) -> bool:
-        """Wake the PC if needed and wait for the agent; a push when it does not come."""
-        wake = await self.power.async_wake(self.agent.agent_online, "on", WAKE_TIMEOUT, before_wake)
+        """Wake the PC if needed and wait for the agent; a push when it does not come. settle: as
+        in pc_power's async_wake."""
+        wake = await self.power.async_wake(self.agent.agent_online, "on", WAKE_TIMEOUT, before_wake, settle)
         if wake["ready"]:
             return True
         self._push_unreachable(title_key, tag, icon)
@@ -1345,7 +1351,8 @@ class SteamJobs(Part):
             if not (game and stream.connected):
                 if tv:
                     tv_on = asyncio.create_task(self.tvs.async_turn_on(tv))
-                if not stream.connected and not await self._agent_ready(title, tag, icon, before_wake):
+                # No pause after the wake: the start action runs as soon as the agent is there
+                if not stream.connected and not await self._agent_ready(title, tag, icon, before_wake, settle=False):
                     return answer("agent_offline")
                 tv_ready = tv_on is None or await tv_on
                 if stopped():

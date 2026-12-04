@@ -29,6 +29,9 @@
 - The card locks *End stream* for 3 seconds after a stream connected, with the spinner: the button
   Stream turns into it in place, a second tap no longer closes the game that just started.
 - The texts of `steam_engine.stream_stop` describe *When ending the stream*.
+- A stream start that wakes the PC runs the start action as soon as the agent is there, without
+  the 20 seconds a woken PC gets before other jobs (the streaming host runs as a service, and a
+  game waits for the stream anyway).
 
 - The start and stop actions of the TVs: a script gets the variable `host_id` too (the streaming
   host's ID from the agent, `''` without one), e.g. for Moonlight's shortcut on an Android TV.
@@ -87,6 +90,9 @@
 
 ### Changes (PC side)
 
+- The agent starts right at logon instead of a minute later, and until its first connection it
+  tries the broker every 2 seconds (for 3 minutes), so a woken PC shows in Home Assistant about a
+  minute sooner. `Install-SteamEngine.ps1 -Update` sets the scheduled task up again for it.
 - The sensor *Streaming* is unavailable while the agent is offline: a PC shut down during a stream
   no longer looks streamed to for 15 minutes (which kept a stream start from waking it).
 - The agent reports the ID of the streaming host (`uniqueid` of Sunshine's or Apollo's state file

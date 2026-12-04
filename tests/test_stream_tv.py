@@ -261,6 +261,25 @@ async def test_stream_start_runs_the_start_action(hass: HomeAssistant, setup_ent
     assert rec.scripts[0]["variables"] == {"media_player": TV2, "pc": "", "appid": "", "host_id": ""}
 
 
+async def test_stream_start_runs_the_start_action_right_after_the_wake(
+    hass: HomeAssistant, setup_entry: Setup
+) -> None:
+    """A woken PC gets no BOOT_PAUSE before the start action: it runs once the agent is there."""
+    _pc_off(hass)
+    _tvs(hass)
+    hass.states.async_set(STREAMING, "off", {"clients": 0})
+    rec = TvRecorder(hass)
+    entry = await setup_entry(_options(start=START_SCRIPT))
+    rec.events.clear()
+    with patch("custom_components.steam_engine.pc_power.BOOT_PAUSE", 3600):
+        start = asyncio.create_task(entry.runtime_data.jobs.async_stream_start())
+        await _turns()
+        assert rec.pc_side() == ["note", "wake"]
+        assert f"script:{START_SCRIPT}" in rec.order()
+        hass.states.async_set(STREAMING, "on", {"clients": 1})
+        assert await asyncio.wait_for(start, 5) == {"connected": True}
+
+
 async def test_start_action_gets_the_host_id(hass: HomeAssistant, setup_entry: Setup) -> None:
     """The script gets the streaming host's ID the agent reports (attribute host_id of Streaming)."""
     _pc_on(hass)

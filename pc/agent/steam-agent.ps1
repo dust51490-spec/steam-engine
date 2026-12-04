@@ -41,6 +41,10 @@ $keepAliveSec = 60     # the broker disconnects after 1.5 x this much silence; t
 $refreshSec   = 300    # send the state regularly even without a change (HA: unavailable after 900 s)
 # Waiting before the next connect: a refused login is tried less and less often, up to this
 $loginRetryMaxSec = 300
+# The agent starts right at logon, often before the network is up: until its first connection it
+# tries again this often for this long after its start (a woken PC shows in HA sooner)
+$startRetrySec    = 2
+$startRetryForSec = 180
 # A game counts as downloading while its manifest shows that Steam works on it right now, or while
 # Steam wrote to downloading\<appid> within this time. For a game whose update is only paused or
 # queued (StateFlags), a longer time: the check and commit after a download write little there.
@@ -934,6 +938,8 @@ try {
     $knownByLib = $null
     $connFailures = 0
     $connWaitSec = $intervalSec
+    $everConnected = $false
+    $startRetryUntil = [datetime]::UtcNow.AddSeconds($startRetryForSec)
     $script:reportProc = $null
     $script:reportStarted = [datetime]::MinValue
     $script:nextReport = [datetime]::UtcNow.AddSeconds($reportFirstSec)
@@ -949,7 +955,9 @@ try {
                     Close-Mqtt
                     $connFailures++
                     # A refused login does not get better by itself: wait longer each time
-                    $connWaitSec = if ($msg -match 'return code [45]\b') { [math]::Min($loginRetryMaxSec, $connWaitSec * 2) } else { $intervalSec }
+                    $connWaitSec = if ($msg -match 'return code [45]\b') { [math]::Min($loginRetryMaxSec, $connWaitSec * 2) }
+                                   elseif (-not $everConnected -and [datetime]::UtcNow -lt $startRetryUntil) { $startRetrySec }
+                                   else { $intervalSec }
                     if ($connFailures -eq 1 -or $msg -ne $script:connLastError) {
                         Write-Log "Warning: $msg Next try in $connWaitSec s."
                     } elseif ($connFailures % 90 -eq 0) {
@@ -961,6 +969,7 @@ try {
                 }
                 Write-Log ("MQTT connected to {0}:{1}{2}." -f $mqttHost, $mqttPort, $(if ($connFailures -gt 0) { " after $connFailures failed tries" } else { '' }))
                 $connFailures = 0
+                $everConnected = $true
                 $connWaitSec = $intervalSec
                 $script:connLastError = ''
                 $lastJson = ''
