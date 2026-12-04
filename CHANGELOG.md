@@ -121,6 +121,11 @@
 - Tests of the PC side in `pc/tests` (Windows PowerShell 5.1, without a test module), run by the
   workflow *Validate*; they are not part of the PC package.
 
+### Fixes (integration)
+
+- The device info passes `via_device_id` as an argument: Home Assistant 2026.12 no longer logs a
+  deprecation warning at every start (it would stop working in 2027.12). Thanks to @rc0923 (#1).
+
 ## 1.0.0 – 2026-11-21
 
 ### Changes (integration and card)
