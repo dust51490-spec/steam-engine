@@ -515,6 +515,37 @@ In short, what you get at each stage:
 | *App or source on the TV* | The app opens by itself, on TVs that list it as a source |
 | *Start action* / *Stop action* | Your own script connects to the PC without a tap (ADB, IR, ...) and closes the app again |
 
+**Only the TV on:** choose the TV and leave *App or source on the TV*, *Start action* and *Stop
+action* empty. *Stream* then switches the TV on and wakes the PC; open Moonlight or Steam Link on the
+TV yourself and pick the PC. *End stream* switches the TV off again. This works with any TV whose
+integration can switch it on (some need Wake-on-LAN set up there).
+
+**An own start action** for a TV without a blueprint: a script receives the variables above as
+fields, for example
+
+```yaml
+alias: Stream to the living room TV
+fields:
+  media_player:
+    description: The TV
+  pc:
+    description: The PC's name
+  appid:
+    description: The game, empty for a stream without one
+  host_id:
+    description: The ID of Sunshine or Apollo on the PC
+sequence:
+  # Replace this with what your TV needs to open the streaming app,
+  # e.g. a remote.send_command or an IR code.
+  - action: remote.send_command
+    target:
+      entity_id: remote.living_room_tv
+    data:
+      command: HOME
+```
+
+Pick it as *Start action*; Steam Engine runs it without waiting and goes on waiting for the stream.
+
 Problems you have to fix yourself show up under *Settings → Repairs* and go away by themselves once
 fixed: the PC side has not reported yet, Steam rejects the key, the profile shows no games, the Steam
 client on the PC is not signed in (a job failed for that), and the agent does not run although the
