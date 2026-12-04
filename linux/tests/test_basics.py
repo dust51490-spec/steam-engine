@@ -229,9 +229,10 @@ def test_discovery_matches_the_protocol() -> None:
     listed = set()
     for row in re.findall(r"^\| [^|]+ \| (\w+) \| `(steam_pc_[a-z_]+)` \| `([a-z_.]+)` \|$", table, re.MULTILINE):
         listed.add((row[0], row[1], row[2]))
-    assert len(listed) == 14
+    assert len(listed) == 15
     ours = set()
-    for topic, cfg in discovery.entities(Names("")):
+    # With the entity that is announced only with a streaming host
+    for topic, cfg in [*discovery.entities(Names("")), discovery.stream_entity(Names(""))]:
         component = topic.split("/")[1]
         assert topic == f"homeassistant/{component}/{cfg['unique_id']}/config"
         assert cfg["device"] == {"identifiers": ["steam_pc"], "name": "Steam PC", "manufacturer": "Steam Engine"}
@@ -262,3 +263,18 @@ def test_plugin_discovery() -> None:
     found = dict(discovery.plugin_entities(names, ["My_Backup"], ["My_Backup"]))
     assert found[discovery.plugin_topic(names, "command", "My_Backup")]["payload_press"] == "run:my_backup"
     assert found["homeassistant/binary_sensor/steam_pc_busy_my_backup/config"]["value_template"] == '{{ value_json.busy.my_backup | default("OFF") }}'
+
+
+def test_stream_discovery_matches_the_windows_agent() -> None:
+    """The entity "Streaming" as Get-SteamEngineStreamDiscovery in pc/common/mqtt_publish.ps1 sends it."""
+    names = Names("")
+    topic, config = discovery.stream_entity(names)
+    assert topic == discovery.stream_topic(names) == "homeassistant/binary_sensor/steam_pc_streaming/config"
+    assert config["unique_id"] == "steam_pc_streaming"
+    assert config["default_entity_id"] == "binary_sensor.steam_pc_streaming"
+    assert config["state_topic"] == "steam/agent/state"
+    assert config["expire_after"] == 900
+    source = (Path(__file__).resolve().parents[2] / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
+    for key in ("value_template", "json_attributes_template", "icon", "device_class"):
+        assert f"'{config[key]}'" in source, key
+    assert discovery.stream_topic(Names("Kids PC")) == "homeassistant/binary_sensor/steam_pc_kidspc_streaming/config"

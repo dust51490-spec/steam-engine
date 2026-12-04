@@ -591,6 +591,14 @@ same topics and announces the same entities. What differs:
 - **`move:<appid>@<letter>`** is answered at once on `steam/move` with the end state `error`,
   `reason_code` `unexpected_error` (*Move* is not done yet); `steam_moving` is always `OFF`.
 - **`steam/launch_pending`** is not read: there is no lock at logon to leave out.
+- **Streaming host**: only Sunshine (Apollo has no Linux version), looked for as a systemd user
+  service whose name starts with `sunshine` (also the Flatpak's
+  `app-dev.lizardbyte.app.Sunshine.service`; a masked one does not count), else as a running
+  `sunshine`. Its folder is that of the configuration file it was started with (its first
+  argument), else of `$XDG_CONFIG_HOME/sunshine` (`~/.config/sunshine`) and the Flatpak's
+  `~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine` the one whose `sunshine.log` was written
+  last. Log, state file, the two keys of `sunshine.conf`, the count and the entity are as above;
+  the search has not worked while `systemctl --user` fails.
 - **Updates when the client ignores `steam://validate`** (Big Picture mode): no sign of the game in
   `content_log.txt` within 30 s of the command, and the job closes the client, sets *Update Required*
   and *Update Started* in the game's manifest and starts the client again (`game_running` while a

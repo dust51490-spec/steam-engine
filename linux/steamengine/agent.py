@@ -22,7 +22,7 @@ import threading
 import time
 from typing import Any
 
-from . import context, discovery, idle, mqtt, plugins, steam, telemetry, vdf
+from . import context, discovery, idle, mqtt, plugins, steam, stream, telemetry, vdf
 from .config import plugins_file
 from .drives import GB, hardware_of, space_of
 from .util import FileLock, Log, read_text, utc_iso
@@ -101,6 +101,7 @@ class Agent:
         self._plugins = plugins.Plugins()
         self._busy = plugins.BusyState()
         self._network = telemetry.NetworkRate()
+        self._stream = stream.Streaming(log)
         self._idle: idle.IdleSource = idle.IdleSource()
         self._last_input: float | None = None
         self._idle_retry_at = 0.0
@@ -148,13 +149,27 @@ class Agent:
         for topic, config in discovery.plugin_entities(self.names, list(self._plugins.commands), list(self._plugins.busy)):
             conn.send(topic, json.dumps(config), retain=True)
             sent.append(topic)
+        # The entity "Streaming" only while a streaming host is known; cleared once a search found
+        # none, not while no search has worked yet
+        self._stream.discovery_due = False
+        stream_topic = discovery.stream_topic(self.names)
+        if self._stream.watch:
+            topic, config = discovery.stream_entity(self.names)
+            conn.send(topic, json.dumps(config), retain=True)
+            sent.append(topic)
         announced_file = self.ctx.file("announced_plugins.txt")
         announced = [line for line in (read_text(announced_file) or "").splitlines() if line.startswith("homeassistant/")]
         keep: list[str] = []
         for topic in announced:
             if topic in sent or topic in keep:
                 continue
-            if not self._plugins.readable or topic in self._plugins.declared:
+            if topic == stream_topic:
+                if not self._stream.searched:
+                    keep.append(topic)
+                    continue
+                conn.send(topic, "", retain=True)
+                self.log(f"Streaming entity removed from Home Assistant (no streaming host found): {topic}")
+            elif not self._plugins.readable or topic in self._plugins.declared:
                 keep.append(topic)
             else:
                 conn.send(topic, "", retain=True)
@@ -325,6 +340,8 @@ class Agent:
             "free_gb": max((d["free_gb"] for d in drives), default=None),
             "drives": drives,
             "busy": self._busy.collect(self._plugins),
+            # Only with a streaming host: stream_clients, stream_host, stream_host_id
+            **self._stream.state(),
         }
 
     def _telemetry(self) -> dict[str, Any]:
@@ -566,6 +583,13 @@ class Agent:
                 except Exception as err:  # noqa: BLE001
                     self._close_games = None
                     self.log(f"Warning: close_games: {err}")
+            # The streaming host's log every 2 s: a connect shows in Home Assistant within seconds
+            try:
+                if self._stream.poll() and not self._state_due:
+                    self._state_due = time.monotonic()
+                self.log.problem("stream", "", "Streaming log read again.")
+            except Exception as err:  # noqa: BLE001
+                self.log.problem("stream", f"streaming log not read ({type(err).__name__}).")
             if self._state_due and time.monotonic() >= self._state_due:
                 # A command changed the state: end the wait, the next round collects and sends it
                 self._state_due = None
@@ -625,6 +649,12 @@ class Agent:
                     # 1. Collect the data; errors here are logged and never drop the connection
                     state_json = None
                     try:
+                        self._stream.search()
+                        self._stream.refresh()
+                        self.log.problem("stream_host", "", "Streaming host searched again.")
+                    except Exception as err:  # noqa: BLE001
+                        self.log.problem("stream_host", f"streaming host not searched: {type(err).__name__}")
+                    try:
                         scan = self._scan()
                         # Uninstall (manifest gone): send the library at once, otherwise only with
                         # the next regular report. HA asks for the library itself after a download.
@@ -660,6 +690,8 @@ class Agent:
                         if self._resend.is_set():
                             self._resend.clear()
                             last_json = ""
+                        if self._stream.discovery_due:
+                            self._send_discovery(conn)
                         if state_json and (state_json != last_json or time.monotonic() - last_sent >= REFRESH_SEC):
                             if conn.send(self.names.agent_state, state_json, retain=True):
                                 if state_json != last_json:

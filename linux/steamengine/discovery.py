@@ -256,3 +256,32 @@ def plugin_entities(names: Names, commands: list[str], busy: list[str]) -> list[
             )
         )
     return out
+
+
+def stream_topic(names: Names) -> str:
+    """The discovery topic of the binary sensor "Streaming", announced only while the agent knows a
+    streaming host (stream.find_host)."""
+    return f"homeassistant/binary_sensor/{names.unique_id('streaming')}/config"
+
+
+def stream_entity(names: Names) -> tuple[str, dict[str, Any]]:
+    """The binary sensor "Streaming": on while at least one client is connected to the host,
+    attributes clients, host and host_id."""
+    return _entry(
+        names,
+        "binary_sensor",
+        "streaming",
+        "Streaming",
+        {
+            "state_topic": names.agent_state,
+            "value_template": '{{ "ON" if (value_json.stream_clients | default(0) | int(0)) > 0 else "OFF" }}',
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "device_class": "running",
+            "icon": "mdi:monitor-share",
+            "json_attributes_topic": names.agent_state,
+            "json_attributes_template": '{{ {"clients": value_json.stream_clients | default(0), "host": value_json.stream_host | default(none), "host_id": value_json.stream_host_id | default(none)} | tojson }}',
+            "expire_after": EXPIRE_SEC,
+            "device": _device(names),
+        },
+    )

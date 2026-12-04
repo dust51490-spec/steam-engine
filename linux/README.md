@@ -29,6 +29,7 @@ Home Assistant                                Linux PC
 | Shut down, restart, lock, close games | yes |
 | Plugins (commands and "busy" sensors) | yes, [`plugins.example.ini`](plugins.example.ini) |
 | A second PC on the same Home Assistant (PC name) | yes |
+| Streaming with Sunshine (clients connected, the host's ID) | yes, see [Streaming](#streaming) |
 | Move a game to another drive (`move`) | **not yet**: answered with an error at once |
 | First install to a drive without a Steam library (a new library) | **not yet**: add the library in Steam, then it is offered |
 | Automatic sign-in and the lock right after it, game start without the lock | **not yet**, see [Starting with the PC](#starting-with-the-pc) |
@@ -142,6 +143,20 @@ update job sends it, `steam://validate/<appid>`, and does nothing with it. The j
 marks the game as "update required" in its manifest and starts the client again, which then
 updates the game at once. So an update restarts Steam there, and waits while a game runs.
 
+## Streaming
+
+When Sunshine runs on the PC (or is set up as a systemd user service), the agent finds it by
+itself and tells Home Assistant how many clients are connected to it: the entity *Streaming*
+appears, and with it what the [main README](../README.md) describes for streaming (the PC stays on
+while a stream is connected, a stream to a TV can be started from Home Assistant). Nothing is to be
+set up for it.
+
+The agent reads the number from the host's log (`~/.config/sunshine/sunshine.log`, the Flatpak's
+`~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/sunshine.log`, or the `log_path` of
+`sunshine.conf`) and the host's ID from `sunshine_state.json` next to it. Only the number, the kind
+of host and that ID leave the PC: no line of the log, no address, no client name. The host's log
+level must be `info` or lower (the default). The agent's log says at its start which host it found.
+
 ## Starting with the PC
 
 The agent starts with your desktop session. For Home Assistant to wake the PC and have games
@@ -151,7 +166,7 @@ screen locked right after that, start your lock screen from the session's autost
 
 What the Windows side does on top is not done here yet: setting up the automatic sign-in, locking
 right after it, and leaving the lock out once for a game started from Home Assistant
-(`steam/launch_pending`). A game started from Home Assistant on a locked PC runs behind the lock.
+(`steam/launch_pending`). A game or a stream started from Home Assistant on a locked PC runs behind the lock.
 
 ## Differences from Windows
 
