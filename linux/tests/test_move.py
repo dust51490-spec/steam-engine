@@ -389,10 +389,13 @@ def cut_off_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Pa
             died.append(1)
             raise KeyboardInterrupt
 
-    monkeypatch.setattr(move._Run, "start_client", off)
-    with pytest.raises(KeyboardInterrupt):
-        make_move(ctx, tmp_path, "440", "d").run()
-    monkeypatch.undo()
+    # Only these two stand-ins go again afterwards: the rest of the context's stays (no real broker,
+    # no real /proc)
+    with monkeypatch.context() as patch:
+        patch.setattr(move._Run, "start_client", off)
+        patch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: None)
+        with pytest.raises(KeyboardInterrupt):
+            make_move(ctx, tmp_path, "440", "d").run()
     ctx.client.is_running = True  # type: ignore[attr-defined]
     assert len(move.journals(ctx.state)) == 1 and not manifest.exists()
     assert move.switch_journal_of(ctx.state, "440") and not move.switch_journal_of(ctx.state, "441")

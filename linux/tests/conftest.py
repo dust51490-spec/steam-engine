@@ -10,9 +10,26 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from steamengine import context, steam  # noqa: E402
+from steamengine import context, mqtt, steam  # noqa: E402
 from steamengine.config import Credentials, Names, Settings  # noqa: E402
 from steamengine.drives import DriveMap, Mount  # noqa: E402
+
+
+# The real function, for the one test that runs made-up processes (the context of the tests puts a
+# stand-in in its place)
+REAL_RUNNING_APPS = steam.running_apps
+
+
+@pytest.fixture(autouse=True)
+def no_broker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test reaches a real broker: one that sends without a stand-in fails here, loudly (the
+    default settings name homeassistant.local, which is there on many a network)."""
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("a test tried to reach the MQTT broker")
+
+    monkeypatch.setattr(mqtt, "publish_many", refuse)
+    monkeypatch.setattr(mqtt, "read_retained", refuse)
 
 
 def manifest_text(app_id: str, name: str, install_dir: str, flags: int = 4, build: str = "100", size: int = 1024**3, extra: str = "") -> str:
