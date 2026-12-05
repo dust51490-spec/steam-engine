@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
@@ -28,6 +28,7 @@ from .parts import Part
 from .pc import UNNAMED, PcNames
 from .steam_events import EVENT_STREAM_CONNECTED, EVENT_STREAM_DISCONNECTED, fire
 from .texts import Texts
+from .values import NOT_KNOWN
 
 # After the last stream ended the PC is still protected this long (the client reconnects, the user
 # starts a game on the TV again). A safety margin, not a setting.
@@ -38,7 +39,6 @@ SETTLE = timedelta(seconds=5)
 # The agent's sensor comes with its first state, a few seconds after the agent is online: a stream
 # start waits this long for it (its host_id is what Moonlight connects to). A safety margin.
 REPORT_WAIT = timedelta(seconds=30)
-NOT_KNOWN = (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
 class PcStream(Part):

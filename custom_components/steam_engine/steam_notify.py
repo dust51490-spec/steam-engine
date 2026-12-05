@@ -32,7 +32,6 @@ from typing import Any
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
@@ -63,13 +62,12 @@ from .steam_events import EVENT_MOVED, EVENT_UNINSTALLED, fire, game
 from .steam_jobs import Overflow, SteamJobs
 from .steam_owned import SteamOwned
 from .steam_progress import SteamProgress
-from .steam_updates import EVENT_CHECK_DONE, SteamUpdates
+from .steam_updates import SteamUpdates
 from .texts import Texts
-from .values import id_list, known_name, number, whole
+from .values import NOT_KNOWN, id_list, number, whole
 
 _LOGGER = logging.getLogger(__name__)
 
-NOT_FROM = (STATE_UNKNOWN, STATE_UNAVAILABLE)  # HA's MQTT connection is down, or nothing known yet
 STALL_TICK = timedelta(minutes=10)
 STALL_REPEAT = timedelta(minutes=30)
 AGENT_SILENT_AFTER = timedelta(minutes=10)  # PC on, agent quiet this long: push
@@ -118,7 +116,6 @@ class SteamNotify(Part):
         # The running job, from its start: appid -> first install (for the progress text), and the
         # reason code of each game that failed (for the result)
         self._job_new: dict[str, bool] = {}
-        self._reasons: dict[str, str] = {}
         # The move pushed last: (started, phase, percent step), so each step is pushed once. After a
         # restart of HA only its started is known (kept in steam_jobs.py's store)
         self._move_pushed: tuple[str, str, int] | None = (jobs.move_pushed, "", -1) if jobs.move_pushed else None
@@ -138,7 +135,7 @@ class SteamNotify(Part):
         )
         self._unsubs.append(async_track_time_interval(self.hass, self._on_agent_tick, AGENT_TICK))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._on_push_action))
-        self._unsubs.append(self.hass.bus.async_listen(EVENT_CHECK_DONE, self._on_check_done))
+        self._unsubs.append(self.updates.async_add_check_listener(self._on_check_done))
         start_task(self.hass, self._entry, self._subscribe_uninstall(), "uninstall subscribe")
         self._unsubs.append(self.jobs.move.async_add_move_listener(self._on_move))
         self._unsubs.append(self.jobs.move.async_add_listener(self._on_move_progress))
@@ -178,10 +175,10 @@ class SteamNotify(Part):
         return library_games(self.hass, self.agent) or []
 
     def _name_source(self) -> list[dict[str, Any]]:
-        return self._library() + list(self.owned.missing)
+        return self.owned.name_source()
 
     def _names(self, source: list[dict[str, Any]], appids: Any) -> list[str]:
-        return [known_name(source, i) or self.tx("game_fallback", appid=i) for i in id_list(appids)]
+        return [self.owned.game_name(i, source) for i in id_list(appids)]
 
     # --- status changes --------------------------------------------------------------------
 
@@ -199,8 +196,6 @@ class SteamNotify(Part):
                 self._done(new.attributes)
             elif state == protocol.ABORTED:
                 self._aborted()
-        if state == protocol.ERROR and new.attributes.get("appid") is not None:
-            self._reasons[str(new.attributes["appid"])] = str(new.attributes.get("reason_code") or "")
         if state == protocol.DOWNLOADING and (
             old is None or old.attributes.get("percent") != new.attributes.get("percent")
         ):
@@ -219,7 +214,6 @@ class SteamNotify(Part):
         known = {str(g.get("appid")) for g in self._library()}
         jobs = id_list(attrs.get("appids"))
         self._job_new = {i: i not in known for i in jobs}
-        self._reasons = {}
         if self._quiet(jobs):
             return
         names = self._names(source, jobs)
@@ -273,7 +267,7 @@ class SteamNotify(Part):
         self._push(
             PUSH_PROGRESS,
             {
-                "title": known_name(self._name_source(), appid) or self.tx("game_fallback", appid=appid),
+                "title": self.owned.game_name(appid),
                 "message": message,
                 "data": {
                     "tag": TAG_PROGRESS,
@@ -307,7 +301,7 @@ class SteamNotify(Part):
         job_code = str(attrs.get("reason_code") or "")
         failed_ids = [i for i in id_list(attrs.get("failed")) if i not in retry]
         failed = [
-            self._with_reason(name, self._reasons.get(appid) or job_code)
+            self._with_reason(name, self.progress.fail_reasons.get(appid) or job_code)
             for appid, name in zip(failed_ids, self._names(source, failed_ids))
         ]
         in_client = self._names(source, attrs.get("skipped"))
@@ -325,7 +319,7 @@ class SteamNotify(Part):
         no_space = [
             self.tx(
                 "no_space_item",
-                name=known_name(source, k.get("appid")) or self.tx("game_fallback", appid=k.get("appid")),
+                name=self.owned.game_name(k.get("appid"), source),
                 needed=whole(number(k.get("needed_gb"), 0)),
                 free=whole(number(k.get("free_gb"), 0)),
                 drive=drive_label(k.get("drive"), drives),
@@ -424,7 +418,7 @@ class SteamNotify(Part):
         drive).", overflow_note: "X went to E: (HDD) (overflow drive) as ..." (not installed)."""
         return self.tx(
             overflow.text_key(base),
-            name=known_name(source, appid) or self.tx("game_fallback", appid=appid),
+            name=self.owned.game_name(appid, source),
             drive=drive_label(overflow.drive, drives),
             full=drive_label(overflow.full, drives),
         )
@@ -489,7 +483,7 @@ class SteamNotify(Part):
 
     def _move_name(self, data: dict[str, Any]) -> str:
         appid = data.get("appid")
-        return str(data.get("name") or known_name(self._name_source(), appid) or self.tx("game_fallback", appid=appid))
+        return str(data.get("name") or self.owned.game_name(appid))
 
     def _move_push(self, kind: str | None, title: str, message: str, icon: str, extra: dict[str, Any] | None = None) -> None:
         self._push(
@@ -727,11 +721,11 @@ class SteamNotify(Part):
         if not self.presence.on:
             return None
         online = self.hass.states.get(self.agent.agent_online)
-        if online is None or online.state in NOT_FROM:
+        if online is None or online.state in NOT_KNOWN:
             return None
         if online.state == "on":
             running = self.hass.states.get(self.agent.steam_running)
-            if running is None or running.state not in NOT_FROM:
+            if running is None or running.state not in NOT_KNOWN:
                 return None
             since = running.last_changed
         else:
@@ -769,9 +763,7 @@ class SteamNotify(Part):
     # --- new updates -----------------------------------------------------------------------
 
     @callback
-    def _on_check_done(self, event: Event) -> None:
-        if event.data.get("pc", "") != self.names.pc_name:
-            return  # another PC's check
+    def _on_check_done(self) -> None:
         if self._reporting_updates:
             return  # one report at a time; a check that ends meanwhile is left to the next one
         start_task(self.hass, self._entry, self._report_updates(), "report updates")

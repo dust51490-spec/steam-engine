@@ -11,6 +11,9 @@
   `protocol.valid_appid`, fallbacks for older agents and setups, the card's fallbacks for browsers
   without `<dialog>` and for a frontend without `ha-form`, unused card texts. PROTOCOL.md now
   documents the agent's timing and `steam/setup/test`.
+- Internal: the reason each game of a job failed and the game names for pushes, events and sensors
+  are kept in one place each; the integration's parts learn of a finished update check through a
+  listener instead of the event bus (the event `steam_engine_check_done` stays).
 
 ## 1.1.0 – 2026-12-04
 

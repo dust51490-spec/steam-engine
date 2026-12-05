@@ -58,7 +58,7 @@ from .const import PUSH_PROBLEMS
 from .game_size import MB, async_game_sizes
 from .parts import start_task
 from .push import TAG_NO_SPACE, TAG_UNINSTALL_ASK
-from .values import known_name, number, whole
+from .values import number, whole
 from .space import (
     SUGGEST_LIMIT,
     deletion_candidates,
@@ -163,8 +163,7 @@ class NoSpace:
         start_task(self.hass, self.n._entry, coro, name)  # noqa: SLF001
 
     def _game_name(self, appid: str) -> str:
-        source = self.n._name_source()  # noqa: SLF001
-        return known_name(source, appid) or self.tx("game_fallback", appid=appid)
+        return self.n.owned.game_name(appid)
 
     def _candidates(
         self, blocked: Blocked, done: frozenset[str] = frozenset(), *, limit: int | None = SUGGEST_LIMIT

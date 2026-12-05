@@ -6,7 +6,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any, TypeVar
 
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+
 _D = TypeVar("_D")
+
+# A state that says nothing (HA's MQTT connection is down, or nothing known yet)
+NOT_KNOWN = (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
 def number(value: Any, default: _D = 0.0) -> float | _D:  # type: ignore[assignment]

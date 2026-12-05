@@ -85,7 +85,7 @@ STORAGE_VERSION = 1
 LAUNCH_PENDING_VALID = timedelta(minutes=10)
 # A second uninstall of the same game within this time is ignored (the list in the dashboard lags behind);
 # the same for a second move of a game
-UNINSTALL_GUARD = timedelta(minutes=2)
+REPEAT_GUARD = timedelta(minutes=2)
 # A Steam job without progress this long no longer keeps the PC on (and the stall push says so)
 BUSY_STALL_LIMIT = timedelta(hours=6)
 
@@ -95,8 +95,8 @@ CONF_NOTIFY_SERVICE = "notify_service"  # empty: no pushes at all
 CONF_LINK = "link"
 CONF_PUSH_KINDS = "push_kinds"  # the kinds of pushes that are sent (push.py)
 CONF_QUIET_AUTO_UPDATES = "quiet_auto_updates"  # jobs of automatic updates only push on a failure
-# The value of "no pushes" in the form (stored as an empty service)
-NOTIFY_NONE = "none"
+# The value of "none" in a choice of the form (no pushes, no overflow drive), stored as ""
+CHOICE_NONE = "none"
 # Kinds of pushes, in the order of the settings page. Pushes that answer a button of a push are sent
 # whatever is chosen.
 PUSH_PROGRESS = "progress"  # a job started, its progress (also the start of a move)
@@ -154,7 +154,7 @@ CONF_API_KEY = "api_key"
 CONF_STEAM_ID = "steam_id"
 # Overflow drive (steam_jobs.py): a lower-case drive letter ("e"), "" for none. A new purchase
 # installed by itself (or by the button of the purchase push) that finds no space on the default
-# drive, or finds it not there, goes there once instead. NOTIFY_NONE stands for "" in the form.
+# drive, or finds it not there, goes there once instead. CHOICE_NONE stands for "" in the form.
 CONF_OVERFLOW_DRIVE = "overflow_drive"
 
 # Active hours (active_hours.py): automatic work starts only inside this window of the day.

@@ -8,6 +8,7 @@ The games with automatic updates are started by steam_jobs.py after each check.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import datetime, timedelta
 import json
 import logging
@@ -17,7 +18,7 @@ import aiohttp
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
@@ -47,7 +48,7 @@ DEPOTS_WAIT = 10  # seconds after subscribing until a missing depot list counts 
 STALE_AFTER = timedelta(hours=3)  # no answer this long (at least the interval + 1 h) = query disturbed
 QUERY_TICK = timedelta(minutes=5)
 DUE_MARGIN = timedelta(minutes=5)  # a check this much short of the interval counts as due
-# Fired after each check: steam_jobs.py starts the automatic updates, steam_notify.py reports new ones
+# Fired after each check for automations (with pc); inside the integration async_add_check_listener
 EVENT_CHECK_DONE = "steam_engine_check_done"
 
 
@@ -92,6 +93,9 @@ class SteamUpdates(Part):
         names: PcNames = UNNAMED,
     ) -> None:
         super().__init__(hass)
+        # Called after each check that ran: steam_jobs.py starts the automatic updates,
+        # steam_notify.py reports new ones
+        self._check_listeners: list[Callable[[], None]] = []
         self._entry = entry
         self.names = names
         self.tx = Texts(hass)
@@ -270,6 +274,18 @@ class SteamUpdates(Part):
 
     # --- the check -------------------------------------------------------------------------
 
+
+    @callback
+    def async_add_check_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
+        """listener() after each check that ran (not one skipped)."""
+        self._check_listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            self._check_listeners.remove(listener)
+
+        return remove
+
     async def async_check(self) -> dict[str, Any]:
         """Check all installed games. Returns the outdated games (also for the service response).
         A check asked for while one runs follows right after it: the running one may have read the
@@ -284,7 +300,9 @@ class SteamUpdates(Part):
                 self._again = False
                 result = await self._check()
         if not result["skipped"]:
-            self.hass.bus.async_fire(EVENT_CHECK_DONE, {"pc": self.names.pc_name})
+            for listener in list(self._check_listeners):
+                listener()
+            fire(self.hass, EVENT_CHECK_DONE, {}, self.names)
         return result
 
     async def _check(self) -> dict[str, Any]:

@@ -12,15 +12,15 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .agent_entities import AgentEntities
 from .parts import Part
+from .values import NOT_KNOWN
 
-NOT_KNOWN = (STATE_UNKNOWN, STATE_UNAVAILABLE)
 
 
 class PcPresence(Part):

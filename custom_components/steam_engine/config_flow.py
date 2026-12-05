@@ -28,19 +28,20 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CHOICE_NONE,
     CONF_ACTIVE_ENABLED,
     CONF_ACTIVE_END,
     CONF_ACTIVE_START,
     CONF_AFTER_DOWNLOAD_MINUTES,
+    CONF_AFTER_GAME_MINUTES,
     CONF_API_KEY,
     CONF_APP_SOURCE,
-    CONF_AFTER_GAME_MINUTES,
     CONF_CHECK_EVERY_HOURS,
     CONF_IDLE_MINUTES,
     CONF_LAUNCH_UNLOCKED,
-    CONF_LOCK_WAIT,
     CONF_LAUNCH_WAITS,
     CONF_LINK,
+    CONF_LOCK_WAIT,
     CONF_MIN_AFTER_WAKE_MINUTES,
     CONF_NETWORK_LIMIT_KBS,
     CONF_NOTIFY_SERVICE,
@@ -49,6 +50,7 @@ from .const import (
     CONF_PUSH_KINDS,
     CONF_QUIET_AUTO_UPDATES,
     CONF_QUIET_MINUTES,
+    CONF_REACHABLE_ENTITY,
     CONF_REMINDER_AFTER_HOURS,
     CONF_REMINDER_EVERY_HOURS,
     CONF_STALLED_MINUTES,
@@ -59,7 +61,6 @@ from .const import (
     CONF_STOP_MODE,
     CONF_STREAMING_ENABLED,
     CONF_STREAM_ENTITY,
-    CONF_REACHABLE_ENTITY,
     CONF_TVS,
     CONF_WAIT_MINUTES,
     CONF_WAKE_ENTITY,
@@ -67,7 +68,6 @@ from .const import (
     DOMAIN,
     LOCK_WAIT_MAX,
     LOCK_WAIT_MIN,
-    NOTIFY_NONE,
     PUSH_KINDS,
     SECTION_ACTIVE_HOURS,
     SECTION_AUTO_OFF,
@@ -102,17 +102,17 @@ def _notify_services(hass: HomeAssistant, current: str) -> list[str]:
     services = sorted(s for s in hass.services.async_services_for_domain("notify") if s.startswith("mobile_app_"))
     if current and current not in services:
         services.insert(0, current)
-    return [NOTIFY_NONE, *services]
+    return [CHOICE_NONE, *services]
 
 
 def _overflow_drives(hass: HomeAssistant, names: PcNames, current: str) -> list[dict[str, str]]:
     """"None" and the drives the PC reports, with what is known of them ("E: · HDD · 812 GB free",
     "G: · SSD · USB · 230 GB free · new library", the default library's drive marked as without
     effect), and the stored drive also when it is not
-    reported now. Values: lower-case letters as stored (NOTIFY_NONE for none, its label is
+    reported now. Values: lower-case letters as stored (CHOICE_NONE for none, its label is
     translated)."""
     tx = Texts(hass)
-    found = [{"value": NOTIFY_NONE, "label": NOTIFY_NONE}]
+    found = [{"value": CHOICE_NONE, "label": CHOICE_NONE}]
     for drive in drives_of(hass, names):
         parts = [drive["drive"], *kinds_of(drive)]
         try:
@@ -181,7 +181,7 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                 vol.Schema(
                     {
                         vol.Required(
-                            CONF_NOTIFY_SERVICE, default=notify[CONF_NOTIFY_SERVICE] or NOTIFY_NONE
+                            CONF_NOTIFY_SERVICE, default=notify[CONF_NOTIFY_SERVICE] or CHOICE_NONE
                         ): SelectSelector(
                             SelectSelectorConfig(
                                 options=_notify_services(hass, notify[CONF_NOTIFY_SERVICE]),
@@ -269,7 +269,7 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                             ]
                         ),
                         vol.Required(
-                            CONF_OVERFLOW_DRIVE, default=steam[CONF_OVERFLOW_DRIVE] or NOTIFY_NONE
+                            CONF_OVERFLOW_DRIVE, default=steam[CONF_OVERFLOW_DRIVE] or CHOICE_NONE
                         ): SelectSelector(
                             SelectSelectorConfig(
                                 options=_overflow_drives(hass, names, steam[CONF_OVERFLOW_DRIVE]),
@@ -351,7 +351,7 @@ async def _checked(hass: HomeAssistant, user_input: dict[str, Any], before: dict
     # a changed one must exist, or every push would be dropped
     notify = options[SECTION_NOTIFY]
     service = (notify.get(CONF_NOTIFY_SERVICE) or "").strip().removeprefix("notify.")
-    if service == NOTIFY_NONE:
+    if service == CHOICE_NONE:
         service = ""  # no pushes
     notify[CONF_NOTIFY_SERVICE] = service
     # Only known kinds, in their order
@@ -366,7 +366,7 @@ async def _checked(hass: HomeAssistant, user_input: dict[str, Any], before: dict
     streaming[CONF_TVS] = list(dict.fromkeys(streaming.get(CONF_TVS) or []))
     streaming[CONF_APP_SOURCE] = (streaming.get(CONF_APP_SOURCE) or "").strip()
     steam = options[SECTION_STEAM]
-    # A drive letter as stored ("e"), "" for none (NOTIFY_NONE)
+    # A drive letter as stored ("e"), "" for none (CHOICE_NONE)
     overflow = str(steam.get(CONF_OVERFLOW_DRIVE) or "").strip().lower()
     steam[CONF_OVERFLOW_DRIVE] = overflow if protocol.valid_drive(overflow) else ""
     steam[CONF_API_KEY] = (steam.get(CONF_API_KEY) or "").strip()

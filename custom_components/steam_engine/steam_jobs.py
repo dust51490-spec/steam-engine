@@ -98,6 +98,7 @@ from .const import (
     CONF_WAIT_MINUTES,
     LAUNCH_PENDING_VALID,
     PUSH_PROBLEMS,
+    REPEAT_GUARD,
     SECTION_NOTIFY,
     SECTION_PC,
     SECTION_STEAM,
@@ -105,7 +106,6 @@ from .const import (
     STOP_SHUTDOWN,
     STOP_TV,
     STORAGE_VERSION,
-    UNINSTALL_GUARD,
     lock_wait,
 )
 from .game_size import known_game_bytes
@@ -116,7 +116,7 @@ from .push import TAG_LAUNCH, TAG_MOVE, TAG_PROGRESS, TAG_STREAM, TAG_UNINSTALL,
 from .space import drive_letter, drives_of, find_drive, needed_gb
 from .steam_move import SteamMove
 from .steam_progress import SteamProgress
-from .steam_updates import EVENT_CHECK_DONE, SteamUpdates
+from .steam_updates import SteamUpdates
 from .stream import REPORT_WAIT
 from .stream_tv import TARGET_PC, StreamTvs
 from .texts import Texts
@@ -256,8 +256,6 @@ class SteamJobs(Part):
         self._move_sent: dict[str, datetime] = {}  # against a double tap; dropped once the PC answers
         self._move_was_active = False
         self._library_timer: CALLBACK_TYPE | None = None
-        # The reason code of each game of the running job that failed (live error states)
-        self._fail_codes: dict[str, str] = {}
         # The games of the end just seen that go to the overflow drive (set before the pushes of
         # that end read it), and those sent there until their next end (in memory only)
         self.overflow_now: dict[str, Overflow] = {}
@@ -300,7 +298,7 @@ class SteamJobs(Part):
                 self.hass, [self.agent.game_running, self.agent.agent_online], self._on_agent_or_game
             )
         )
-        self._unsubs.append(self.hass.bus.async_listen(EVENT_CHECK_DONE, self._on_check_done))
+        self._unsubs.append(self.updates.async_add_check_listener(self._on_check_done))
         self._unsubs.append(self.hours.async_add_listener(self._on_hours))
         self._unsubs.append(self._cancel_queue_timer)
         self._unsubs.append(self._cancel_game_timer)
@@ -549,10 +547,6 @@ class SteamJobs(Part):
     def _on_job_state(self, _old: State | None, new: State, live: bool) -> None:
         """A change of the job state (steam_progress.py, before it evaluates busy again). An end that
         is no news (told already, or an older one read again) leaves the lists as they are."""
-        if live and new.state == protocol.STARTED:
-            self._fail_codes = {}
-        elif live and new.state == protocol.ERROR and new.attributes.get("appid") is not None:
-            self._fail_codes[str(new.attributes["appid"])] = str(new.attributes.get("reason_code") or "")
         if protocol.job_active(new.state, new.attributes):
             if live:
                 self._cancel_queue_timer()  # a job runs; its end moves the queue
@@ -599,7 +593,7 @@ class SteamJobs(Part):
                 full = drive_letter(item.get("drive"))
                 found.append((str(item.get("appid")), full, "no_space", number(item.get("needed_gb"), None)))
         for appid in parse_appids(attrs.get("failed") or []):
-            if self._fail_codes.get(appid) == "drive_unavailable":
+            if self.progress.fail_reasons.get(appid) == "drive_unavailable":
                 size = known_game_bytes(self.hass, appid)
                 found.append((appid, star, "drive_unavailable", needed_gb(size) if size else None))
         plan: dict[str, Overflow] = {}
@@ -1000,9 +994,7 @@ class SteamJobs(Part):
     # --- automatic updates -----------------------------------------------------------------
 
     @callback
-    def _on_check_done(self, event: Event) -> None:
-        if event.data.get("pc", "") != self.names.pc_name:
-            return  # another PC's check
+    def _on_check_done(self) -> None:
         start_task(self.hass, self._entry, self.async_auto_update(), "auto update")
 
     def auto_given_up(self) -> set[str]:
@@ -1090,7 +1082,7 @@ class SteamJobs(Part):
             return {"sent": False, "reason": "invalid_appid"}
         now = dt_util.utcnow()
         last = self._uninstall_sent.get(appid)
-        if last is not None and now - last < UNINSTALL_GUARD:
+        if last is not None and now - last < REPEAT_GUARD:
             _LOGGER.info("Uninstall %s ignored, sent %s s ago", appid, int((now - last).total_seconds()))
             return {"sent": False, "reason": "already_sent"}
         self._uninstall_sent[appid] = now
@@ -1156,7 +1148,7 @@ class SteamJobs(Part):
             return {"sent": False, "reason": reason}
         now = dt_util.utcnow()
         last = self._move_sent.get(appid)
-        if last is not None and now - last < UNINSTALL_GUARD:
+        if last is not None and now - last < REPEAT_GUARD:
             _LOGGER.info("Move of %s ignored, sent %s s ago", appid, int((now - last).total_seconds()))
             return {"sent": False, "reason": "already_sent"}
         self._move_sent[appid] = now

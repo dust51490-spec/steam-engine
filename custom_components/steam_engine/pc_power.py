@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfDataRate
+from homeassistant.const import STATE_UNAVAILABLE, UnitOfDataRate
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import (
@@ -60,11 +60,12 @@ from .push import TAG_AUTO_OFF_REMINDER, TAG_PC_IDLE, TAG_PC_LOCK, send_push
 from .steam_progress import SteamProgress
 from .stream import PcStream
 from .texts import Texts
+from .values import NOT_KNOWN
 
 _LOGGER = logging.getLogger(__name__)
 
 TICK = timedelta(seconds=30)
-BAD_STATES = (STATE_UNKNOWN, STATE_UNAVAILABLE, "none", "")
+BAD_STATES = (*NOT_KNOWN, "none", "")
 
 # Start type. Safety margins, not settings.
 OFF_CONFIRM = timedelta(minutes=2)  # off this long = PC is off
@@ -466,7 +467,7 @@ class PcPower(Part):
         if last_input is None or self._prompted_input == last_input:
             return
         game = self._state(self.agent.game_running)
-        game_free = game is None or game.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) or self._off_for(
+        game_free = game is None or game.state in NOT_KNOWN or self._off_for(
             self.agent.game_running, self.prompt[CONF_AFTER_GAME_MINUTES], now
         )
         prompt_minutes = self.prompt[CONF_PROMPT_AFTER_MINUTES]
@@ -851,7 +852,7 @@ class PcPower(Part):
             if wait_for_state:
                 return self._is(wait_for_entity, wait_for_state)
             extra = self._state(wait_for_entity)
-            return extra is not None and extra.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE)
+            return extra is not None and extra.state not in NOT_KNOWN
 
         async def wake_if_went_off() -> None:
             # Right after a shutdown the PC still counts as on for up to 90 s: wake it once it is off.

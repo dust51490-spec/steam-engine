@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
@@ -25,6 +25,7 @@ from .const import CONF_REACHABLE_ENTITY, DOMAIN, SECTION_PC
 from .parts import Part
 from .pc import UNNAMED, UNNAMED_PC, PcNames
 from .push import several_pcs
+from .values import NOT_KNOWN
 
 if TYPE_CHECKING:
     from .agent_entities import AgentEntities
@@ -129,9 +130,9 @@ class SteamEngineIssues(Part):
         if agent is None or agent.state == STATE_ON:
             set_issue(self.hass, ISSUE_AGENT_DOWN, False, names=self.names)
             return
-        if agent.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        if agent.state in NOT_KNOWN:
             return  # HA's MQTT connection is down: nothing known about the agent
-        if reachable is not None and reachable.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        if reachable is not None and reachable.state in NOT_KNOWN:
             return
         if reachable is not None and reachable.state == STATE_ON:
             # Reachable, the agent off: down once both have been so for AGENT_DOWN_AFTER

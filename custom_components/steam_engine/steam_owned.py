@@ -15,7 +15,6 @@ from typing import Any
 import aiohttp
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 
@@ -39,6 +38,7 @@ from .steam_api import SteamUnreachable, async_get_owned
 from .steam_events import EVENT_PURCHASED, fire, game
 from .steam_jobs import SteamJobs
 from .texts import Texts
+from .values import NOT_KNOWN, known_name
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +84,17 @@ class SteamOwned(Part):
         self.missing: list[dict[str, str]] = []  # owned, not installed: [{appid, name}] by name
         self.owned: list[str] = []
         self.new: list[str] = []
+
+    # --- game names (for the sensors, pushes and events of all parts) -----------------------
+
+    def name_source(self) -> list[dict[str, Any]]:
+        """The games whose names are known: the installed ones and the owned, not installed ones."""
+        return (library_games(self.hass, self.agent) or []) + list(self.missing)
+
+    def game_name(self, appid: Any, source: list[dict[str, Any]] | None = None) -> str:
+        """A game's name (from source, by default name_source()), else "Game <appid>"."""
+        found = known_name(self.name_source() if source is None else source, appid)
+        return found or self.tx("game_fallback", appid=appid)
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -131,7 +142,7 @@ class SteamOwned(Part):
         """The PC reported a changed library (e.g. uninstalled in the Steam client): compare at once.
         Only a changed set of games counts, not their sizes or play times."""
         old, new = event.data["old_state"], event.data["new_state"]
-        if new is None or new.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if new is None or new.state in NOT_KNOWN:
             return
         if _appids(old) == _appids(new):
             return

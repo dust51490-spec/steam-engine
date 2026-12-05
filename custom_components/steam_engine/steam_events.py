@@ -37,11 +37,9 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import protocol
-from .agent_entities import library_games
 from .parts import Part
 from .pc import UNNAMED, PcNames
-from .texts import Texts
-from .values import id_list, known_name
+from .values import id_list
 
 if TYPE_CHECKING:  # these import fire() from here
     from .agent_entities import AgentEntities
@@ -91,7 +89,6 @@ class SteamEvents(Part):
         self.progress = progress
         self.jobs = jobs
         self.owned = owned
-        self._reasons: dict[str, str] = {}  # reason code of each game of the running job that failed
 
     @callback
     def async_start(self) -> None:
@@ -100,8 +97,7 @@ class SteamEvents(Part):
         self._unsubs.append(async_track_state_change_event(self.hass, [self.own.current_game], self._on_game))
 
     def _name(self, appid: str) -> str:
-        games = (library_games(self.hass, self.agent) or []) + list(self.owned.missing)
-        return known_name(games, appid) or Texts(self.hass)("game_fallback", appid=appid)
+        return self.owned.game_name(appid)
 
     def _games(self, appids: Any) -> list[dict[str, str]]:
         return [game(i, self._name(i)) for i in id_list(appids)]
@@ -113,14 +109,10 @@ class SteamEvents(Part):
         if not live:
             return
         state = new.state
-        if state == protocol.ERROR and new.attributes.get("appid") is not None:
-            self._reasons[str(new.attributes["appid"])] = str(new.attributes.get("reason_code") or "")
         # An end that is news after another end (e.g. one read again just before) is a new end
         if old is not None and old.state == state and state not in protocol.ENDED:
             return
-        if state == protocol.STARTED:
-            self._reasons = {}
-        elif state in protocol.FINISHED:
+        if state in protocol.FINISHED:
             self._done(state, new.attributes)
         elif state == protocol.ABORTED:
             open_ids = list(dict.fromkeys(self.jobs.job + self.jobs.queue))
@@ -151,7 +143,7 @@ class SteamEvents(Part):
             "installed": self._games([i for i in ok_ids if i in new_ids]),
             "updated": self._games([i for i in ok_ids if i not in new_ids]),
             "failed": [
-                {**g, "reason": self._reasons.get(g["appid"]) or job_code} for g in self._games(attrs.get("failed"))
+                {**g, "reason": self.progress.fail_reasons.get(g["appid"]) or job_code} for g in self._games(attrs.get("failed"))
             ],
             "no_space": no_space,
             "in_client": self._games(attrs.get("skipped")),

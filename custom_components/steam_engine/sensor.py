@@ -7,14 +7,13 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.util import dt as dt_util
 
-from .agent_entities import AgentEntities, library_games
+from .agent_entities import AgentEntities
 from .const import (
     ENTITY_CURRENT_GAME,
     ENTITY_DOWNLOAD_PROGRESS,
@@ -39,8 +38,7 @@ from .steam_jobs import SteamJobs
 from .steam_owned import SteamOwned
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
-from .texts import Texts
-from .values import known_name
+from .values import NOT_KNOWN
 
 
 async def async_setup_entry(
@@ -169,7 +167,7 @@ class SteamLastAnswerSensor(_SourceSensor[SteamUpdates], RestoreEntity):
 
     async def async_added_to_hass(self) -> None:
         last = await self.async_get_last_state()
-        if last is not None and last.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+        if last is not None and last.state not in NOT_KNOWN:
             self._source.restore(None, dt_util.parse_datetime(last.state))
         await super().async_added_to_hass()
 
@@ -313,7 +311,7 @@ class SteamCurrentGameSensor(SteamEngineEntity, SensorEntity, RestoreEntity):
 
     def _running_appid(self) -> str:
         state = self.hass.states.get(self._agent.game_running)
-        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        if state is None or state.state in NOT_KNOWN:
             # Tells nothing (HA's MQTT connection is down or reconnecting, presence.py): the game
             # shown keeps running, with its start, unless the agent is known to be gone (PC off)
             online = self.hass.states.get(self._agent.agent_online)
@@ -324,8 +322,7 @@ class SteamCurrentGameSensor(SteamEngineEntity, SensorEntity, RestoreEntity):
         return "" if appid in ("", "0") else appid
 
     def _name(self, appid: str) -> str:
-        games = (library_games(self.hass, self._agent) or []) + self._owned.missing
-        return known_name(games, appid) or Texts(self.hass)("game_fallback", appid=appid)
+        return self._owned.game_name(appid)
 
     def _picture(self, appid: str) -> str:
         images = self._images.get(appid)

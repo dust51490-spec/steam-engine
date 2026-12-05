@@ -21,7 +21,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
@@ -31,8 +31,8 @@ from .agent_entities import AgentEntities
 from .const import BUSY_STALL_LIMIT
 from .parts import Part
 from .presence import PcPresence
+from .values import NOT_KNOWN
 
-NOT_FROM = (STATE_UNKNOWN, STATE_UNAVAILABLE)
 REPLAY_HOLD = timedelta(minutes=10)  # longer than the PC's silence between two games of a job
 
 # (old state, new state, live)
@@ -60,7 +60,7 @@ def _progress_time(old: State | None, new: State | None) -> datetime | None:
     A new state or new progress attributes count. Only end states are retained, so after a restart
     of HA or an MQTT reconnect the first state of a running job follows an old end state: that is no
     progress of its own, the PC's time of the last progress is taken instead."""
-    if new is None or new.state in NOT_FROM:
+    if new is None or new.state in NOT_KNOWN:
         return None
     now = dt_util.utcnow()
     if new.state == protocol.STARTED:
@@ -100,6 +100,8 @@ class SteamProgress(Part):
         # (steam_jobs.py sets job_id and keeps both)
         self.job_id = ""
         self.end_id = ""
+        # Reason code of each game of the running job that failed (error messages since its start)
+        self.fail_reasons: dict[str, str] = {}
         self._rewritten = False  # the job state shown came from unavailable (HA's MQTT cache)
         self._hold_until: datetime | None = None
         self._timer_due: datetime | None = None
@@ -169,17 +171,27 @@ class SteamProgress(Part):
                 progress_at = _progress_time(old, new)
                 if progress_at is not None:
                     self.last_progress = progress_at
+                self._note_failure(old, new)
             if new is not None:
                 for listener in list(self._job_listeners):
                     listener(old, new, live)
         self._evaluate()
+
+    def _note_failure(self, old: State | None, new: State | None) -> None:
+        """Keeps fail_reasons: empty at the start of a job, one entry per error message."""
+        if new is None:
+            return
+        if new.state == protocol.STARTED and (old is None or old.state != protocol.STARTED):
+            self.fail_reasons = {}
+        elif new.state == protocol.ERROR and new.attributes.get("appid") is not None:
+            self.fail_reasons[str(new.attributes["appid"])] = str(new.attributes.get("reason_code") or "")
 
     def _live(self, old: State | None, new: State | None) -> bool:
         """Whether this change of the job state is news from the PC; sets the hold of a job seen
         running (module docstring)."""
         rewritten, self._rewritten = self._rewritten, old is not None and old.state == STATE_UNAVAILABLE
         was_active = old is not None and protocol.job_active(old.state, old.attributes)
-        if new is None or new.state in NOT_FROM:
+        if new is None or new.state in NOT_KNOWN:
             if was_active and new is not None and new.state == STATE_UNAVAILABLE:
                 self._hold_until = dt_util.utcnow() + REPLAY_HOLD  # HA's MQTT connection is down
             return False
@@ -189,7 +201,7 @@ class SteamProgress(Part):
                 return False
             self._hold_until = None
             return True
-        read_again = old is None or old.state in NOT_FROM or (rewritten and was_active)
+        read_again = old is None or old.state in NOT_KNOWN or (rewritten and was_active)
         news = self._end_news(new, read_again) if new.state in protocol.ENDED else not read_again
         if not news:
             if was_active:
@@ -272,7 +284,7 @@ class SteamProgress(Part):
         )
         if busy != self.busy:
             self.busy_since = now
-        valid = status is not None and status.state not in NOT_FROM
+        valid = status is not None and status.state not in NOT_KNOWN
         self.busy, self.job_running, self.percent = busy, job_running, _percent(status) if valid else 0
         self._notify_listeners()
 
