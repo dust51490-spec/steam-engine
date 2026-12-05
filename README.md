@@ -362,6 +362,10 @@ it works on the PC: [PROTOCOL.md](PROTOCOL.md), *Move*.
 Games with their own launcher or anti-cheat (e.g. the EA app for Battlefield) may have to be told
 the new place in that launcher (or repair the game there) after a move; this is not tested.
 
+**Install new purchases automatically** (*Steam* section of the settings, off by default): games
+newly bought on Steam are installed by themselves, inside the active hours if they are set. It needs
+the Steam Web API key and the Steam ID. Off, the purchase push asks, with a button to install.
+
 **Overflow drive** (*Steam* section of the settings, *None* by default, set per PC): a drive the PC
 reports (with its kind, free space and *new library* for a drive without a Steam library; the drive
 of the default library is marked *default library, no effect*; a drive stored before stays in the
@@ -567,7 +571,6 @@ From the integration:
 | `sensor.steam_engine_pc_state` | The PC with what is on its way: `off`, `starting` (from the press of the wake entity until the PC is on, at most 3 min), `on`, `shutting_down` (from a press of the agent's shutdown button until the PC is off, at most 3 min), `restarting` (from a press of its restart button until the agent is back, at most 5 min). For dashboards: the PC switch only turns on once the PC reports |
 | `switch.steam_engine_auto_off` | Main switch for auto off and the idle prompt |
 | `switch.steam_engine_woken_by_automation` | Set when the integration woke the PC; only then auto off applies. Reset when the PC is off for two minutes or someone uses it |
-| `switch.steam_engine_install_new_purchases` | Install new purchases at once |
 | `binary_sensor.steam_engine_safe_to_shut_down` | PC is idle and nothing needs it (attributes `safe_since`, `off_at`: planned shutdown) |
 | `binary_sensor.steam_engine_steam_busy` | Steam downloads or installs: a job of the integration runs (also between two of its games) or is being handed over, or the Steam client downloads by itself |
 | `binary_sensor.steam_engine_busy_by_plugin` | A plugin or a stream keeps the PC busy: a stream while it is connected and for 2 min after it ended (attributes `busy_by`: the plugins' names and the stream; `stream`: whether a stream keeps the PC on) |
@@ -715,9 +718,8 @@ danger). From top to bottom:
   - **History** (`history`): the last 10 installs, updates and uninstalls the PC recorded, newest
     first, each with what happened (a coloured tag), date and time, the build change of an update and
     whether Steam Engine or the Steam client did it.
-  - **Owned** (`not_installed`): each game with *Install*, new purchases marked, and the switch
-    *Install new purchases automatically* at the top. Without a Steam Web API key and Steam ID it
-    shows a hint to the settings instead.
+  - **Owned** (`not_installed`): each game with *Install*, new purchases marked. Without a Steam
+    Web API key and Steam ID it shows a hint to the settings instead.
 
 Texts follow the language of your Home Assistant user (English and German), numbers and dates its
 locale. Colours come from the theme, so light and dark themes both work.
@@ -947,10 +949,6 @@ views:
               {% else -%}
               No updates.
               {%- endfor %}
-          - type: tile
-            entity: switch.steam_engine_install_new_purchases
-            grid_options:
-              columns: full
       - type: grid
         cards:
           - type: heading

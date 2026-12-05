@@ -185,7 +185,6 @@ export const TEXTS = {
     action_install_for: 'Install {name}',
     action_dismiss: 'Dismiss',
     cancel: 'Cancel',
-    auto_purchases: 'Install new purchases automatically',
     last_played: 'last played {date}',
     never_played: 'never played',
     drive_unavailable: 'drive not available',
@@ -476,7 +475,6 @@ export const TEXTS = {
     action_install_for: '{name} installieren',
     action_dismiss: 'Schließen',
     cancel: 'Abbrechen',
-    auto_purchases: 'Neukäufe automatisch laden',
     last_played: 'zuletzt {date}',
     never_played: 'nie gespielt',
     drive_unavailable: 'Laufwerk nicht verfügbar',
@@ -1648,7 +1646,6 @@ export function buildModel(states, ids, timeZone = '', images = null) {
   if (current && current.name) names.set(current.appid, current.name);
   const pc = st(own.pc);
   const pcState = st(own.pc_state);
-  const purchases = st(own.auto_install_purchases);
   const isOn = (id) => {
     const s = st(id);
     return !!s && s.state === 'on';
@@ -1718,9 +1715,6 @@ export function buildModel(states, ids, timeZone = '', images = null) {
     moveResult: moveResultOf(st(own.download_progress)),
     current,
     playing: current ? current.appid : '',
-    purchasesEntity: own.auto_install_purchases || '',
-    purchasesOn: !!purchases && purchases.state === 'on',
-    purchasesKnown: !!purchases,
     free: freeSpace(st(agent.library_free)),
     names,
     images: imageMap,
@@ -1749,7 +1743,7 @@ export function watchedIds(ids) {
   const agent = (ids && ids.agent) || {};
   return [
     own.pc, own.pc_state, own.updates, own.not_installed, own.download_progress, own.current_game,
-    own.auto_install_purchases, own.steam_busy, agent.library, agent.install_status, agent.library_free,
+    own.steam_busy, agent.library, agent.install_status, agent.library_free,
     agent.agent_online, agent.steam_downloading, agent.game_running, agent.restart_button,
     agent.lock_button, own.auto_off_enabled, own.safe_to_shut_down, own.plugin_busy,
     agent.steam_running, agent.last_input, agent.network, agent.history, agent.shutdown_button,
@@ -2624,7 +2618,6 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 
 /* tiles and rows */
 .tile { background: var(--se-surface); border-radius: var(--se-r-lg); padding: 10px; }
-.tile.slim { padding: 4px 4px 4px 10px; }
 .trow { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .bub {
   position: relative; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
@@ -3431,19 +3424,14 @@ const TILES = {
   notInstalled(view) {
     const { lang, m } = view;
     if (!m.notInstalled.known) return hint(t(lang, 'no_api_key'));
-    const toolbar = m.purchasesKnown
-      ? `<div class="tile slim"><div class="trow">${bubble('blue', 'mdi:cart-arrow-down')}
-        <div class="info"><div class="p wrap" aria-hidden="true">${escapeHtml(t(lang, 'auto_purchases'))}</div></div>
-        ${switchButton(view, 'purchases', 'all', m.purchasesOn, t(lang, 'auto_purchases'), t(lang, 'auto_purchases'))}</div></div>`
-      : '';
-    if (!m.notInstalled.games.length) return `${toolbar}${hint(t(lang, 'nothing_missing'))}`;
+    if (!m.notInstalled.games.length) return hint(t(lang, 'nothing_missing'));
     const rows = m.notInstalled.games.map((game) => {
       const name = entryName(lang, m, game);
       const actions = rowActionsFor(view, 'not_installed', game);
       const controls = actions.install ? [iconButton(view, 'install', game.appid, name, 'action_install', 'mdi:download')] : [];
       return gameRow(view, 'not_installed', game, name, [], controls);
     });
-    return `${toolbar}<ul class="list">${rows.join('')}</ul>`;
+    return `<ul class="list">${rows.join('')}</ul>`;
   },
 
   free(view) {
@@ -3874,13 +3862,8 @@ const LIBRARY = {
   notInstalled(view) {
     const { lang, m } = view;
     if (!m.notInstalled.known) return hint(t(lang, 'no_api_key'));
-    const toolbar = m.purchasesKnown
-      ? `<div class="tile slim" data-k="pur"><div class="trow">${bubble('blue', 'mdi:cart-arrow-down')}
-        <div class="info"><div class="p wrap" aria-hidden="true">${escapeHtml(t(lang, 'auto_purchases'))}</div></div>
-        ${switchButton(view, 'purchases', 'all', m.purchasesOn, t(lang, 'auto_purchases'), t(lang, 'auto_purchases'))}</div></div>`
-      : '';
-    if (!m.notInstalled.games.length) return `${toolbar}${hint(t(lang, 'nothing_missing'))}`;
-    return `${toolbar}${LIBRARY.grid(view, 'not_installed', m.notInstalled.games)}`;
+    if (!m.notInstalled.games.length) return hint(t(lang, 'nothing_missing'));
+    return LIBRARY.grid(view, 'not_installed', m.notInstalled.games);
   },
 
   sheet(view, d, actions) {
@@ -4798,8 +4781,6 @@ function defineElements() {
         case 'check':
           this._run('check', 'check', 'refresh', {}, []);
           break;
-        case 'purchases':
-          if (m) this._switchEntity('purchases:all', m.purchasesEntity, target.getAttribute('aria-checked') !== 'true', 'auto_purchases');
           break;
         case 'auto_off':
           if (m) this._switchEntity('auto_off:all', m.autoOffEntity, target.getAttribute('aria-checked') !== 'true', 'auto_off');
@@ -5060,7 +5041,7 @@ function defineElements() {
       if (failed) this._addMessage('error', t(this._lang, failed));
     }
 
-    /** Switches one of the integration's own switches (new purchases, auto off); the switch shows
+    /** Switches one of the integration's own switches (auto off); the switch shows
      * the new state once Home Assistant reports it. */
     async _switchEntity(key, entityId, on, labelKey) {
       if (!entityId || !this._hass || this._busy.has(key)) return;

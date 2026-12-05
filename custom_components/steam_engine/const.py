@@ -16,7 +16,6 @@ ENTITY_PC = UNNAMED.own_entity_id("switch", "pc")
 ENTITY_PC_STATE = UNNAMED.own_entity_id("sensor", "pc_state")
 ENTITY_AUTO_OFF_ENABLED = UNNAMED.own_entity_id("switch", "auto_off")
 ENTITY_WOKEN_BY_AUTOMATION = UNNAMED.own_entity_id("switch", "woken_by_automation")
-ENTITY_AUTO_INSTALL_PURCHASES = UNNAMED.own_entity_id("switch", "install_new_purchases")
 SAFE_SENSOR_ENTITY_ID = UNNAMED.own_entity_id("binary_sensor", "safe_to_shut_down")
 ENTITY_STEAM_BUSY = UNNAMED.own_entity_id("binary_sensor", "steam_busy")
 ENTITY_PLUGIN_BUSY = UNNAMED.own_entity_id("binary_sensor", "busy_by_plugin")
@@ -41,7 +40,6 @@ KEY_PC = "pc"
 KEY_PC_STATE = "pc_state"
 KEY_AUTO_OFF_ENABLED = "auto_off_enabled"
 KEY_WOKEN_BY_AUTOMATION = "woken_by_automation"
-KEY_AUTO_INSTALL_PURCHASES = "auto_install_purchases"
 KEY_AUTO_UPDATE_PICKED = "auto_update_picked_game"
 KEY_SAFE_TO_SHUT_DOWN = "safe_to_shut_down"
 KEY_STEAM_BUSY = "steam_busy"
@@ -152,6 +150,9 @@ CONF_STEAM_LINK = "link"
 CONF_STALLED_MINUTES = "stalled_minutes"
 CONF_API_KEY = "api_key"
 CONF_STEAM_ID = "steam_id"
+# New purchases are installed by themselves (steam_owned.py), inside the active hours; off: the
+# purchase push asks
+CONF_INSTALL_PURCHASES = "install_new_purchases"
 # Overflow drive (steam_jobs.py): a lower-case drive letter ("e"), "" for none. A new purchase
 # installed by itself (or by the button of the purchase push) that finds no space on the default
 # drive, or finds it not there, goes there once instead. CHOICE_NONE stands for "" in the form.
@@ -226,6 +227,7 @@ DEFAULT_OPTIONS: dict[str, dict] = {
         CONF_STALLED_MINUTES: 20,
         CONF_API_KEY: "",
         CONF_STEAM_ID: "",
+        CONF_INSTALL_PURCHASES: False,
         CONF_OVERFLOW_DRIVE: "",
     },
     SECTION_ACTIVE_HOURS: {

@@ -19,7 +19,6 @@ OWN_ENTITY_IDS = {
     "ENTITY_PC_STATE": "sensor.steam_engine_pc_state",
     "ENTITY_AUTO_OFF_ENABLED": "switch.steam_engine_auto_off",
     "ENTITY_WOKEN_BY_AUTOMATION": "switch.steam_engine_woken_by_automation",
-    "ENTITY_AUTO_INSTALL_PURCHASES": "switch.steam_engine_install_new_purchases",
     "SAFE_SENSOR_ENTITY_ID": "binary_sensor.steam_engine_safe_to_shut_down",
     "ENTITY_STEAM_BUSY": "binary_sensor.steam_engine_steam_busy",
     "ENTITY_PLUGIN_BUSY": "binary_sensor.steam_engine_busy_by_plugin",

@@ -4,6 +4,9 @@
 
 ### Changes
 
+- *Install new purchases automatically* is a setting in the *Steam* section of the settings now
+  (off by default) instead of the switch `switch.steam_engine_install_new_purchases`, which is
+  gone; the card no longer shows it.
 - The event `steam_engine_images_updated` now has `pc`, like every other event.
 - The PC's uninstall also clears the retained `steam/agent/config` and `steam/launch_pending`.
 - `settings.psd1` is read for `MqttHost`, `MqttPort` and `PcName` only; other keys are ignored.

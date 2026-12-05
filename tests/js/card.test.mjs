@@ -262,7 +262,7 @@ test('the model reads the entity IDs given by steam_engine/entities', () => {
   const ids = {
     entities: {
       pc: 'switch.my_pc', updates: 'sensor.u', not_installed: 'sensor.n', download_progress: 'sensor.p',
-      current_game: 'sensor.c', auto_install_purchases: 'switch.buy', pc_state: 'sensor.pcs',
+      current_game: 'sensor.c', pc_state: 'sensor.pcs',
     },
     agent: { library: 'sensor.lib', install_status: 'sensor.job', library_free: 'sensor.free' },
   };
@@ -289,8 +289,6 @@ test('the model reads the entity IDs given by steam_engine/entities', () => {
   assert.equal(model.playing, '1');
   assert.equal(model.checkRunning, true);
   assert.deepEqual([...model.open], ['5']);
-  assert.equal(model.purchasesEntity, 'switch.buy');
-  assert.equal(model.purchasesOn, false);
   assert.equal(model.free.free, 120.5);
   // Drives without a library are kept apart (the install dialog offers them, the tab Space shows
   // them muted); bus and media in lower case, an unknown media is ''
@@ -342,7 +340,6 @@ test('the model reads the entity IDs given by steam_engine/entities', () => {
   assert.equal(empty.pcPhase, '');
   assert.equal(empty.library, null);
   assert.equal(empty.free, null);
-  assert.equal(empty.purchasesKnown, false);
   assert.equal(empty.autoOffKnown, false);
   assert.equal(empty.steamRunning, null);
   assert.equal(empty.safe, null);

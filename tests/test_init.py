@@ -30,7 +30,6 @@ from custom_components.steam_engine.steam_api import OWNED_URL
 from custom_components.steam_engine.steam_events import EVENT_PURCHASED
 from custom_components.steam_engine.const import (
     DOMAIN,
-    ENTITY_AUTO_INSTALL_PURCHASES,
     ENTITY_AUTO_UPDATE_PICKED,
     ENTITY_CURRENT_GAME,
     ENTITY_GAME_TO_INSTALL,
@@ -429,11 +428,15 @@ def _owned(*appids: str) -> dict:
     return {"response": {"game_count": len(appids), "games": [{"appid": int(a), "name": f"Game {a}"} for a in appids]}}
 
 
-def _account(steam_id: str) -> dict[str, dict]:
+def _account(steam_id: str, install_purchases: bool = False) -> dict[str, dict]:
     return merged_options(
         {
             const.SECTION_NOTIFY: {const.CONF_NOTIFY_SERVICE: "phone"},
-            const.SECTION_STEAM: {const.CONF_API_KEY: "KEY", const.CONF_STEAM_ID: steam_id},
+            const.SECTION_STEAM: {
+                const.CONF_API_KEY: "KEY",
+                const.CONF_STEAM_ID: steam_id,
+                const.CONF_INSTALL_PURCHASES: install_purchases,
+            },
         }
     )
 
@@ -452,16 +455,15 @@ async def test_another_steam_account_brings_no_purchases(
     purchased = async_capture_events(hass, EVENT_PURCHASED)
     aioclient_mock.get(OWNED_URL, json=_owned("10", "60", "70"))
     hass.states.async_set(LIBRARY, str(len(GAMES)), {"games": GAMES})
-    entry = MockConfigEntry(domain=DOMAIN, data={}, options=_account(STEAM_ID))
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=_account(STEAM_ID, install_purchases=True))
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.runtime_data.owned.owned == ["10", "60", "70"]
-    await hass.services.async_call("switch", "turn_on", {ATTR_ENTITY_ID: ENTITY_AUTO_INSTALL_PURCHASES}, blocking=True)
 
     aioclient_mock.clear_requests()
     aioclient_mock.get(OWNED_URL, json=_owned("10", "80", "90"))
-    hass.config_entries.async_update_entry(entry, options=_account(OTHER_STEAM_ID))
+    hass.config_entries.async_update_entry(entry, options=_account(OTHER_STEAM_ID, install_purchases=True))
     await hass.async_block_till_done(wait_background_tasks=True)
     owned = entry.runtime_data.owned
     assert owned.steam_id == OTHER_STEAM_ID
@@ -472,10 +474,11 @@ async def test_another_steam_account_brings_no_purchases(
     assert _purchase_pushes(pushes) == []
     assert entry.runtime_data.jobs.job == []
     assert entry.runtime_data.jobs.purchased == []
-    assert hass.states.get(ENTITY_AUTO_INSTALL_PURCHASES).state == "on"
 
-    # A purchase of the new account is one (pushed only: the switch is off now)
-    await hass.services.async_call("switch", "turn_off", {ATTR_ENTITY_ID: ENTITY_AUTO_INSTALL_PURCHASES}, blocking=True)
+    # A purchase of the new account is one (pushed only: the setting is off now)
+    hass.config_entries.async_update_entry(entry, options=_account(OTHER_STEAM_ID))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.owned.install_purchases is False
     aioclient_mock.clear_requests()
     aioclient_mock.get(OWNED_URL, json=_owned("10", "80", "90", "95"))
     await hass.services.async_call(DOMAIN, "check_owned", {}, blocking=True, return_response=True)

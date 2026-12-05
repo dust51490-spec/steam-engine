@@ -1,4 +1,4 @@
-"""Switches: the PC, auto off, wake flag, new purchases and auto update of the picked game."""
+"""Switches: the PC, auto off, wake flag and auto update of the picked game."""
 
 from __future__ import annotations
 
@@ -14,12 +14,10 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
     DOMAIN,
-    ENTITY_AUTO_INSTALL_PURCHASES,
     ENTITY_AUTO_OFF_ENABLED,
     ENTITY_AUTO_UPDATE_PICKED,
     ENTITY_PC,
     ENTITY_WOKEN_BY_AUTOMATION,
-    KEY_AUTO_INSTALL_PURCHASES,
     KEY_AUTO_OFF_ENABLED,
     KEY_AUTO_UPDATE_PICKED,
     KEY_PC,
@@ -39,7 +37,6 @@ async def async_setup_entry(
             PcSwitch(entry, entry.runtime_data.power),
             StoredSwitch(entry, KEY_AUTO_OFF_ENABLED, ENTITY_AUTO_OFF_ENABLED, "mdi:power-sleep"),
             StoredSwitch(entry, KEY_WOKEN_BY_AUTOMATION, ENTITY_WOKEN_BY_AUTOMATION, "mdi:alarm"),
-            StoredSwitch(entry, KEY_AUTO_INSTALL_PURCHASES, ENTITY_AUTO_INSTALL_PURCHASES, "mdi:cart-arrow-down"),
             AutoUpdatePickedSwitch(entry, entry.runtime_data.choice, entry.runtime_data.jobs),
         ]
     )
@@ -80,7 +77,6 @@ class PcSwitch(SteamEngineEntity, SwitchEntity):
 class StoredSwitch(SteamEngineEntity, SwitchEntity, RestoreEntity):
     """A plain on/off setting that survives restarts; it starts off on the very first start.
 
-    - auto_install_purchases: games bought on Steam are installed at once (read by steam_owned.py)
     - auto_off_enabled: main switch for auto off, idle prompt and reminder (pc_power.py)
     - woken_by_automation: set by every wake path, allows auto off; pc_power.py resets it
     """

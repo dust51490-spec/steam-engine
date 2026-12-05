@@ -35,6 +35,7 @@ from .const import (
     CONF_AFTER_DOWNLOAD_MINUTES,
     CONF_AFTER_GAME_MINUTES,
     CONF_API_KEY,
+    CONF_INSTALL_PURCHASES,
     CONF_APP_SOURCE,
     CONF_CHECK_EVERY_HOURS,
     CONF_IDLE_MINUTES,
@@ -268,6 +269,9 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                                 _text(CONF_STEAM_ID, steam[CONF_STEAM_ID]),
                             ]
                         ),
+                        vol.Required(
+                            CONF_INSTALL_PURCHASES, default=bool(steam[CONF_INSTALL_PURCHASES])
+                        ): BooleanSelector(),
                         vol.Required(
                             CONF_OVERFLOW_DRIVE, default=steam[CONF_OVERFLOW_DRIVE] or CHOICE_NONE
                         ): SelectSelector(

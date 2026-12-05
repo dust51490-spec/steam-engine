@@ -82,6 +82,7 @@
               "link": "Link on tap",
               "api_key": "Steam Web API key",
               "steam_id": "Steam ID",
+              "install_new_purchases": "Install new purchases automatically",
               "overflow_drive": "Overflow drive"
             },
             "data_description": {
@@ -90,6 +91,7 @@
               "link": "Dashboard path opened when a Steam push is tapped.",
               "api_key": "Key from steamcommunity.com/dev/apikey. Used to list your owned games (not installed, new purchases).",
               "steam_id": "SteamID64 (17 digits, starts with 7656), the address of your Steam profile, or the name from its custom profile URL (steamcommunity.com/id/yourname). Saved as SteamID64.",
+              "install_new_purchases": "Games newly bought on Steam are installed by themselves, inside the active hours if they are set. Needs the API key and the Steam ID. Off: the purchase push asks, with a button to install.",
               "overflow_drive": "Only for new purchases installed by themselves or with the button of the purchase push: when the default Steam library (the star in Steam's storage settings) has no space for the game or its drive is not there, the game is installed here once instead, if it fits. The result push says so. A drive without a Steam library gets one. Games you install by hand never go here. The drive of the default library itself has no effect."
             }
           },
@@ -222,6 +224,7 @@
               "link": "Link on tap",
               "api_key": "Steam Web API key",
               "steam_id": "Steam ID",
+              "install_new_purchases": "Install new purchases automatically",
               "overflow_drive": "Overflow drive"
             },
             "data_description": {
@@ -230,6 +233,7 @@
               "link": "Dashboard path opened when a Steam push is tapped.",
               "api_key": "Key from steamcommunity.com/dev/apikey. Used to list your owned games (not installed, new purchases).",
               "steam_id": "SteamID64 (17 digits, starts with 7656), the address of your Steam profile, or the name from its custom profile URL (steamcommunity.com/id/yourname). Saved as SteamID64.",
+              "install_new_purchases": "Games newly bought on Steam are installed by themselves, inside the active hours if they are set. Needs the API key and the Steam ID. Off: the purchase push asks, with a button to install.",
               "overflow_drive": "Only for new purchases installed by themselves or with the button of the purchase push: when the default Steam library (the star in Steam's storage settings) has no space for the game or its drive is not there, the game is installed here once instead, if it fits. The result push says so. A drive without a Steam library gets one. Games you install by hand never go here. The drive of the default library itself has no effect."
             }
           },
@@ -379,6 +383,7 @@
               "link": "Link on tap",
               "api_key": "Steam Web API key",
               "steam_id": "Steam ID",
+              "install_new_purchases": "Install new purchases automatically",
               "overflow_drive": "Overflow drive"
             },
             "data_description": {
@@ -387,6 +392,7 @@
               "link": "Dashboard path opened when a Steam push is tapped.",
               "api_key": "Key from steamcommunity.com/dev/apikey. Used to list your owned games (not installed, new purchases).",
               "steam_id": "SteamID64 (17 digits, starts with 7656), the address of your Steam profile, or the name from its custom profile URL (steamcommunity.com/id/yourname). Saved as SteamID64.",
+              "install_new_purchases": "Games newly bought on Steam are installed by themselves, inside the active hours if they are set. Needs the API key and the Steam ID. Off: the purchase push asks, with a button to install.",
               "overflow_drive": "Only for new purchases installed by themselves or with the button of the purchase push: when the default Steam library (the star in Steam's storage settings) has no space for the game or its drive is not there, the game is installed here once instead, if it fits. The result push says so. A drive without a Steam library gets one. Games you install by hand never go here. The drive of the default library itself has no effect."
             }
           },
@@ -655,9 +661,6 @@
       },
       "woken_by_automation": {
         "name": "Woken by automation"
-      },
-      "auto_install_purchases": {
-        "name": "Install new purchases"
       },
       "auto_update_picked_game": {
         "name": "Auto-update picked game"

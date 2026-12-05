@@ -23,6 +23,7 @@ from .agent_entities import AgentEntities, library_games
 from .const import (
     DOMAIN,
     CONF_API_KEY,
+    CONF_INSTALL_PURCHASES,
     CONF_STEAM_ID,
     CONF_STEAM_LINK,
     PUSH_PURCHASES,
@@ -75,6 +76,8 @@ class SteamOwned(Part):
         self.jobs = jobs
         self.api_key: str = (options[SECTION_STEAM].get(CONF_API_KEY) or "").strip()
         self.steam_id: str = (options[SECTION_STEAM].get(CONF_STEAM_ID) or "").strip()
+        # New purchases are installed by themselves (setting of the Steam section)
+        self.install_purchases: bool = bool(options[SECTION_STEAM].get(CONF_INSTALL_PURCHASES))
         self.notify: dict[str, Any] = options[SECTION_NOTIFY]
         self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
         self._lock = asyncio.Lock()
@@ -191,13 +194,12 @@ class SteamOwned(Part):
         if new and not self._is_main():
             _LOGGER.debug("New purchases %s: reported by the main PC of this Steam account", new)
         elif new:
-            auto = self.hass.states.get(self.own.auto_install_purchases)
             fire(
                 self.hass,
                 EVENT_PURCHASED,
                 {
                     "games": [game(g["appid"], g["name"]) for g in missing if g["appid"] in new],
-                    "auto_install": auto is not None and auto.state == "on",
+                    "auto_install": self.install_purchases,
                 },
                 self.names,
             )
@@ -281,11 +283,10 @@ class SteamOwned(Part):
             start_task(self.hass, self._entry, self.jobs.async_install(appids, purchase=True), "install purchases from push")
 
     async def _report_purchases(self, new: list[str]) -> None:
-        """New purchases that are not installed. With the switch on, they are installed at once, or
-        at the next start of the active hours (steam_jobs.py)."""
+        """New purchases that are not installed. With "Install new purchases automatically" on, they
+        are installed at once, or at the next start of the active hours (steam_jobs.py)."""
         names = ", ".join(g["name"] for g in self.missing if g["appid"] in new)
-        auto = self.hass.states.get(self.own.auto_install_purchases)
-        if auto is not None and auto.state == "on":
+        if self.install_purchases:
             hours = self.jobs.hours
             if hours.is_open():
                 message = self.tx("purchase_auto", names=names)
