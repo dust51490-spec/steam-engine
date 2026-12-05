@@ -364,8 +364,8 @@ async def test_one_steam_account_on_two_pcs(hass: HomeAssistant, aioclient_mock:
     assert [c["topic"] for c in installs] == ["steam/pc/kinderpc/agent/command"]
     assert re.fullmatch(r"install:[0-9a-f]{8}:50,", installs[0]["payload"])  # with the job ID
     # A new purchase: it may go to the Kinder-PC's overflow drive (steam_jobs.py)
-    assert kids.runtime_data.jobs.purchased == ["50"]
-    assert first.runtime_data.jobs.purchased == []
+    assert kids.runtime_data.jobs.purchased == {"50"}
+    assert first.runtime_data.jobs.purchased == set()
 
     for item in (kids, first):
         assert await hass.config_entries.async_unload(item.entry_id)
@@ -474,7 +474,7 @@ async def test_another_steam_account_brings_no_purchases(
     assert purchased == []
     assert _purchase_pushes(pushes) == []
     assert entry.runtime_data.jobs.job == []
-    assert entry.runtime_data.jobs.purchased == []
+    assert entry.runtime_data.jobs.purchased == set()
 
     # A purchase of the new account is one (pushed only: the setting is off now)
     hass.config_entries.async_update_entry(entry, options=_account(OTHER_STEAM_ID))

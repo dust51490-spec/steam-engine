@@ -217,7 +217,7 @@ async def test_room_ask_yes_and_install_again(
     """Free up space -> the candidates -> asks, naming the game that waits -> uninstalls -> the
     game goes out again once the uninstall went well, as asked for by hand."""
     _entry, pushes, publishes = await _job_without_space(
-        hass, hass_storage, setup_entry, [NO_SPACE_40], lists={"targets": {"40": "f"}}
+        hass, hass_storage, setup_entry, [NO_SPACE_40], lists={"marks": {"40": {"target": "f"}}}
     )
 
     await _press(hass, "STEAM_ENGINE_ROOM_40")
@@ -309,7 +309,7 @@ async def test_move_a_game_and_install_again(
     space") -> the drives one fits on -> moved at once, without a question (it deletes nothing) ->
     the game without space goes out again once the move went well, the move's result push says so."""
     _entry, pushes, publishes = await _job_without_space(
-        hass, hass_storage, setup_entry, [NO_SPACE_40], lists={"targets": {"40": "f"}}
+        hass, hass_storage, setup_entry, [NO_SPACE_40], lists={"marks": {"40": {"target": "f"}}}
     )
 
     await _press(hass, "STEAM_ENGINE_MOVE_40")
@@ -416,7 +416,7 @@ async def test_move_buttons_of_an_old_push(
     """Buttons of an old copy of the push: a game not on the full drive, a move back onto it and a
     second tap while the move runs move nothing, and the running move still sends the game again."""
     _entry, pushes, publishes = await _job_without_space(
-        hass, hass_storage, setup_entry, [NO_SPACE_40], lists={"targets": {"40": "f"}}
+        hass, hass_storage, setup_entry, [NO_SPACE_40], lists={"marks": {"40": {"target": "f"}}}
     )
     await _press(hass, "STEAM_ENGINE_MOVETO_10_40_g")  # game 10 is on E:
     await _press(hass, "STEAM_ENGINE_MOVETO_20_40_f")  # onto the full drive itself

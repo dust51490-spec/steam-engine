@@ -68,7 +68,7 @@ async def test_no_space_goes_to_the_overflow_drive_once(
     not say "not enough space" and no push "not enough space" comes; the next result says where it
     went. No space on E: either: the push "not enough space" (saying so), not a third try."""
     entry, pushes, publishes = await _job_without_space(
-        hass, hass_storage, setup_entry, [NO_SPACE_40], options=_options(), lists={"purchased": ["40"]}
+        hass, hass_storage, setup_entry, [NO_SPACE_40], options=_options(), lists={"marks": {"40": {"purchase": True}}}
     )
     jobs = entry.runtime_data.jobs
     assert _installs(publishes) == ["install:40@e,"]
@@ -90,7 +90,7 @@ async def test_no_space_on_the_overflow_drive_either(
     hass: HomeAssistant, hass_storage: dict[str, Any], setup_entry: Setup
 ) -> None:
     entry, pushes, publishes = await _job_without_space(
-        hass, hass_storage, setup_entry, [NO_SPACE_40], options=_options(), lists={"purchased": ["40"]}
+        hass, hass_storage, setup_entry, [NO_SPACE_40], options=_options(), lists={"marks": {"40": {"purchase": True}}}
     )
     full_e = {"appid": "40", "needed_gb": 66, "free_gb": 30, "drive": "E:"}
     await _next_job_ends(hass, ["40"], no_space=[full_e])
@@ -112,7 +112,7 @@ async def test_overflow_try_that_does_not_install_says_why(
     """The try on the overflow drive is not started because a game ran: the result says why it went
     there and the note is kept; it then fails: the result says so again, then the note goes."""
     entry, pushes, _publishes = await _job_without_space(
-        hass, hass_storage, setup_entry, [NO_SPACE_40], options=_options(), lists={"purchased": ["40"]}
+        hass, hass_storage, setup_entry, [NO_SPACE_40], options=_options(), lists={"marks": {"40": {"purchase": True}}}
     )
     jobs = entry.runtime_data.jobs
     note = "Game 40 went to E: (HDD) (overflow drive) as there was no space on F: (SSD)."
@@ -141,7 +141,7 @@ async def test_overflow_drive_space_is_shared(
         no_space,
         options=_options(),
         sizes={"40": 450 * GB, "41": 450 * GB},
-        lists={"purchased": ["40", "41"]},
+        lists={"marks": {"40": {"purchase": True}, "41": {"purchase": True}}},
     )
     assert _installs(publishes) == ["install:40@e,"]
     assert entry.runtime_data.jobs.overflowed == {"40": Overflow("e", "F:", "no_space")}
@@ -155,11 +155,11 @@ async def test_overflow_drive_space_is_shared(
     ("overflow", "lists", "no_space"),
     [
         ("e", {}, NO_SPACE_40),  # asked for by hand
-        ("e", {"purchased": ["40"], "targets": {"40": "f"}}, NO_SPACE_40),  # with a target
-        ("e", {"purchased": ["40"]}, {**NO_SPACE_40, "needed_gb": 900}),  # does not fit on E: either
-        ("f", {"purchased": ["40"]}, NO_SPACE_40),  # the overflow drive is the full one
-        ("z", {"purchased": ["40"]}, NO_SPACE_40),  # the overflow drive is not there
-        ("", {"purchased": ["40"]}, NO_SPACE_40),  # no overflow drive
+        ("e", {"marks": {"40": {"purchase": True, "target": "f"}}}, NO_SPACE_40),  # with a target
+        ("e", {"marks": {"40": {"purchase": True}}}, {**NO_SPACE_40, "needed_gb": 900}),  # does not fit on E: either
+        ("f", {"marks": {"40": {"purchase": True}}}, NO_SPACE_40),  # the overflow drive is the full one
+        ("z", {"marks": {"40": {"purchase": True}}}, NO_SPACE_40),  # the overflow drive is not there
+        ("", {"marks": {"40": {"purchase": True}}}, NO_SPACE_40),  # no overflow drive
     ],
 )
 async def test_no_overflow(
@@ -230,11 +230,11 @@ async def test_purchase_marks(hass: HomeAssistant, setup_entry: Setup) -> None:
     await jobs.async_install(["40"], purchase=True)
     await jobs.async_install(["41"], automatic=True, purchase=True)
     assert jobs.queue == ["40", "41"]
-    assert jobs.purchased == ["40", "41"]
+    assert jobs.purchased == {"40", "41"}
     await jobs.async_install(["41"], automatic=True)
-    assert jobs.purchased == ["40", "41"]
+    assert jobs.purchased == {"40", "41"}
     await jobs.async_install(["40"])
-    assert jobs.purchased == ["41"]
+    assert jobs.purchased == {"41"}
     # Gone with the game from the queue
     jobs._put("queue", [])  # noqa: SLF001
-    assert jobs.purchased == []
+    assert jobs.purchased == set()

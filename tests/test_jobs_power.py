@@ -135,6 +135,12 @@ def _store(hass_storage: dict[str, Any], **lists: Any) -> None:
     hass_storage[UNNAMED.store_key] = {"version": STORAGE_VERSION, "minor_version": 1, "key": UNNAMED.store_key, "data": lists}
 
 
+def _stored_targets(hass_storage: dict[str, Any]) -> dict[str, str]:
+    """The target drives in the store of steam_jobs.py (its marks)."""
+    marks = hass_storage[UNNAMED.store_key]["data"]["marks"]
+    return {appid: m["target"] for appid, m in marks.items() if "target" in m}
+
+
 def _installs(calls: list[ServiceCall]) -> list[str]:
     """The install commands sent, without their job ID (install:<job>:<appids>, a new one per job)."""
     payloads = [str(c.data["payload"]) for c in calls if str(c.data.get("payload", "")).startswith("install:")]
@@ -1142,7 +1148,7 @@ async def test_work_by_hand_does_not_wait_for_the_active_hours(
 ) -> None:
     """Outside the active hours a game asked for by hand goes at once and leaves the waiting
     automatic work in the queue; asked for by hand, a waiting game goes too."""
-    _store(hass_storage, queue=["10"], auto_added=["10"])
+    _store(hass_storage, queue=["10"], marks={"10": {"auto": True}})
     _pc_on(hass)
     entry = await setup_entry(_active_hours(open_now=False))
     jobs = entry.runtime_data.jobs
@@ -1172,7 +1178,7 @@ async def test_restart_outside_the_active_hours_waits_for_their_start(
 ) -> None:
     """A new purchase that waited for the active hours before a restart of Home Assistant waits on,
     and goes out when they begin."""
-    _store(hass_storage, queue=["30"], auto_added=["30"], auto_added_new=["30"])
+    _store(hass_storage, queue=["30"], marks={"30": {"auto": True, "auto_purchase": True}})
     _pc_on(hass)
     entry = await setup_entry(_active_hours(open_now=False))
     jobs = entry.runtime_data.jobs
@@ -1195,7 +1201,11 @@ async def test_restart_inside_the_active_hours_starts_what_waited(
     """Home Assistant starts inside the active hours with automatic work that waited for them: it
     goes out at once. A game that needs nothing any more (installed and up to date, or an update of
     a game uninstalled meanwhile) is dropped; a new purchase that is not installed yet goes."""
-    _store(hass_storage, queue=["30", "10", "20"], auto_added=["30", "10", "20"], auto_added_new=["30"])
+    _store(
+        hass_storage,
+        queue=["30", "10", "20"],
+        marks={"30": {"auto": True, "auto_purchase": True}, "10": {"auto": True}, "20": {"auto": True}},
+    )
     _pc_on(hass)
     hass.states.async_set(LIBRARY, "1", {"games": [{"appid": "10", "name": "Alpha", "buildid": "1", "size_mb": 100}]})
     publishes = async_mock_service(hass, "mqtt", "publish")
@@ -1246,7 +1256,7 @@ async def test_held_work_stays_queued_when_the_wake_fails(
     """The PC cannot be woken when the active hours begin (no wake entity): what waited stays in
     the queue, not in the job list, so a PC switched on after their end does not start it; it goes
     at the next start."""
-    _store(hass_storage, queue=["30"], auto_added=["30"], auto_added_new=["30"])
+    _store(hass_storage, queue=["30"], marks={"30": {"auto": True, "auto_purchase": True}})
     entry = await setup_entry(_active_hours(open_now=False))
     jobs = entry.runtime_data.jobs
     publishes = async_mock_service(hass, "mqtt", "publish")
@@ -1550,7 +1560,7 @@ async def test_quiet_automatic_update_without_space_is_pushed(
     """Too little space is pushed at once (a second try would not find more): the push "not enough
     space", without a result push beside it."""
     pushes = async_mock_service(hass, "notify", PHONE)
-    _store(hass_storage, job=["10"], auto_update=["10"], auto_quiet=["10"])
+    _store(hass_storage, job=["10"], auto_update=["10"], marks={"10": {"quiet": True}})
     _pc_on(hass)
     hass.states.async_set(LIBRARY, "1", {"games": [{"appid": "10", "name": "Alpha", "buildid": "1", "size_mb": 100}]})
     await setup_entry({SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_QUIET_AUTO_UPDATES: True}})
@@ -1578,7 +1588,7 @@ async def test_target_drive(hass: HomeAssistant, hass_storage: dict[str, Any], s
     await hass.services.async_call(DOMAIN, "install", {"appid": "10", "drive": "E:"}, blocking=True)
     await _settle(hass)
     assert _installs(publishes) == ["install:10@e,"]
-    assert hass_storage[UNNAMED.store_key]["data"]["targets"] == {"10": "e"}
+    assert _stored_targets(hass_storage) == {"10": "e"}
     hass.states.async_set(STATUS, "started", {"appids": ["10"], "count": 1})
     await _settle(hass, 3)
 
@@ -1593,7 +1603,7 @@ async def test_target_drive(hass: HomeAssistant, hass_storage: dict[str, Any], s
     assert (await jobs.async_install(["20"]))["reason"] == "already_queued"
     assert (await jobs.async_install(["20"], drive="f"))["reason"] == "already_queued"
     assert jobs.targets == {"10": "e", "20": "f"}
-    assert hass_storage[UNNAMED.store_key]["data"]["targets"] == {"10": "e", "20": "f"}
+    assert _stored_targets(hass_storage) == {"10": "e", "20": "f"}
 
     # Interrupted: the job goes out again with the queue, each game with its drive
     hass.states.async_set(STATUS, "aborted", {"reason": "The job was interrupted"})
@@ -1608,7 +1618,7 @@ async def test_target_drive(hass: HomeAssistant, hass_storage: dict[str, Any], s
     await _settle(hass, 3)
     assert jobs.job == []
     assert jobs.targets == {}
-    assert hass_storage[UNNAMED.store_key]["data"]["targets"] == {}
+    assert _stored_targets(hass_storage) == {}
 
 
 async def test_target_drive_while_the_pc_waits(hass: HomeAssistant, setup_entry: Setup) -> None:
