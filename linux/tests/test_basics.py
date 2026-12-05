@@ -159,6 +159,8 @@ def test_drive_letters_follow_the_file_system(tmp_path: Path) -> None:
     assert DriveMap(file, mounts=lambda: list(mounts), key=lambda m: m.source).library(str(lib)).letter == "D:"
     # A person names a drive by the place it is mounted at, never by the letter (its ID)
     assert dm.name_of_letter("D:") == str(usb)
+    # The root file system is mounted at two places: named by the one its Steam library lies at
+    assert dm.name_of_letter("C:") == str(tmp_path / "home")
     assert dm.name_of_letter("d") == str(usb)
     assert dm.name_of_letter("Q:") == "a drive that is not there"
     assert dm.letter_of_target(str(usb)) == "D:"

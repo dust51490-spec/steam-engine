@@ -259,7 +259,14 @@ class DriveMap:
     def name_of_letter(self, letter: str) -> str:
         """A drive as a person reads it: the place it is mounted at. Linux has no drive letters, so
         the letter is only the drive's ID in the protocol and is never shown."""
-        mount = self.mount_of_key(self.key_of_letter(letter))
+        key = self.key_of_letter(letter)
+        # One file system may be mounted at several places (the sub-volumes of Btrfs: /, /etc,
+        # /var/home): the one a Steam library lies at, which is what the drives list sends as mount
+        for path, known in sorted(self._data["libraries"].items()):
+            there = self.mount_of(path) if known == key else None
+            if there and self._key(there) == key:
+                return there.mountpoint
+        mount = self.mount_of_key(key)
         return mount.mountpoint if mount else "a drive that is not there"
 
     def letter_of_target(self, value: str | None) -> str:
