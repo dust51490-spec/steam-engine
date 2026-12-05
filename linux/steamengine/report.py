@@ -26,7 +26,8 @@ HISTORY_TAIL = 200
 _OK_LINE = re.compile(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+OK: appid=(\d+) ")
 _INSTALLED_DEPOTS = re.compile(r'"InstalledDepots"\s*\{((?:[^{}]|\{[^{}]*\})*)\}')
 _DEPOT = re.compile(r'"(\d+)"\s*\{\s*"manifest"\s+"(\d+)"')
-_LAST_PLAYED = re.compile(r'"(\d+)"\s*\{[^{}]*?"LastPlayed"\s+"(\d+)"')
+# Where localconfig.vdf has the apps of an account (keys without case)
+_LOCAL_APPS = ("UserLocalConfigStore", "Software", "Valve", "Steam", "apps")
 
 
 def local_iso(when: datetime) -> str:
@@ -97,11 +98,36 @@ def last_played_times(steam_root: str, log: Log) -> dict[str, int]:
         if text is None:
             log(f"Warning: localconfig.vdf not readable ({file}).")
             continue
-        for m in _LAST_PLAYED.finditer(text):
-            value = int(m.group(2))
-            if value > 0 and found.get(m.group(1), 0) < value:
-                found[m.group(1)] = value
-    return found
+        # UserLocalConfigStore > Software > Valve > Steam > apps > <appid> > LastPlayed, read as a
+        # tree: an app's block can have blocks of its own before the value (cloud, ...)
+        node: Any = vdf.parse(text)
+        for key in _LOCAL_APPS:
+            node = _child(node, key)
+        if not isinstance(node, dict):
+            continue
+        for app_id, app in node.items():
+            played = _child(app, "LastPlayed")
+            if app_id.isdigit() and isinstance(played, str) and played.isdigit() and found.get(app_id, 0) < int(played):
+                found[app_id] = int(played)
+    return {app_id: value for app_id, value in found.items() if value > 0}
+
+
+def _child(node: Any, key: str) -> Any:
+    """The entry of a vdf block by its key, without case; None when there is none."""
+    if not isinstance(node, dict):
+        return None
+    return next((value for name, value in node.items() if name.lower() == key.lower()), None)
+
+
+def local_time(seconds: int) -> datetime | None:
+    """A time Steam wrote (seconds since 1970) as local time; None for one that is none (0, or a
+    number no date can hold: a damaged manifest must not stop the whole report)."""
+    if seconds <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(seconds).astimezone()
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def send_late_move_end(ctx: context.Context, log: Log) -> None:
@@ -218,20 +244,21 @@ def collect_games(ctx: context.Context, log: Log) -> tuple[list[dict[str, Any]],
             workshop = read_text(os.path.join(lib.steamapps, "workshop", f"appworkshop_{app_id}.acf"))
             if workshop:
                 workshop_mb = round((vdf.number_of(workshop, "SizeOnDisk") or 0) / MB)
-            updated = vdf.number_of(text, "LastUpdated") or 0
-            if updated > 0:
-                last_updated[app_id] = datetime.fromtimestamp(updated).astimezone()
-            played = last_played.get(app_id) or vdf.number_of(text, "LastPlayed") or 0
+            updated = local_time(vdf.number_of(text, "LastUpdated") or 0)
+            if updated:
+                last_updated[app_id] = updated
+            played = local_time(last_played.get(app_id) or vdf.number_of(text, "LastPlayed") or 0)
+            build = vdf.value_of(text, "buildid") or ""
             depots_by_app[app_id] = installed_depots(text)
             games.append(
                 {
                     "appid": app_id,
                     "name": game_name,
-                    "buildid": vdf.value_of(text, "buildid") or "",
+                    "buildid": build if build.isdigit() else "",
                     "size_mb": round((vdf.number_of(text, "SizeOnDisk") or 0) / MB),
                     "workshop_mb": workshop_mb,
                     "drive": drive,
-                    "last_played": datetime.fromtimestamp(played).strftime("%Y-%m-%d") if played > 0 else "",
+                    "last_played": played.strftime("%Y-%m-%d") if played else "",
                 }
             )
 
@@ -279,8 +306,17 @@ def update_history(ctx: context.Context, log: Log, games: list[dict[str, Any]], 
     known_time = now
     if known_exists:
         known_time = datetime.fromtimestamp(state_file.stat().st_mtime).astimezone()
-        raw = json.loads(read_text(state_file) or "{}")
-        known = {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+        try:
+            raw = json.loads(read_text(state_file) or "{}")
+            if not isinstance(raw, dict):
+                raise ValueError("not a list of games")
+            known = {str(k): v for k, v in raw.items() if isinstance(v, dict)}
+        except ValueError as err:
+            # A damaged file would fail every report from now on: the games as they are now are
+            # the new state (what changed since the last good one is not in the history)
+            log(f"Warning: {state_file.name} not readable ({err}), started anew from the games installed now.")
+            known = {g["appid"]: {"buildid": g["buildid"], "name": g["name"]} for g in games if g["buildid"] and g["buildid"] != "0"}
+            write_atomic(state_file, json.dumps(known, indent=1))
     current = {g["appid"]: g for g in games}
     for g in games:
         build = g["buildid"]

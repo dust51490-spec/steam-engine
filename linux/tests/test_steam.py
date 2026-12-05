@@ -217,7 +217,12 @@ def test_report(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_pat
     fake_steam.add_game("4183110", "Steam Linux Runtime 4.0", "SteamLinuxRuntime_4")
     fake_steam.write_folders({0: ["440", "1493710"], 1: ["570"]})
     (fake_steam.root / "userdata" / "42" / "config" / "localconfig.vdf").write_text(
-        '"UserLocalConfigStore"\n{\n\t"apps"\n\t{\n\t\t"440"\n\t\t{\n\t\t\t"LastPlayed"\t\t"1750000000"\n\t\t}\n\t}\n}\n'
+        # As Steam writes it: the apps four blocks down, an app with a block of its own before the
+        # value, and an app ID that shows up elsewhere in the file with another number
+        '"UserLocalConfigStore"\n{\n\t"friends"\n\t{\n\t\t"570"\n\t\t{\n\t\t\t"LastPlayed"\t\t"1760000000"\n\t\t}\n\t}\n'
+        '\t"Software"\n\t{\n\t\t"Valve"\n\t\t{\n\t\t\t"Steam"\n\t\t\t{\n\t\t\t\t"apps"\n\t\t\t\t{\n'
+        '\t\t\t\t\t"440"\n\t\t\t\t\t{\n\t\t\t\t\t\t"cloud"\n\t\t\t\t\t\t{\n\t\t\t\t\t\t\t"last_sync_state"\t\t"synchronized"\n\t\t\t\t\t\t}\n'
+        '\t\t\t\t\t\t"LastPlayed"\t\t"1750000000"\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n'
     )
     log = Log(tmp_path / "report.log")
     assert report.run(ctx, log) == 0
@@ -386,3 +391,25 @@ def test_input_after_an_own_steam_call_is_not_reported(ctx: context.Context, tmp
     assert "came with an own Steam call" in (tmp_path / "agent.log").read_text()
     Source.value = now + 120  # somebody really sits down later
     assert a._telemetry()["last_input"] != before
+
+
+def test_report_gets_over_a_damaged_state_file_and_odd_values(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    """Neither a history_state.json that is no list of games nor a manifest with a time no date can
+    hold stops the library from going out, this time and every time after it."""
+    fake_steam.add_game("440", "Team Fortress 2")
+    odd = fake_steam.add_game("570", "dota 2", build="12ab")
+    odd.write_text(odd.read_text().replace('"1700000000"', '"99999999999999999999"'))
+    log = Log(tmp_path / "report.log")
+    assert report.run(ctx, log) == 0
+    games = {g["appid"]: g for g in sent[-2][2]["games"]}
+    assert games["570"]["buildid"] == "" and games["570"]["last_played"] == "" and games["440"]["buildid"] == "100"
+    for damaged in ("[1, 2]", "{ cut off"):
+        ctx.file("history_state.json").write_text(damaged)
+        before = len((ctx.file("history.jsonl").read_text()).splitlines())
+        sent.clear()
+        assert report.run(ctx, log) == 0
+        assert [t for _k, t, _b, _r in sent][:2] == ["steam/depots", "steam/library"]
+        # Started anew from what is installed now: no entries made up, and the file is good again
+        assert len(ctx.file("history.jsonl").read_text().splitlines()) == before
+        assert json.loads(ctx.file("history_state.json").read_text()) == {"440": {"buildid": "100", "name": "Team Fortress 2"}}
+    assert "started anew" in (tmp_path / "report.log").read_text()
