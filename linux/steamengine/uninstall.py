@@ -63,17 +63,28 @@ def _remove_once(path: str) -> str:
             return str(err)
         return ""
 
+    tried: set[str] = set()
+
     def failed(function: Any, name: str, error: Any) -> None:
-        # A folder without write permission keeps its entries: give it the permission and try again
+        # A folder without permission keeps its entries or cannot even be opened: give it the
+        # permission and try once more, by what the entry is (the function that failed may be one
+        # that takes more than the name, as os.open does)
         err = error[1] if isinstance(error, tuple) else error
+        if name in tried:
+            if os.path.lexists(name) and len(errors) < 3:
+                errors.append(f"{name}: {err}")
+            return
+        tried.add(name)
         try:
             parent = os.path.dirname(name)
             os.chmod(parent, os.stat(parent).st_mode | stat.S_IRWXU)
             if os.path.isdir(name) and not os.path.islink(name):
                 os.chmod(name, os.stat(name).st_mode | stat.S_IRWXU)
-            function(name)
+                shutil.rmtree(name, onerror=failed)
+            else:
+                os.unlink(name)
         except OSError:
-            if len(errors) < 3:
+            if os.path.lexists(name) and len(errors) < 3:
                 errors.append(f"{name}: {err}")
 
     shutil.rmtree(path, onerror=failed)
@@ -158,10 +169,13 @@ class UninstallJob:
                 raise Stop("not_installed", None, "manifest not readable")
             name = vdf.value_of(text, "name") or self.app_id
             install_dir = vdf.value_of(text, "installdir") or ""
-            flags = vdf.number_of(text, "StateFlags") or 0
+            flags = vdf.number_of(text, "StateFlags")
             size = vdf.number_of(text, "SizeOnDisk")
             size_gb = round(size / GB, 1) if size is not None else None
-            # Steam works on the game right now (download, check, its own uninstall)
+            # Steam works on the game right now (download, check, its own uninstall), or writes the
+            # manifest (cut off, no StateFlags): nothing is deleted
+            if flags is None:
+                raise Stop("steam_busy", name, "StateFlags not readable")
             if flags & (steam.ACTIVE | steam.UNINSTALLING):
                 raise Stop("steam_busy", name, f"StateFlags={flags}")
             # installdir comes from the manifest; only a plain folder name may be deleted

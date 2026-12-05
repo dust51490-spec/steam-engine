@@ -7,7 +7,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from conftest import FakeSteam
+from conftest import REAL_RUNNING_APPS, FakeSteam
 
 from steamengine import agent, context, plugins, report, steam, telemetry
 from steamengine.config import Names
@@ -157,6 +157,9 @@ def test_agent_state(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path
     assert state["drives"][1]["library"] == str(fake_steam.second)
     assert state["steam_downloading"] == "ON" and state["game_running"] == "OFF" and state["game_appid"] == 0
     assert state["free_gb"] == max(d["free_gb"] for d in state["drives"])
+    # Only drives with a library count for it (PROTOCOL.md), not an empty disk that is offered
+    empty = {**state["drives"][0], "drive": "E:", "free_gb": state["free_gb"] + 500, "library": None, "default": False}
+    assert a._state({**scan, "drives": [*scan["drives"], empty]})["free_gb"] == state["free_gb"]
     assert state["space_reserve"] == {"share": 0.1, "min_gb": 5}
     assert set(state) == {"steam_running", "steam_downloading", "downloading_appids", "steam_moving", "game_running", "game_appid", "free_gb", "drives", "space_reserve", "busy"}
     json.dumps(state)
@@ -280,7 +283,6 @@ def test_close_games_with_real_processes(ctx: context.Context, tmp_path: Path, m
     import sys
     import time
 
-    monkeypatch.undo()  # the real steam.running_apps and /proc
     # The interpreter by its real path: under another name (exec -a) Python does not know its own
     # ... and not through the link of a virtual environment, with PYTHONHOME: started under another
     # name, an interpreter that finds its library from the path it was called by does not start
@@ -299,7 +301,10 @@ def test_close_games_with_real_processes(ctx: context.Context, tmp_path: Path, m
         while time.time() < deadline and len(steam.children_of(launcher.pid)) < 2:
             time.sleep(0.05)
         time.sleep(0.3)  # the stubborn child has set its signal handler
-        assert steam.running_apps().get("987654321") == launcher.pid
+        assert REAL_RUNNING_APPS().get("987654321") == launcher.pid
+        # The real /proc, but only the made-up launcher: a game that really runs on this machine
+        # is never touched
+        monkeypatch.setattr(steam, "running_apps", lambda proc="/proc": {app: pid for app, pid in REAL_RUNNING_APPS(proc).items() if pid == launcher.pid})
         monkeypatch.setattr(agent, "CLOSE_GAMES_WAIT_SEC", 1)
         a = agent.Agent(ctx, Log(tmp_path / "agent.log"))
         a._start_close_games()

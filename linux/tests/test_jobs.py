@@ -575,6 +575,12 @@ def test_remove_folder_does_not_follow_links(tmp_path: Path) -> None:
     locked.mkdir()
     (locked / "file").write_text("x")
     os.chmod(locked, 0o500)
+    # A folder that cannot even be opened, with one of the same kind inside
+    closed = game / "closed"
+    (closed / "inner").mkdir(parents=True)
+    (closed / "inner" / "file").write_text("x")
+    os.chmod(closed / "inner", 0o000)
+    os.chmod(closed, 0o000)
     assert uninstall.remove_folder(str(game), retry_sec=0) == ""
     assert not game.exists() and (keep / "save.dat").read_text() == "precious"
     # A folder that is a link itself: only the link goes
@@ -617,6 +623,7 @@ def test_uninstall(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_
     [
         ("nothing", "not_installed"),
         ("busy", "steam_busy"),
+        ("cut_off", "steam_busy"),
         ("shared", "shared_folder"),
         ("link", "unexpected_folder"),
         ("odd_folder", "unexpected_folder"),
@@ -639,6 +646,11 @@ def test_uninstall_refused(prepare: str, code: str, fake_steam: FakeSteam, ctx: 
         game_dir.symlink_to(tmp_path)
     elif prepare == "odd_folder":
         fake_steam.add_game("440", "Team Fortress 2", "../..")
+    elif prepare == "cut_off":
+        # Steam writes the manifest right now: the text ends in StateFlags
+        manifest = fake_steam.root / "steamapps" / "appmanifest_440.acf"
+        text = manifest.read_text()
+        manifest.write_text(text[: text.index('"StateFlags"') + 15])
     elif prepare == "game":
         monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 570)
     elif prepare == "program":

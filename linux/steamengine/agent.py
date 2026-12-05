@@ -359,7 +359,7 @@ class Agent:
             "game_running": "ON" if game else "OFF",
             "game_appid": game,
             # Most free space of all drives with a library
-            "free_gb": max((d["free_gb"] for d in drives), default=None),
+            "free_gb": max((d["free_gb"] for d in drives if d["library"]), default=None),
             "drives": drives,
             # The rule of the space check of the jobs, for the estimates in HA
             "space_reserve": SPACE_RESERVE,

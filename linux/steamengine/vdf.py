@@ -12,11 +12,12 @@ _STRICT_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|\{|\}|(\S)')
 
 
 def value_of(text: str | None, key: str) -> str | None:
-    """The first value of "<key>" "<value>" in a vdf text, or None."""
+    """The first value of "<key>" "<value>" in a vdf text with its escapes resolved (a name with
+    quotes, 'Sample \\"Game\\"'), or None; also None for a value the text is cut off in."""
     if not text:
         return None
-    m = re.search('"' + re.escape(key) + r'"\s+"([^"]*)"', text, re.IGNORECASE)
-    return m.group(1) if m else None
+    m = re.search('"' + re.escape(key) + r'"\s+"((?:[^"\\]|\\.)*)"', text, re.IGNORECASE)
+    return unescape(m.group(1)) if m else None
 
 
 def file_value(path: str, key: str) -> str | None:

@@ -100,6 +100,16 @@ def test_vdf_values_and_parse() -> None:
     assert vdf.value_of(text, "appid") == "440"
     assert vdf.number_of(text, "appid") == 440
     assert vdf.value_of(text, "missing") is None
+    # As pc/tests/Vdf.Tests.ps1: escaped quotes resolved, keys without case, a size over 4 GB, the
+    # first of two equal keys, and a value the text is cut off in is missing (not 0)
+    assert vdf.value_of(text, "name") == 'Team "F" 2' and vdf.value_of(text, "NAME") == 'Team "F" 2'
+    assert vdf.number_of('"SizeOnDisk"\t\t"12345678901"', "SizeOnDisk") == 12345678901
+    assert vdf.value_of('"k" "1" "K" "2"', "k") == "1"
+    assert vdf.number_of(text, "name") is None
+    flags = '"AppState"\n{\n\t"StateFlags"\t\t"4"\n\t"installdir"\t\t"Sample Game"\n}\n'
+    assert vdf.number_of(flags[: flags.index('"StateFlags"') + 15], "StateFlags") is None
+    assert vdf.number_of(flags[: flags.index('"installdir"') + 20], "StateFlags") == 4
+    assert vdf.value_of(flags[: flags.index('"installdir"') + 20], "installdir") is None
     assert vdf.parse(text)["AppState"]["UserConfig"]["language"] == "english"
     assert vdf.is_complete(text, "AppState")
     assert not vdf.is_complete(text[:-3], "AppState")
