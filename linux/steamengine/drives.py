@@ -256,6 +256,23 @@ class DriveMap:
         want = normalize_letter(letter)[:1]
         return next((k for k, v in self._data["letters"].items() if want and v == want), None)
 
+    def name_of_letter(self, letter: str) -> str:
+        """A drive as a person reads it: the place it is mounted at. Linux has no drive letters, so
+        the letter is only the drive's ID in the protocol and is never shown."""
+        mount = self.mount_of_key(self.key_of_letter(letter))
+        return mount.mountpoint if mount else "a drive that is not there"
+
+    def letter_of_target(self, value: str | None) -> str:
+        """The letter ('F:') of a target drive as a command or a hand start names it: its letter
+        (Home Assistant sends that) or the place it is mounted at ('/mnt/games'); '' for anything
+        else, and for a path no drive is mounted at."""
+        text = (value or "").strip()
+        if not text.startswith("/"):
+            return normalize_letter(text)
+        path = os.path.normpath(text)
+        mount = next((m for m in self._mounts if os.path.normpath(m.mountpoint) == path), None)
+        return self.letter_of_key(self._key(mount)) if mount else ""
+
     def mount_of(self, path: str) -> Mount | None:
         return mount_of(path, self._mounts)
 
@@ -372,9 +389,10 @@ def new_library_mounts(mounts: list[Mount], key: Callable[[Mount], str], taken: 
 # --- test switch for the space check (PROTOCOL.md) ------------------------------------------------
 
 
-def space_test_gb(test_file: Path, letter: str) -> int | None:
+def space_test_gb(test_file: Path, letter: str, mount: str = "") -> int | None:
     """The made-up free space in GB for a drive from space_test_free_gb.txt, or None: one value
-    per line, 'F:=20' (also 'f=20') for one drive, a plain number for every drive not named."""
+    per line, '/mnt/games=20' for the drive mounted there (also by its ID, 'F:=20' or 'f=20'), a
+    plain number for every drive not named."""
     text = read_text(test_file)
     if not text:
         return None
@@ -388,12 +406,15 @@ def space_test_gb(test_file: Path, letter: str) -> int | None:
         m = re.fullmatch(r"([A-Za-z]):?\s*=\s*(\d+)", entry)
         if m and want and m.group(1).upper() + ":" == want:
             return int(m.group(2))
+        m = re.fullmatch(r"(/.*?)\s*=\s*(\d+)", entry)
+        if m and mount and os.path.normpath(m.group(1)) == os.path.normpath(mount):
+            return int(m.group(2))
     return everything
 
 
-def free_bytes(test_file: Path, path: str, letter: str) -> int | None:
+def free_bytes(test_file: Path, path: str, letter: str, mount: str = "") -> int | None:
     """The free bytes on the drive of a path, or the test value (space_test_gb)."""
-    test = space_test_gb(test_file, letter)
+    test = space_test_gb(test_file, letter, mount)
     if test is not None:
         return test * GB
     space = space_of(path)

@@ -86,17 +86,20 @@ To see what the agent sees, without sending anything:
 
 ## Drives
 
-Home Assistant and the protocol name a drive by its letter. Linux has mount points, so every file
-system with a Steam library on it gets a letter here: the first one found is `C:`, the next `D:`,
-and so on. `steam-engine status` shows which is which, and each drive in Home Assistant carries its
-mount point as the attribute `mount`.
+Linux has no drive letters, so a drive is named by the place it is mounted at (`/mnt/games`): in
+`steam-engine status`, in the agent's logs, and in Home Assistant (the card, the pushes, the
+overflow drive, the field `drive` of the actions `install` and `move`; a version of the integration
+that does not know mount points yet shows a letter instead, see below).
 
-- A letter belongs to the file system (its UUID), not to where it is mounted: a USB disk keeps its
-  letter when it comes back at another place.
+The protocol between the PC and Home Assistant names a drive by a letter. The agent therefore gives
+every file system with a Steam library on it a letter as its ID (the first one found is `C:`, the
+next `D:`, and so on). It is only used inside the messages; you never need it.
+
+- An ID belongs to the file system (its UUID), not to where it is mounted: a USB disk stays the
+  same drive for Home Assistant when it comes back at another place.
 - The sub-volumes of one Btrfs file system (`/` and `/home`) are one drive: they share their space.
-- The letters are kept in `~/.config/steam-engine/drives.json`. Home Assistant stores letters too
-  (the overflow drive), so do not delete that file without need; you may edit it while the agent is
-  stopped.
+- The IDs are kept in `~/.config/steam-engine/drives.json`. Home Assistant stores them too (the
+  overflow drive), so do not delete that file without need.
 - A library whose disk is not mounted counts as "not there", like an unplugged drive on Windows:
   its games keep their last known state and are not reported as removed.
 
@@ -202,7 +205,7 @@ right after it, and leaving the lock out once for a game started from Home Assis
 | `~/.local/share/steam-engine/` | the agent (`steamengine/`), and `venv/` when paho-mqtt came from pip |
 | `~/.config/steam-engine/settings.ini` | broker address, PC name, optional settings ([`settings.example.ini`](settings.example.ini)) |
 | `~/.config/steam-engine/mqtt_credentials` | the MQTT login |
-| `~/.config/steam-engine/drives.json` | the drive letters |
+| `~/.config/steam-engine/drives.json` | the drive IDs |
 | `~/.config/steam-engine/plugins.ini` | your plugins (optional) |
 | `~/.local/state/steam-engine/` | logs (`agent.log`, `report.log`, `install.log`, `uninstall.log`), the library cache and the update history |
 | `~/.config/systemd/user/steam-engine-agent.service` | the service |

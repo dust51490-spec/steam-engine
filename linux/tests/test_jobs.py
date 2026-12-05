@@ -76,6 +76,11 @@ def states(sent: list) -> list[str]:
 
 def test_parse_app_ids() -> None:
     assert install.parse_app_ids("440@e,570, 440@f,x,730@Z,") == (["440", "570", "730"], {"440": "E:", "730": "Z:"})
+    # A hand start names a drive by the place it is mounted at (Linux has no drive letters)
+    assert install.parse_app_ids("440@/mnt/games,570@/run/media/me/My Disk,730") == (
+        ["440", "570", "730"],
+        {"440": "/mnt/games", "570": "/run/media/me/My Disk"},
+    )
     assert install.parse_app_ids("") == ([], {})
 
 
@@ -334,7 +339,8 @@ def test_first_install_to_a_drive(fake_steam: FakeSteam, ctx: context.Context, s
     clock.steps = [finished]
     before = (fake_steam.root / "config" / "libraryfolders.vdf").read_text()
     # 440 goes to the library on D:, 570 names a drive without a library, 730 one that is not there
-    job = make_job(ctx, clock, "440@d,570@e,730@q", tmp_path, info=tf2_info())
+    # (570's drive is named by its mount point, as a hand start may: it is the same drive as E:)
+    job = make_job(ctx, clock, f"440@d,570@{empty},730@q", tmp_path, info=tf2_info())
     assert job.run() == 1
     end = sent[-1][2]
     assert end["state"] == "done_with_errors" and end["ok"] == ["440"] and end["failed"] == ["570", "730"]

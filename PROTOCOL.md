@@ -580,12 +580,18 @@ Home Assistant's MQTT user and the PC's user write this topic, and only Home Ass
 The Linux PC side (`linux/`, see [linux/README.md](linux/README.md)) sends the same messages on the
 same topics and announces the same entities. What differs:
 
-- **Drive letters.** Linux has mount points, so the agent gives every file system that holds a Steam
-  library a letter of its own (`C:`, `D:`, ... in the order found, kept in
-  `~/.config/steam-engine/drives.json` by the file system's UUID) and uses it wherever this document
-  says letter: `drives[].drive`, `games[].drive`, `no_space[].drive` and the `@<letter>` of a
-  command. Each entry of `drives` has one more field, `mount`: the mount point behind the letter
-  (e.g. `"/mnt/games"`), `null` when unknown. `library` is the library's path as Steam lists it.
+- **Drives.** Linux has no drive letters. A drive is named by the place it is mounted at, sent as
+  one more field of each entry of `drives`, `mount` (e.g. `"/mnt/games"`): that is what Home
+  Assistant shows and what a person gives (the card, the pushes, the settings and the field `drive`
+  of the actions `install` and `move`; an integration that does not know `mount` shows the letter).
+  Where this document says letter, the agent uses a drive ID of the same form, so that the messages
+  stay the same: it gives every file system that holds a Steam library a letter of its own (`C:`,
+  `D:`, ... in the order found, kept in `~/.config/steam-engine/drives.json` by the file system's
+  UUID) and uses it in `drives[].drive`, `games[].drive`, `no_space[].drive`, `from` and `drive` of
+  `steam/move` and the `@<letter>` of a command. The ID says nothing to a person and is not shown:
+  the agent's own logs, reasons and `steam-engine status` name a drive by its mount point too, and a
+  job started by hand takes the mount point (`--drive /mnt/games`, `440@/mnt/games`). `library` is
+  the library's path as Steam lists it. `space_test_free_gb.txt` takes `/mnt/games=20`.
 - **Drives without a library**: a file system counts when it is a disk (`/dev/...`) with ext2/3/4,
   Btrfs, XFS or F2FS, mounted to write and without `noexec`, at a place that is no part of the
   system (not `/`, `/home`, `/var`, `/boot`, `/usr`, ...), the user may write its mount point and it

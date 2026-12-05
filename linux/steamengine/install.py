@@ -1,5 +1,5 @@
 """Installs or updates Steam games with the Steam client. Started by the agent for the command
-install:[<job>:]<appid>[@<letter>],<appid>[@<letter>],... (see PROTOCOL.md) and reports its progress
+install:[<job>:]<appid>[@<drive>],<appid>[@<drive>],... (see PROTOCOL.md) and reports its progress
 on steam/job, every state with the job ID Home Assistant gave the job. The letter is the target
 drive of a first install (drives.py); without it Steam's default library.
 
@@ -74,18 +74,20 @@ def space_reserve(size_bytes: int) -> int:
 
 
 def parse_app_ids(text: str) -> tuple[list[str], dict[str, str]]:
-    """The games of the command text '<appid>[@<letter>],...': the app IDs (in order, each once)
+    """The games of the command text '<appid>[@<drive>],...': the app IDs (in order, each once)
     and the targets (app ID -> drive as 'E:', only games with a target). Parts that do not fit are
     left out; a game named twice keeps its first part."""
     ids: list[str] = []
     targets: dict[str, str] = {}
     for part in text.split(","):
-        m = re.fullmatch(r"([0-9]+)(?:@([A-Za-z]))?", part.strip())
+        m = re.fullmatch(r"([0-9]+)(?:@([A-Za-z]|/.*))?", part.strip())
         if not m or m.group(1) in ids:
             continue
         ids.append(m.group(1))
         if m.group(2):
-            targets[m.group(1)] = m.group(2).upper() + ":"
+            # A letter is the drive's ID (Home Assistant sends it); a hand start may name the place
+            # the drive is mounted at, which InstallJob looks up
+            targets[m.group(1)] = m.group(2) if m.group(2).startswith("/") else m.group(2).upper() + ":"
     return ids, targets
 
 
@@ -194,7 +196,9 @@ class InstallJob:
         self.ctx = ctx
         self.log = log
         self.app_ids = list(app_ids)
-        self.targets = dict(targets)
+        # Targets by the drive's ID; one given as a mount point that no drive is mounted at stays as
+        # it is and fails as drive_unavailable
+        self.targets = {i: ctx.drives.letter_of_target(t) or t for i, t in targets.items()}
         self.job_id = job_id
         self.sleep: Callable[[float], None] = time.sleep
         self.app_info: Callable[[str], dict[str, Any] | None] = lambda app_id: fetch_app_info(app_id, self.log, self.sleep)
@@ -973,7 +977,7 @@ class InstallJob:
             library = where.library
             manifest = where.manifest
             if app_id in self.targets:
-                self.log(f"appid={app_id} is installed in {library.path}, the target drive {self.targets[app_id]} is ignored.")
+                self.log(f"appid={app_id} is installed in {library.path}, the target drive is ignored.")
             # A first install Steam has not finished yet (held for a game, cut off, sent again)
             # still counts as new: Steam never had the game fully installed
             before = vdf.file_number(manifest, "StateFlags")
@@ -985,14 +989,14 @@ class InstallJob:
             letter = self.targets[app_id]
             key = ctx.drives.key_of_letter(letter)
             if key is None or ctx.drives.mount_of_key(key) is None:
-                self.complete(app_id, "failed", f"the target drive {letter} is not available", "drive_unavailable")
+                self.complete(app_id, "failed", "the target drive is not available", "drive_unavailable")
                 return
             target = steam.drive_library(libs, letter, self.new_game_library or "")
             if target is None:
                 dead = next((lib for lib in libs if lib.letter == letter), None)
                 if dead:
                     # Steam lists a library there whose folder is gone: not replaced by a second one
-                    self.complete(app_id, "failed", f"the library {dead.path} on the target drive {letter} has no steamapps folder (see libraryfolders.vdf)", "not_a_library")
+                    self.complete(app_id, "failed", f"the library {dead.path} on the target drive has no steamapps folder (see libraryfolders.vdf)", "not_a_library")
                     return
                 # A drive without a library: it gets <mount point>/SteamLibrary while the client is
                 # closed for this install (client_install)
@@ -1001,12 +1005,12 @@ class InstallJob:
                 if mount is None:
                     there = ctx.drives.mount_of_key(key)
                     problem = (drives.mount_problem(there) or drives.library_folder_problem(drives.new_library_path(there))) if there else ""
-                    self.complete(app_id, "failed", f"the target drive {letter} cannot take a Steam library", "drive_not_suitable", detail=problem)
+                    self.complete(app_id, "failed", f"the target drive {ctx.drives.name_of_letter(letter)} cannot take a Steam library", "drive_not_suitable", detail=problem)
                     return
                 target = steam.Library(drives.new_library_path(mount), drive_ready=True, ready=False, letter=letter, mount=mount)
                 self.new_library_path = target.path
             library = target
-            self.log(f"Library for appid={app_id}: {library.path} (target drive {letter}{', a new library' if self.new_library_path else ''}).")
+            self.log(f"Library for appid={app_id}: {library.path} (target drive {ctx.drives.name_of_letter(letter)}{', a new library' if self.new_library_path else ''}).")
             manifest = library.manifest(app_id)
             self.game_is_new = True
         else:
@@ -1077,14 +1081,15 @@ class InstallJob:
                 needed = missing + reserve
                 # A library that is added only now has no folder yet: its drive counts
                 space_path = library.mount.mountpoint if self.new_library_path and library.mount else library.path
-                free = drives.free_bytes(ctx.space_test, space_path, library.letter)
-                test = " (TEST VALUE from space_test_free_gb.txt)" if drives.space_test_gb(ctx.space_test, library.letter) is not None else ""
+                mounted = library.mount.mountpoint if library.mount else ""
+                free = drives.free_bytes(ctx.space_test, space_path, library.letter, mounted)
+                test = " (TEST VALUE from space_test_free_gb.txt)" if drives.space_test_gb(ctx.space_test, library.letter, mounted) is not None else ""
                 if free is None:
                     self.log(f"Warning: appid={app_id} - free space on {library.path} unknown, installing without a space check.")
                 else:
                     needed_gb = round(needed / GB, 1)
                     free_gb = round(free / GB, 1)
-                    self.log(f"Space appid={app_id}: game {size / GB:.1f} GB, missing {missing / GB:.1f} GB + reserve {reserve / GB:.1f} GB = {needed_gb} GB, free on {library.letter or library.path} {free_gb} GB{test}.")
+                    self.log(f"Space appid={app_id}: game {size / GB:.1f} GB, missing {missing / GB:.1f} GB + reserve {reserve / GB:.1f} GB = {needed_gb} GB, free on {mounted or library.path} {free_gb} GB{test}.")
                     if free < needed:
                         # The letter as in the drives list and the games' drive, so HA can compare them
                         self.complete(app_id, "no_space", "not enough space", "no_space", {"appid": app_id, "needed_gb": needed_gb, "free_gb": free_gb, "drive": library.letter or None})
@@ -1190,7 +1195,7 @@ class InstallJob:
                 self.send_pending_end()
             # The job ID too: the report names the job in 'aborted' when this job is interrupted
             context.write_marker(ctx.install_lock, self.app_ids, self.job_id)
-            named = ", ".join(f"{i} to {self.targets[i]}" if i in self.targets else i for i in self.app_ids)
+            named = ", ".join(f"{i} to {self.ctx.drives.name_of_letter(self.targets[i])}" if i in self.targets else i for i in self.app_ids)
             self.log(f"Accepted: {len(self.app_ids)} game(s) ({named}){f', job {self.job_id}' if self.job_id else ''}.")
             self.send_state("started", {"appids": self.app_ids, "count": len(self.app_ids)})
             self.resolve_new_game_library()

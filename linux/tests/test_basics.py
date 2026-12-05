@@ -157,6 +157,15 @@ def test_drive_letters_follow_the_file_system(tmp_path: Path) -> None:
     assert (here.letter, here.drive_ready, here.ready) == ("D:", True, True)
     # The letters are kept in the file
     assert DriveMap(file, mounts=lambda: list(mounts), key=lambda m: m.source).library(str(lib)).letter == "D:"
+    # A person names a drive by the place it is mounted at, never by the letter (its ID)
+    assert dm.name_of_letter("D:") == str(usb)
+    assert dm.name_of_letter("d") == str(usb)
+    assert dm.name_of_letter("Q:") == "a drive that is not there"
+    assert dm.letter_of_target(str(usb)) == "D:"
+    assert dm.letter_of_target(str(usb) + "/") == "D:"
+    assert dm.letter_of_target(str(lib)) == ""  # a folder on the drive is not the drive
+    assert dm.letter_of_target("/nowhere") == ""
+    assert [dm.letter_of_target(v) for v in ("d", "D:", "", "dd", None)] == ["D:", "D:", "", "", ""]
     # The disk is unplugged: its folder is gone and the root file system lies under the path
     mounts.pop()
     (lib / "steamapps").rmdir()
@@ -178,6 +187,13 @@ def test_space_test_file(tmp_path: Path) -> None:
     assert drives.space_test_gb(file, "D:") == 7
     assert drives.space_test_gb(file, "C:") == 50
     assert drives.free_bytes(file, str(tmp_path), "F:") == 20 * 1024**3
+    # A drive is named by its mount point in the file too
+    file.write_text("/mnt/games = 12\n/mnt/games/more=3\n50\n")
+    assert drives.space_test_gb(file, "E:", "/mnt/games") == 12
+    assert drives.space_test_gb(file, "E:", "/mnt/games/") == 12
+    assert drives.space_test_gb(file, "E:", "/mnt/other") == 50
+    assert drives.space_test_gb(file, "E:") == 50
+    file.write_text("F:=20\n")
     file.unlink()
     assert drives.free_bytes(file, str(tmp_path), "F:") > 0
 

@@ -240,14 +240,14 @@ def status() -> int:
             marks.append("drive not there")
         elif not lib.ready:
             marks.append("folder gone")
-        where = f"mounted at {lib.mount.mountpoint}" if lib.mount else ""
-        print(f"  {lib.letter or '--'}  {lib.path}  {where}{'  [' + ', '.join(marks) + ']' if marks else ''}")
+        where = f"on the drive mounted at {lib.mount.mountpoint}" if lib.mount else ""
+        print(f"  {lib.path}  {where}{'  [' + ', '.join(marks) + ']' if marks else ''}")
     log = Log(state_dir() / "status.log")
     try:
         games, _depots, _updated, unavailable = report.collect_games(ctx, log)
         print(f"Games:         {len(games)} installed" + (f", {len(unavailable)} on drives that are not there" if unavailable else ""))
         for g in games:
-            print(f"  {g['appid']:>8}  {g['drive'] or '--'}  {g['size_mb'] / 1024:6.1f} GB  {g['name']}")
+            print(f"  {g['appid']:>8}  {g['size_mb'] / 1024:6.1f} GB  {g['name']}  ({ctx.drives.name_of_letter(g['drive']) if g['drive'] else 'drive unknown'})")
     except OSError as err:
         print(f"Games:         {err}")
     apps = steam.running_apps()

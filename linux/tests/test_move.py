@@ -232,6 +232,24 @@ def test_move_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: context.C
     assert not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
 
 
+def test_move_by_hand_names_the_drive_by_its_mount_point(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    """Linux has no drive letters: a hand start gives the place the drive is mounted at, the log
+    names it so, and the messages carry the drive's ID as Home Assistant expects it."""
+    add_game(fake_steam)
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    target = stick / "SteamLibrary" / "steamapps"
+    ctx.client.on_start = lambda: loaded_line(fake_steam, target)  # type: ignore[attr-defined]
+    assert make_move(ctx, tmp_path, "440", str(stick)).run() == 0
+    end = move_messages(sent)[-1]
+    assert end["state"] == "ok" and end["drive"] == "E:"
+    log = (tmp_path / "move.log").read_text()
+    assert f"Move requested: appid=440 to {stick}" in log
+    assert " E:" not in log and " C:" not in log
+    # No drive is mounted there
+    assert make_move(ctx, tmp_path, "440", str(tmp_path / "mnt")).run() == 1
+    assert move_messages(sent)[-1]["reason_code"] == "invalid_request"
+
+
 def test_move_steam_does_not_take_is_taken_back(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
     manifest = add_game(fake_steam)
     text = manifest.read_text()

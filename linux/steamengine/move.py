@@ -227,7 +227,9 @@ class MoveJob:
         self.ctx = ctx
         self.log = log
         self.app_id = app_id
-        self.drive = drives.normalize_letter(drive)
+        # The target's ID (a letter, as Home Assistant sends it); a hand start may name the place
+        # the drive is mounted at
+        self.drive = ctx.drives.letter_of_target(drive)
         self.started = utc_iso()
         self.name: str | None = None
         self.source_letter: str | None = None
@@ -556,15 +558,15 @@ class _Run(MoveJob):
     def run(self, recover_only: bool = False) -> int:
         ctx = self.ctx
         if not recover_only and (not self.app_id.isdigit() or not self.drive):
-            self.log(f"ERROR: move of appid={self.app_id[:20]} to '{self.drive[:5]}' - invalid_request")
-            self.end_error("invalid_request", "the app ID or the drive letter is not valid")
+            self.log(f"ERROR: move of appid={self.app_id[:20]} - invalid_request (the app ID, or the target is no drive)")
+            self.end_error("invalid_request", "the app ID or the target drive is not valid")
             return 1
         lock = ctx.job_lock()
         exit_code = 1
         try:
             context.write_marker(self.lock_file, [self.app_id] if self.app_id.isdigit() else [])
             if not recover_only:
-                self.log(f"Move requested: appid={self.app_id} to {self.drive}")
+                self.log(f"Move requested: appid={self.app_id} to {ctx.drives.name_of_letter(self.drive)}")
             if not lock.acquire(0):
                 holder = context.read_marker(ctx.install_lock)
                 if holder.running:
@@ -649,21 +651,21 @@ class _Run(MoveJob):
         key = ctx.drives.key_of_letter(self.drive)
         target_mount = ctx.drives.mount_of_key(key)
         if key is None or target_mount is None:
-            raise Stop("drive_unavailable", f"the target drive {self.drive} is not there")
+            raise Stop("drive_unavailable", "the target drive is not there")
         if source.letter == self.drive:
-            raise Stop("same_drive", f"the game is on {self.drive} already")
+            raise Stop("same_drive", f"the game is on {target_mount.mountpoint} already")
         default = steam.default_library(ctx.steam_root, libs)
         target = steam.drive_library(libs, self.drive, default.library.path if default.library else "")
         new_mount = ""
         if target is None:
             dead = next((lib for lib in libs if lib.letter == self.drive), None)
             if dead:
-                raise Stop("drive_not_suitable", f"Steam lists the library {dead.path} on {self.drive}, whose folder is gone")
+                raise Stop("drive_not_suitable", f"Steam lists the library {dead.path} on {target_mount.mountpoint}, whose folder is gone")
             taken = {k for k in (ctx.drives.key_of_letter(lib.letter) for lib in libs if lib.letter) if k}
             mount = ctx.drives.new_library_mount(self.drive, taken)
             if mount is None:
                 why = drives.mount_problem(target_mount) or drives.library_folder_problem(drives.new_library_path(target_mount))
-                raise Stop("drive_not_suitable", f"the target drive {self.drive} cannot take a Steam library: {why}")
+                raise Stop("drive_not_suitable", f"the target drive {target_mount.mountpoint} cannot take a Steam library: {why}")
             new_mount = mount.mountpoint
             target_path = drives.new_library_path(mount)
         else:
@@ -690,7 +692,7 @@ class _Run(MoveJob):
         shop_size = max(vdf.file_number(workshop_manifest(src_apps, app_id), "SizeOnDisk") or 0, sizes.get("workshop", 0))
         staged = sum(tree_size(p.staging) for p in parts)
         needed = max(0, game_size + shop_size + sizes.get("compat", 0) + space_reserve(game_size) - staged)
-        free = drives.free_bytes(ctx.space_test, target_mount.mountpoint, self.drive)
+        free = drives.free_bytes(ctx.space_test, target_mount.mountpoint, self.drive, target_mount.mountpoint)
         self.log(f"Move of appid={app_id} ({self.name}): {src['game']} to {target_path}{' (a new library)' if new_mount else ''}; {self._total / GB:.1f} GB, needed with the reserve {needed / GB:.1f} GB, free {f'{free / GB:.1f}' if free is not None else '?'} GB.")
         if free is not None and free < needed:
             raise Stop("no_space", "not enough space on the target drive", needed_gb=round(needed / GB, 1), target_free_gb=round(free / GB, 1))
