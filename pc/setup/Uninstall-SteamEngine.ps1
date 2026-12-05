@@ -203,7 +203,7 @@ $failed = 0
 foreach ($t in $topics) {
     Invoke-Step "clear $t" {
         try {
-            Publish-MqttRetained -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort -ClientId ('steam-engine-uninstall-' + $env:COMPUTERNAME) `
+            Publish-MqttMessage -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort -ClientId ('steam-engine-uninstall-' + $env:COMPUTERNAME) `
                 -Username $cred.Username -Password $cred.Password -Topic $t -PayloadBytes ([byte[]]@()) -Qos 1 -Retain $true
             $script:cleared++
         } catch {

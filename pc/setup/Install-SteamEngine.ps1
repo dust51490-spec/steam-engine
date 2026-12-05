@@ -105,11 +105,11 @@ function Read-YesNo($question, [bool]$default) {
 # 'login' (user or password refused), 'network' (broker not reachable) or 'other'.
 function Test-MqttLogin($hostName, [int]$port, $user, $password) {
     try {
-        Publish-MqttRetained -BrokerHost $hostName -Port $port -ClientId ('steam-engine-setup-' + $env:COMPUTERNAME.ToLowerInvariant()) `
+        Publish-MqttMessage -BrokerHost $hostName -Port $port -ClientId ('steam-engine-setup-' + $env:COMPUTERNAME.ToLowerInvariant()) `
             -Username $user -Password $password -Topic 'steam/setup/test' -PayloadBytes ([byte[]]@()) -Qos 1 -Retain $true -TimeoutMs 5000
         return $null
     } catch {
-        # The messages of Publish-MqttRetained never contain the login
+        # The messages of Publish-MqttMessage never contain the login
         $m = $_.Exception.GetBaseException().Message.TrimEnd('.')
         if ($m -match 'return code (\d+)') {
             if ([int]$matches[1] -in 4, 5) { return @{ Kind = 'login'; Message = 'The MQTT broker refused the login: user or password wrong, or the user may not use MQTT.' } }

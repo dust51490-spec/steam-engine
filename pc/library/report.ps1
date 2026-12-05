@@ -129,7 +129,7 @@ try {
                     $stateBytes = [System.Text.Encoding]::UTF8.GetBytes(($stateBody | ConvertTo-Json -Compress))
                     $what = "state 'aborted' sent"
                 }
-                Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId (Get-SteamEngineClientId 'job-check') `
+                Publish-MqttMessage -BrokerHost $mqttHost -Port $mqttPort -ClientId (Get-SteamEngineClientId 'job-check') `
                     -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $SteamEngineTopic.Job -PayloadBytes $stateBytes -Qos 1 -Retain $true
                 Remove-Item -LiteralPath $finalFile -Force -ErrorAction SilentlyContinue
                 Remove-Item -LiteralPath $installLock -Force -ErrorAction SilentlyContinue
@@ -404,9 +404,9 @@ try {
         # The depots first: HA checks for updates as soon as the library changes, and must then
         # already compare with the depots after the download
         $depotBytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $depotsByApp -Depth 4 -Compress))
-        Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId ($mqttClientId + '-depots') `
+        Publish-MqttMessage -BrokerHost $mqttHost -Port $mqttPort -ClientId ($mqttClientId + '-depots') `
             -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $SteamEngineTopic.Depots -PayloadBytes $depotBytes -Qos 1 -Retain $true
-        Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
+        Publish-MqttMessage -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
             -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $mqttTopic -PayloadBytes $bodyBytes -Qos 1 -Retain $true
         Write-Log "OK: $($games.Count) installed games sent over MQTT (retained, topic $mqttTopic)."
     } catch {
@@ -429,7 +429,7 @@ try {
             entries = $latest
         }
         $historyBytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $historyPayload -Depth 5 -Compress))
-        Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId ($mqttClientId + '-history') `
+        Publish-MqttMessage -BrokerHost $mqttHost -Port $mqttPort -ClientId ($mqttClientId + '-history') `
             -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $historyTopic -PayloadBytes $historyBytes -Qos 1 -Retain $true
         if ($historyChanged) { Write-Log "OK: update history sent ($($latest.Count) of $($lines.Count) entries, topic $historyTopic)." }
     } catch {

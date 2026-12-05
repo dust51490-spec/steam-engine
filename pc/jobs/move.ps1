@@ -76,7 +76,7 @@ function Send-MoveState($Body) {
     if (-not $script:mqttReady) { return $false }
     try {
         $bytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Body -Compress -Depth 5))
-        Publish-MqttRetained -BrokerHost $script:mqttHost -Port $script:mqttPort -ClientId $mqttClientId `
+        Publish-MqttMessage -BrokerHost $script:mqttHost -Port $script:mqttPort -ClientId $mqttClientId `
             -Username $script:mqttCreds.Username -Password $script:mqttCreds.Password -Topic $script:mqttTopic `
             -PayloadBytes $bytes -Qos 1 -Retain ($Body['state'] -ne 'running')
         return $true

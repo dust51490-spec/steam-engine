@@ -442,64 +442,27 @@ function Test-ManifestsGone($known, $now, $listed) {
 }
 
 # --- Permanent MQTT connection (send, and receive commands) ----------------------------------------
-# Helpers from mqtt_publish.ps1. Never log credentials or put them into error messages.
+# The transport of mqtt_publish.ps1 (Open-MqttConnection and the packet helpers). Never log
+# credentials or put them into error messages.
 $script:mqtt = $null
 $script:mqttStream = $null
 $script:lastRx = [datetime]::UtcNow
 
-function Write-MqttPacket([byte]$header, [byte[]]$body) {
-    $p = [System.Collections.Generic.List[byte]]::new()
-    $p.Add($header)
-    $p.AddRange((Get-MqttRemainingLengthBytes $body.Length))
-    $p.AddRange($body)
-    $b = $p.ToArray()
-    $script:mqttStream.Write($b, 0, $b.Length)
-}
-
-function Read-MqttPacket {
-    $h = (Read-MqttExactBytes $script:mqttStream 1)[0]
-    $len = 0; $mult = 1
-    do {
-        $d = (Read-MqttExactBytes $script:mqttStream 1)[0]
-        $len += ($d -band 0x7F) * $mult
-        $mult *= 128
-    } while (($d -band 0x80) -ne 0)
-    $body = if ($len -gt 0) { Read-MqttExactBytes $script:mqttStream $len } else { [byte[]]@() }
-    $script:lastRx = [datetime]::UtcNow
-    return @{ Type = ($h -band 0xF0); Flags = ($h -band 0x0F); Body = $body }
-}
-
+# Closes the connection without DISCONNECT: the broker sends the last will ('offline')
 function Close-Mqtt {
-    if ($script:mqtt) { try { $script:mqtt.Close() } catch { } }
+    Close-MqttConnection $script:mqtt
     $script:mqtt = $null
     $script:mqttStream = $null
 }
 
 function Connect-Mqtt {
     Close-Mqtt
-    $client = [System.Net.Sockets.TcpClient]::new()
-    $connected = $false
-    try {
-        $connected = $client.ConnectAsync($mqttHost, $mqttPort).Wait(10000)
-    } catch {
-        # A failed connect arrives wrapped twice; the innermost message names the cause
-        $client.Close()
-        throw "Cannot connect to ${mqttHost}:${mqttPort}: $($_.Exception.GetBaseException().Message)"
-    }
-    if (-not $connected) {
-        $client.Close()
-        throw "Timeout connecting to ${mqttHost}:${mqttPort}."
-    }
-    $script:mqtt = $client
-    $script:mqttStream = $client.GetStream()
-    $script:mqttStream.ReadTimeout = 10000
-    $script:mqttStream.WriteTimeout = 10000
-
-    # CONNECT: clean session, last will 'offline' (retained, QoS 1), user and password
-    Write-MqttPacket 0x10 (New-MqttConnectBody $mqttClientId $creds.Username $creds.Password $keepAliveSec $statusTopic 'offline')
-    $ack = Read-MqttPacket
-    if ($ack.Type -ne 0x20 -or $ack.Body.Length -ne 2) { throw 'Unexpected CONNACK from the broker.' }
-    if ($ack.Body[1] -ne 0) { throw "MQTT connection refused by the broker, return code $($ack.Body[1])." }
+    # Clean session, last will 'offline' (retained, QoS 1), user and password
+    $script:mqtt = Open-MqttConnection -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
+        -Username $creds.Username -Password $creds.Password -KeepAliveSec $keepAliveSec `
+        -WillTopic $statusTopic -WillMessage 'offline' -TimeoutMs 10000
+    $script:mqttStream = $script:mqtt.GetStream()
+    $script:lastRx = [datetime]::UtcNow
 
     # SUBSCRIBE to the command topic and the retained settings from HA (both QoS 1); the SUBACK
     # arrives in Wait-Commands
@@ -509,7 +472,7 @@ function Connect-Mqtt {
     $sub.Add(1)
     $sub.AddRange((Get-MqttStringBytes $configTopic))
     $sub.Add(1)
-    Write-MqttPacket 0x82 $sub.ToArray()
+    Write-MqttPacket $script:mqttStream 0x82 $sub.ToArray()
 
     Send-MqttText $statusTopic 'online' $true
     Send-MqttText $SteamEngineTopic.AgentInfo (Get-SteamEngineAgentInfo | ConvertTo-Json -Compress) $true
@@ -517,12 +480,7 @@ function Connect-Mqtt {
 
 function Send-MqttText($topic, [string]$text, [bool]$retain) {
     # QoS 0: the connection itself is watched by PINGREQ/PINGRESP
-    $body = [System.Collections.Generic.List[byte]]::new()
-    $body.AddRange((Get-MqttStringBytes $topic))
-    $body.AddRange([System.Text.Encoding]::UTF8.GetBytes($text))
-    $header = 0x30
-    if ($retain) { $header = $header -bor 0x01 }
-    Write-MqttPacket ([byte]$header) $body.ToArray()
+    Send-MqttPublish $script:mqttStream $topic ([System.Text.Encoding]::UTF8.GetBytes($text)) 0 $retain
 }
 
 # Announces the entities, and clears those of plugins no longer in plugins.psd1 (an empty retained
@@ -832,7 +790,7 @@ function Get-ShortText([string]$text) {
 
 function Wait-Commands([int]$seconds) {
     # Replaces a sleep in the main loop: waits for commands and keeps the connection alive
-    Write-MqttPacket 0xC0 ([byte[]]@())   # PINGREQ
+    Write-MqttPacket $script:mqttStream 0xC0 ([byte[]]@())   # PINGREQ
     $deadline = [datetime]::UtcNow.AddSeconds($seconds)
     while ([datetime]::UtcNow -lt $deadline) {
         if ($script:closeGames) {
@@ -856,7 +814,8 @@ function Wait-Commands([int]$seconds) {
         }
         if (-not $script:mqtt.Client.Poll(1000000, [System.Net.Sockets.SelectMode]::SelectRead)) { continue }
         if ($script:mqtt.Available -eq 0) { throw 'MQTT connection closed by the broker.' }
-        $pkt = Read-MqttPacket
+        $pkt = Read-MqttPacket $script:mqttStream
+        $script:lastRx = [datetime]::UtcNow
         if ($pkt.Type -eq 0x90) {
             # SUBACK: a return code per topic in the order of the SUBSCRIBE, 0x80 = the broker refused
             # it (ACL): no commands would arrive, or no settings from HA
@@ -877,7 +836,7 @@ function Wait-Commands([int]$seconds) {
         $pos = 2 + $tlen
         $qos = ($pkt.Flags -shr 1) -band 3
         if ($qos -gt 0) {
-            Write-MqttPacket 0x40 ([byte[]]@($b[$pos], $b[$pos + 1]))   # PUBACK
+            Write-MqttPacket $script:mqttStream 0x40 ([byte[]]@($b[$pos], $b[$pos + 1]))   # PUBACK
             $pos += 2
         }
         if ($topic -eq $configTopic) {
@@ -1039,7 +998,8 @@ try {
 } finally {
     if ($script:mqtt) {
         # Stopped cleanly: report offline ourselves (on DISCONNECT the broker does not send the last will)
-        try { Send-MqttText $statusTopic 'offline' $true; Write-MqttPacket 0xE0 ([byte[]]@()) } catch { }
+        try { Send-MqttText $statusTopic 'offline' $true } catch { }
+        Close-MqttConnection $script:mqtt -Disconnect
         Close-Mqtt
     }
     Exit-SteamEngineMutex $mutex

@@ -1117,7 +1117,7 @@ above).
 
 A plugin script may dot-source `%LOCALAPPDATA%\SteamEngine\mqtt_publish.ps1` to use the settings
 (`Get-SteamEngineConfig`), the MQTT login (`Get-MqttCredentials`, without a path Steam Engine's own),
-`Publish-MqttRetained`, a log that never throws (`Write-SteamEngineLog <file> <text>`) and the other
+`Publish-MqttMessage` (one message, `-Retain $true` for a retained one), a log that never throws (`Write-SteamEngineLog <file> <text>`) and the other
 helpers there. That file defines
 only names with `Steam` or `Mqtt` in them (plus `Get-AcfValue`, `Read-FileTail`,
 `Read-SharedTextFile`), so a plugin should not use such names for its own functions.

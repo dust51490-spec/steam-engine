@@ -120,9 +120,9 @@ if ($noteAppId -match '^[0-9]+$') {
         . (Join-Path (Split-Path $PSScriptRoot -Parent) 'mqtt_publish.ps1')
         $cfg = Get-SteamEngineConfig
         $cred = Get-MqttCredentials
-        Publish-MqttRetained -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort `
+        Publish-MqttMessage -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort `
             -ClientId (Get-SteamEngineClientId 'lock') -Username $cred.Username `
-            -Password $cred.Password -Topic $SteamEngineTopic.LaunchPending -PayloadBytes ([byte[]]@()) -TimeoutMs 5000
+            -Password $cred.Password -Topic $SteamEngineTopic.LaunchPending -PayloadBytes ([byte[]]@()) -Retain $true -TimeoutMs 5000
     } catch {
         Write-Log "Game start note not cleared: $($_.Exception.Message)"
     }

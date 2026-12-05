@@ -1,9 +1,10 @@
 # Shared library of Steam Engine on the PC: settings, logging, Steam libraries and manifests, control
-# of the Steam client, the job lock, and a minimal MQTT 3.1.1 publisher (CONNECT + PUBLISH[+PUBACK] +
-# DISCONNECT over plain TCP, no external client needed) with a reader for one retained message.
+# of the Steam client, the job lock, and a minimal MQTT 3.1.1 client over plain TCP (no external
+# client needed): one transport (Open-MqttConnection and the packet helpers) for the agent's lasting
+# connection, single messages (Publish-MqttMessage) and a reader for one retained message.
 # Dot-sourced by the agent, the jobs, the library report and the setup. The file keeps its old name
 # because plugins dot-source it by this path (they use Get-SteamEngineConfig, Get-MqttCredentials and
-# Publish-MqttRetained). It defines only functions with Steam or Mqtt in their name plus Get-AcfValue,
+# Publish-MqttMessage). It defines only functions with Steam or Mqtt in their name plus Get-AcfValue,
 # Read-FileTail and Read-SharedTextFile, and variables whose names start with $Steam, so it never
 # replaces a caller's own Write-Log or similar. The process helpers add the type
 # SteamEngineProcess on their first use (Initialize-SteamProcessType).
@@ -1770,9 +1771,110 @@ function New-MqttConnectBody([string]$ClientId, [string]$Username, [string]$Pass
     return ,$body.ToArray()
 }
 
-# One message to the broker: its own connection, retained unless -Retain $false. Throws on errors
-# (with the cause, never with credentials).
-function Publish-MqttRetained {
+# One packet: the header byte and its body.
+function Write-MqttPacket([System.IO.Stream]$Stream, [byte]$Header, [byte[]]$Body) {
+    $p = [System.Collections.Generic.List[byte]]::new()
+    $p.Add($Header)
+    $p.AddRange((Get-MqttRemainingLengthBytes $Body.Length))
+    $p.AddRange($Body)
+    $b = $p.ToArray()
+    $Stream.Write($b, 0, $b.Length)
+}
+
+# Reads one packet, waiting as long as the stream's read timeout allows: Header (the first byte),
+# Type (its upper four bits), Flags (its lower four) and Body.
+function Read-MqttPacket([System.IO.Stream]$Stream) {
+    $header = [int](Read-MqttExactBytes $Stream 1)[0]
+    $length = 0
+    $factor = 1
+    for ($i = 0; $i -lt 4; $i++) {
+        $b = (Read-MqttExactBytes $Stream 1)[0]
+        $length += ($b -band 0x7F) * $factor
+        $factor *= 128
+        if (($b -band 0x80) -eq 0) { break }
+    }
+    $body = if ($length -gt 0) { Read-MqttExactBytes $Stream $length } else { [byte[]]@() }
+    return [pscustomobject]@{ Header = $header; Type = ($header -band 0xF0); Flags = ($header -band 0x0F); Body = [byte[]]$body }
+}
+
+# Reads one packet (Read-MqttPacket) or returns $null when none starts before $DeadlineMs on $Clock.
+# A packet that starts but does not finish in time throws (read timeout of the stream).
+function Read-MqttPacketWithDeadline([System.Net.Sockets.NetworkStream]$Stream, [System.Diagnostics.Stopwatch]$Clock, [int]$DeadlineMs) {
+    while (-not $Stream.DataAvailable) {
+        if ($Clock.ElapsedMilliseconds -ge $DeadlineMs) { return $null }
+        Start-Sleep -Milliseconds 20
+    }
+    $Stream.ReadTimeout = [int][math]::Max(100, $DeadlineMs - $Clock.ElapsedMilliseconds)
+    return Read-MqttPacket $Stream
+}
+
+# A PUBLISH packet; $PacketId only counts with QoS 1 (the caller waits for its PUBACK).
+function Send-MqttPublish([System.IO.Stream]$Stream, [string]$Topic, [byte[]]$PayloadBytes, [int]$Qos = 0, [bool]$Retain = $false, [int]$PacketId = 0) {
+    $body = [System.Collections.Generic.List[byte]]::new()
+    $body.AddRange((Get-MqttStringBytes $Topic))
+    if ($Qos -gt 0) {
+        $body.Add([byte](($PacketId -shr 8) -band 0xFF))
+        $body.Add([byte]($PacketId -band 0xFF))
+    }
+    if ($PayloadBytes) { $body.AddRange($PayloadBytes) }
+    $header = 0x30 -bor ($Qos -shl 1)
+    if ($Retain) { $header = $header -bor 0x01 }
+    Write-MqttPacket $Stream ([byte]$header) $body.ToArray()
+}
+
+# A connection to the broker after CONNECT and its CONNACK: the TcpClient, its stream with read and
+# write timeouts of -TimeoutMs (connect and CONNACK together take at most about that long).
+# -KeepAliveSec and the last will as New-MqttConnectBody. Throws on errors (with the cause, never
+# with credentials) and closes the client then. End it with Close-MqttConnection.
+function Open-MqttConnection {
+    param(
+        [Parameter(Mandatory)] [string]$BrokerHost,
+        [int]$Port = 1883,
+        [Parameter(Mandatory)] [string]$ClientId,
+        [string]$Username,
+        [string]$Password,
+        [int]$KeepAliveSec = 30,
+        [string]$WillTopic = '',
+        [string]$WillMessage = '',
+        [int]$TimeoutMs = 10000
+    )
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try {
+        $connected = $false
+        try {
+            $connected = $client.ConnectAsync($BrokerHost, $Port).Wait($TimeoutMs)
+        } catch {
+            # A failed connect arrives wrapped twice; the innermost message names the cause
+            throw "Cannot connect to ${BrokerHost}:${Port}: $($_.Exception.GetBaseException().Message)"
+        }
+        if (-not $connected) { throw "Timeout connecting to ${BrokerHost}:${Port}." }
+        $stream = $client.GetStream()
+        $stream.WriteTimeout = $TimeoutMs
+        Write-MqttPacket $stream 0x10 (New-MqttConnectBody $ClientId $Username $Password $KeepAliveSec $WillTopic $WillMessage)
+        $ack = Read-MqttPacketWithDeadline $stream $clock $TimeoutMs
+        if ($null -eq $ack) { throw 'Timeout waiting for the CONNACK.' }
+        if ($ack.Header -ne 0x20 -or $ack.Body.Length -ne 2) { throw 'Unexpected CONNACK from the broker.' }
+        if ($ack.Body[1] -ne 0) { throw "MQTT connection refused by the broker, return code $($ack.Body[1])." }
+        $stream.ReadTimeout = $TimeoutMs
+        return $client
+    } catch {
+        $client.Close()
+        throw
+    }
+}
+
+# Ends a connection of Open-MqttConnection. -Disconnect sends DISCONNECT first: a clean end, the
+# broker does not send the last will. Never throws.
+function Close-MqttConnection([System.Net.Sockets.TcpClient]$Client, [switch]$Disconnect) {
+    if ($null -eq $Client) { return }
+    if ($Disconnect) { try { Write-MqttPacket $Client.GetStream() 0xE0 ([byte[]]@()) } catch { } }
+    try { $Client.Close() } catch { }
+}
+
+# One message to the broker on a connection of its own, retained only with -Retain $true; QoS 1
+# waits for the PUBACK. Throws on errors (with the cause, never with credentials).
+function Publish-MqttMessage {
     param(
         [Parameter(Mandatory)] [string]$BrokerHost,
         [int]$Port = 1883,
@@ -1782,84 +1884,25 @@ function Publish-MqttRetained {
         [Parameter(Mandatory)] [string]$Topic,
         [Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$PayloadBytes,
         [int]$Qos = 1,
-        [bool]$Retain = $true,
+        [bool]$Retain = $false,
         [int]$TimeoutMs = 10000
     )
-
-    $client = [System.Net.Sockets.TcpClient]::new()
+    $client = Open-MqttConnection -BrokerHost $BrokerHost -Port $Port -ClientId $ClientId -Username $Username `
+        -Password $Password -TimeoutMs $TimeoutMs
+    $sent = $false
     try {
-        $connectTask = $client.ConnectAsync($BrokerHost, $Port)
-        $connected = $false
-        try {
-            $connected = $connectTask.Wait($TimeoutMs)
-        } catch {
-            # A failed connect arrives wrapped twice; the innermost message names the cause
-            throw "Cannot connect to ${BrokerHost}:${Port}: $($_.Exception.GetBaseException().Message)"
-        }
-        if (-not $connected) {
-            throw "Timeout connecting to ${BrokerHost}:${Port}."
-        }
         $stream = $client.GetStream()
-        $stream.ReadTimeout = $TimeoutMs
-        $stream.WriteTimeout = $TimeoutMs
-
-        # --- CONNECT ---
-        $connectBody = New-MqttConnectBody $ClientId $Username $Password 30
-        $connectPacket = [System.Collections.Generic.List[byte]]::new()
-        $connectPacket.Add(0x10)
-        $connectPacket.AddRange((Get-MqttRemainingLengthBytes $connectBody.Length))
-        $connectPacket.AddRange($connectBody)
-        $bytes = $connectPacket.ToArray()
-        $stream.Write($bytes, 0, $bytes.Length)
-
-        $connAckHeader = Read-MqttExactBytes $stream 2
-        if ($connAckHeader[0] -ne 0x20 -or $connAckHeader[1] -ne 0x02) {
-            throw "Unexpected CONNACK from the broker."
-        }
-        $connAckBody = Read-MqttExactBytes $stream 2
-        if ($connAckBody[1] -ne 0x00) {
-            throw "MQTT connection refused by the broker, return code $($connAckBody[1])."
-        }
-
-        # --- PUBLISH ---
-        $packetId = Get-Random -Minimum 1 -Maximum 65535
-        $pubVarHeader = [System.Collections.Generic.List[byte]]::new()
-        $pubVarHeader.AddRange((Get-MqttStringBytes $Topic))
+        $packetId = if ($Qos -gt 0) { Get-Random -Minimum 1 -Maximum 65535 } else { 0 }
+        Send-MqttPublish $stream $Topic $PayloadBytes $Qos $Retain $packetId
         if ($Qos -gt 0) {
-            $pubVarHeader.Add([byte](($packetId -shr 8) -band 0xFF))
-            $pubVarHeader.Add([byte]($packetId -band 0xFF))
+            $ack = Read-MqttPacket $stream
+            if ($ack.Header -ne 0x40 -or $ack.Body.Length -ne 2) { throw 'Unexpected PUBACK from the broker.' }
+            $ackId = ([int]$ack.Body[0] -shl 8) -bor [int]$ack.Body[1]
+            if ($ackId -ne $packetId) { throw "PUBACK packet ID does not match (expected $packetId, got $ackId)." }
         }
-
-        $pubRemaining = $pubVarHeader.Count + $PayloadBytes.Length
-        $flags = 0x30
-        if ($Retain) { $flags = $flags -bor 0x01 }
-        if ($Qos -gt 0) { $flags = $flags -bor ($Qos -shl 1) }
-
-        $pubPacket = [System.Collections.Generic.List[byte]]::new()
-        $pubPacket.Add([byte]$flags)
-        $pubPacket.AddRange((Get-MqttRemainingLengthBytes $pubRemaining))
-        $pubPacket.AddRange($pubVarHeader)
-        $pubPacket.AddRange($PayloadBytes)
-        $pubBytes = $pubPacket.ToArray()
-        $stream.Write($pubBytes, 0, $pubBytes.Length)
-
-        if ($Qos -gt 0) {
-            $pubAckHeader = Read-MqttExactBytes $stream 2
-            if ($pubAckHeader[0] -ne 0x40 -or $pubAckHeader[1] -ne 0x02) {
-                throw "Unexpected PUBACK from the broker."
-            }
-            $pubAckBody = Read-MqttExactBytes $stream 2
-            $ackId = ([int]$pubAckBody[0] -shl 8) -bor [int]$pubAckBody[1]
-            if ($ackId -ne $packetId) {
-                throw "PUBACK packet ID does not match (expected $packetId, got $ackId)."
-            }
-        }
-
-        # --- DISCONNECT ---
-        $disconnect = [byte[]]@(0xE0, 0x00)
-        $stream.Write($disconnect, 0, 2)
+        $sent = $true
     } finally {
-        $client.Close()
+        Close-MqttConnection $client -Disconnect:$sent
     }
 }
 
@@ -1898,33 +1941,12 @@ function Send-SteamPendingEnd {
     if ($null -eq $text) { return $false }
     $sent = $false
     if ($text.Trim()) {
-        Publish-MqttRetained -BrokerHost $BrokerHost -Port $Port -ClientId $ClientId -Username $Username -Password $Password `
+        Publish-MqttMessage -BrokerHost $BrokerHost -Port $Port -ClientId $ClientId -Username $Username -Password $Password `
             -Topic $Topic -PayloadBytes ([System.Text.Encoding]::UTF8.GetBytes($text.Trim())) -Qos 1 -Retain $true
         $sent = $true
     }
     [System.IO.File]::Delete($Path)
     return $sent
-}
-
-# Reads one packet (header byte and body) or returns $null when none starts before $DeadlineMs on
-# $Clock. A packet that starts but does not finish in time throws (read timeout of the stream).
-function Read-MqttPacketWithDeadline([System.Net.Sockets.NetworkStream]$Stream, [System.Diagnostics.Stopwatch]$Clock, [int]$DeadlineMs) {
-    while (-not $Stream.DataAvailable) {
-        if ($Clock.ElapsedMilliseconds -ge $DeadlineMs) { return $null }
-        Start-Sleep -Milliseconds 20
-    }
-    $Stream.ReadTimeout = [int][math]::Max(100, $DeadlineMs - $Clock.ElapsedMilliseconds)
-    $header = (Read-MqttExactBytes $Stream 1)[0]
-    $length = 0
-    $factor = 1
-    for ($i = 0; $i -lt 4; $i++) {
-        $b = (Read-MqttExactBytes $Stream 1)[0]
-        $length += ($b -band 0x7F) * $factor
-        $factor *= 128
-        if (($b -band 0x80) -eq 0) { break }
-    }
-    $body = if ($length -gt 0) { Read-MqttExactBytes $Stream $length } else { [byte[]]@() }
-    return [pscustomobject]@{ Header = [int]$header; Body = [byte[]]$body }
 }
 
 # The retained message of one topic: its own connection, SUBSCRIBE (QoS 0) and the payload of the
@@ -1942,61 +1964,32 @@ function Get-MqttRetainedMessage {
         [int]$TimeoutMs = 3000,
         [int]$WaitAfterSubAckMs = 1000
     )
-
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $client = [System.Net.Sockets.TcpClient]::new()
+    $client = Open-MqttConnection -BrokerHost $BrokerHost -Port $Port -ClientId $ClientId -Username $Username `
+        -Password $Password -TimeoutMs $TimeoutMs
     try {
-        $connected = $false
-        try {
-            $connected = $client.ConnectAsync($BrokerHost, $Port).Wait($TimeoutMs)
-        } catch {
-            throw "Cannot connect to ${BrokerHost}:${Port}: $($_.Exception.GetBaseException().Message)"
-        }
-        if (-not $connected) { throw "Timeout connecting to ${BrokerHost}:${Port}." }
         $stream = $client.GetStream()
-        $stream.WriteTimeout = $TimeoutMs
-
-        # --- CONNECT ---
-        $connectBody = New-MqttConnectBody $ClientId $Username $Password 30
-        $packet = [System.Collections.Generic.List[byte]]::new()
-        $packet.Add(0x10)
-        $packet.AddRange((Get-MqttRemainingLengthBytes $connectBody.Length))
-        $packet.AddRange($connectBody)
-        $bytes = $packet.ToArray()
-        $stream.Write($bytes, 0, $bytes.Length)
-        $connAck = Read-MqttPacketWithDeadline $stream $clock $TimeoutMs
-        if ($null -eq $connAck) { throw "Timeout waiting for the CONNACK." }
-        if ($connAck.Header -ne 0x20 -or $connAck.Body.Length -ne 2) { throw "Unexpected CONNACK from the broker." }
-        if ($connAck.Body[1] -ne 0x00) { throw "MQTT connection refused by the broker, return code $($connAck.Body[1])." }
-
-        # --- SUBSCRIBE ---
         $packetId = Get-Random -Minimum 1 -Maximum 65535
         $subBody = [System.Collections.Generic.List[byte]]::new()
         $subBody.Add([byte](($packetId -shr 8) -band 0xFF))
         $subBody.Add([byte]($packetId -band 0xFF))
         $subBody.AddRange((Get-MqttStringBytes $Topic))
         $subBody.Add(0)   # QoS 0: no PUBACK needed
-        $packet = [System.Collections.Generic.List[byte]]::new()
-        $packet.Add(0x82)
-        $packet.AddRange((Get-MqttRemainingLengthBytes $subBody.Count))
-        $packet.AddRange($subBody)
-        $bytes = $packet.ToArray()
-        $stream.Write($bytes, 0, $bytes.Length)
+        Write-MqttPacket $stream 0x82 $subBody.ToArray()
 
-        # --- SUBACK, then the retained PUBLISH (the broker sends it right after the SUBACK) ---
+        # SUBACK, then the retained PUBLISH (the broker sends it right after the SUBACK)
         $deadline = $TimeoutMs
         $payload = $null
         while ($true) {
             $p = Read-MqttPacketWithDeadline $stream $clock $deadline
             if ($null -eq $p) { break }
-            $type = $p.Header -band 0xF0
-            if ($type -eq 0x90) {
+            if ($p.Type -eq 0x90) {
                 if ($p.Body.Length -ge 3 -and $p.Body[2] -eq 0x80) { throw "The broker refused the subscription." }
                 $deadline = [int][math]::Min($TimeoutMs, $clock.ElapsedMilliseconds + $WaitAfterSubAckMs)
-            } elseif ($type -eq 0x30 -and $p.Body.Length -ge 2) {
+            } elseif ($p.Type -eq 0x30 -and $p.Body.Length -ge 2) {
                 $topicLength = ([int]$p.Body[0] -shl 8) -bor [int]$p.Body[1]
                 $start = 2 + $topicLength
-                if ((($p.Header -shr 1) -band 0x03) -gt 0) { $start += 2 }   # packet ID
+                if ((($p.Flags -shr 1) -band 0x03) -gt 0) { $start += 2 }   # packet ID
                 if ($start -gt $p.Body.Length) { throw "Malformed PUBLISH from the broker." }
                 $name = [System.Text.Encoding]::UTF8.GetString($p.Body, 2, $topicLength)
                 if ($name -ceq $Topic) {
@@ -2005,13 +1998,9 @@ function Get-MqttRetainedMessage {
                 }
             }
         }
-
-        # --- DISCONNECT ---
-        $disconnect = [byte[]]@(0xE0, 0x00)
-        try { $stream.Write($disconnect, 0, 2) } catch { }
         return ,$payload
     } finally {
-        $client.Close()
+        Close-MqttConnection $client -Disconnect
     }
 }
 

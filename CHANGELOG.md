@@ -4,6 +4,10 @@
 
 ### Changes
 
+- PC: `Publish-MqttRetained` is now `Publish-MqttMessage` and sends a retained message only with
+  `-Retain $true` (it was retained by default). A plugin that dot-sources `mqtt_publish.ps1` must
+  use the new name. The agent's lasting connection, single messages and the reader of a retained
+  message share one MQTT transport (`Open-MqttConnection` and the packet helpers).
 - One *Link on tap* for every push, in the *Notifications* section; the second one of the *Steam*
   section is gone (its value is no longer used).
 - *Install new purchases automatically* is a setting in the *Steam* section of the settings now

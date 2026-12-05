@@ -96,7 +96,7 @@ function Send-JobState([string]$state, $attrs) {
     if (-not $mqttReady) { return $false }
     try {
         $bytes = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-JobStateJson $state $attrs))
-        Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
+        Publish-MqttMessage -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
             -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $mqttJobTopic -PayloadBytes $bytes -Qos 1 -Retain ($mqttRetainedStates -contains $state)
         return $true
     } catch {
