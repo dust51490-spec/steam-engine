@@ -58,6 +58,7 @@ minutes (repair issue).
 | `game_appid` | app ID or 0 |
 | `free_gb` | most free space of all drives with a library |
 | `drives` | the drives to install to, see below |
+| `space_reserve` | `{share, min_gb}`: the reserve the space check of the install and move jobs keeps free besides a game, `share` of its size but at least `min_gb` GB (`{"share": 0.1, "min_gb": 5}`); Home Assistant counts its estimates with it |
 | `busy` | `{<plugin>: ON/OFF}` |
 | `stream_clients` | only with a streaming host (see below): the number of clients connected to it, 0 or more |
 | `stream_host` | only with a streaming host: `sunshine` or `apollo` |
@@ -105,7 +106,8 @@ the agent is online: after a restart of HA that is all it knows until the next `
   They are read (CIM, read only) together with the drives without a library, and again as soon as
   a drive letter comes or goes. A failing query gives `null`.
 
-The sensor `library_free` has `drives` as its attribute (an empty list when a state has none).
+The sensor `library_free` has `drives` and `space_reserve` as its attributes (`drives` an empty list
+when a state has none).
 
 ### Streaming host
 
@@ -240,7 +242,7 @@ Attributes:
 | `reason_code` | a code for `reason` on `error` and `skipped`, and on a `done_with_errors` of the whole job, see below |
 | `needed_gb` / `free_gb` | space needed and free for a game skipped for lack of space |
 | `ok`, `failed`, `skipped` | lists of app IDs; `skipped` only holds games the Steam client was already handling, games without space are in `no_space`, games held back by a running game in `game_running` |
-| `no_space` | list of `{appid, needed_gb, free_gb, drive}`; `needed_gb` includes the reserve (the missing part of the game plus max(5 GB, 10 % of its size)), `drive` is the letter in upper case (`"F:"`) |
+| `no_space` | list of `{appid, needed_gb, free_gb, drive}`; `needed_gb` includes the reserve (the missing part of the game plus the reserve of `space_reserve` for its size), `drive` is the letter in upper case (`"F:"`) |
 | `new` | app IDs installed for the first time (also a first install sent again before Steam finished it, e.g. after `game_running`) |
 | `game_running` | app IDs not started because a game was running |
 | `game_appid` | with `game_running`: the app ID of the game running when the end was sent (missing when none runs by then). Home Assistant then waits for that game to close before it sends the games again, also while the agent does not report it yet (it reads `RunningAppID` once a round); if the agent still reports no game 30 s later, the game was closed before that and they go out |
@@ -345,7 +347,7 @@ taken the game at the target:
    in `steamapps\common` and `steamapps\workshop\content` of every library, `.se-move-<appid>` and
    `.se-move-<appid>-workshop` on the root of every fixed drive and of every library's drive) are
    deleted. Space, as Home Assistant works it out from `steam/library`: `size_mb + workshop_mb` plus
-   the reserve of an install, max(5 GB, 10 % of `size_mb`). On the PC each part counts at least what
+   the reserve of an install for `size_mb` (`space_reserve`). On the PC each part counts at least what
    its folder holds (the whole folder is copied, also files Steam does not count, e.g. mods): the
    larger of `SizeOnDisk` of the appmanifest and the game folder, plus the larger of `SizeOnDisk` of
    `appworkshop_<appid>.acf` and the workshop folder, plus the reserve (of the game part), less what

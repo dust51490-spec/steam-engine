@@ -57,7 +57,7 @@ from .test_jobs_power import (  # noqa: F401 (setup_entry is a fixture)
     _store,
     setup_entry,
 )
-from .test_space import DRIVES, LIBRARY_FREE, _game
+from .test_space import DRIVES, LIBRARY_FREE, SPACE_RESERVE, _game
 
 LINK = "/dashboard-steam"
 OPTIONS = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_LINK: LINK}}
@@ -149,7 +149,7 @@ async def _job_without_space(
     _pc_on(hass)
     library = games if games is not None else _library_games()
     hass.states.async_set(LIBRARY, str(len(library)), {"games": library})
-    hass.states.async_set(LIBRARY_FREE, "812", {"drives": DRIVES})
+    hass.states.async_set(LIBRARY_FREE, "812", {"drives": DRIVES, "space_reserve": SPACE_RESERVE})
     entry = await setup_entry(options or OPTIONS)
     publishes = async_mock_service(hass, "mqtt", "publish")
     hass.states.async_set(STATUS, "started", {"appids": job, "count": len(job)})
@@ -756,7 +756,7 @@ async def test_named_pc(hass: HomeAssistant, hass_storage: dict[str, Any]) -> No
     hass.states.async_set(f"button.{prefix}shutdown", "unknown")
     hass.states.async_set(f"sensor.{prefix}last_input", dt_util.utcnow().isoformat())
     hass.states.async_set(f"sensor.{prefix}library", "1", {"games": _library_games()})
-    hass.states.async_set(f"sensor.{prefix}library_free", "812", {"drives": DRIVES})
+    hass.states.async_set(f"sensor.{prefix}library_free", "812", {"drives": DRIVES, "space_reserve": SPACE_RESERVE})
     kids = MockConfigEntry(domain=DOMAIN, data={"pc_name": "Kinder-PC"}, options=merged_options(OPTIONS), unique_id="kinderpc")
     kids.add_to_hass(hass)
     assert await hass.config_entries.async_setup(kids.entry_id)

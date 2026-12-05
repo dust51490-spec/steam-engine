@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.steam_engine.pc import PcNames
 from custom_components.steam_engine.space import (
     GB,
+    Reserve,
     deletion_candidates,
     drive_label,
     drive_letter,
@@ -24,9 +25,12 @@ from custom_components.steam_engine.space import (
     move_needed_gb,
     move_targets,
     needed_gb,
+    reserve_of,
 )
 
 LIBRARY_FREE = "sensor.steam_pc_library_free"
+SPACE_RESERVE = {"share": 0.1, "min_gb": 5}  # as the agent sends it (space_reserve)
+RESERVE = Reserve(0.1, 5)
 DRIVES = [
     {"drive": "F:", "free_gb": 42, "library": "F:\\SteamLibrary", "default": True, "bus": "nvme", "media": "ssd"},
     {"drive": "E:", "free_gb": 812, "library": "E:\\SteamLibrary", "default": False, "bus": "sata", "media": "hdd"},
@@ -64,15 +68,30 @@ def test_drive_label_and_short() -> None:
 
 
 def test_fit_rule_like_install_ps1() -> None:
-    """needed = size + max(5 GB, 10 % of the size); the install job refuses when free < needed."""
-    assert needed_gb(20 * GB) == 25  # the minimum reserve
-    assert needed_gb(100 * GB) == 110  # 10 %
-    assert fits(100 * GB, 110) is True
-    assert fits(100 * GB, 109.9) is False
-    assert fits(20 * GB, "25") is True
-    assert fits(None, 500) is None  # size unknown
-    assert fits(20 * GB, None) is None
-    assert fits(20 * GB, "x") is None
+    """needed = size + max(min_gb, share of the size), by the rule the PC sends; the install job
+    refuses when free < needed."""
+    assert needed_gb(20 * GB, RESERVE) == 25  # the minimum reserve
+    assert needed_gb(100 * GB, RESERVE) == 110  # 10 %
+    assert needed_gb(100 * GB, Reserve(0.2, 1)) == 120  # another rule of the PC counts
+    assert needed_gb(100 * GB, None) is None  # no rule: no estimate
+    assert fits(100 * GB, 110, RESERVE) is True
+    assert fits(100 * GB, 109.9, RESERVE) is False
+    assert fits(20 * GB, "25", RESERVE) is True
+    assert fits(None, 500, RESERVE) is None  # size unknown
+    assert fits(20 * GB, None, RESERVE) is None
+    assert fits(20 * GB, "x", RESERVE) is None
+    assert fits(20 * GB, 500, None) is None  # rule unknown
+
+
+async def test_reserve_of(hass: HomeAssistant) -> None:
+    assert reserve_of(hass) is None  # no sensor
+    hass.states.async_set(LIBRARY_FREE, "812", {"drives": []})
+    assert reserve_of(hass) is None  # an agent without the rule
+    hass.states.async_set(LIBRARY_FREE, "812", {"drives": [], "space_reserve": SPACE_RESERVE})
+    assert reserve_of(hass) == RESERVE
+    for bad in ({"share": "x", "min_gb": 5}, {"share": -0.1, "min_gb": 5}, {"share": 0.1}, [0.1, 5], {"share": "inf", "min_gb": 5}):
+        hass.states.async_set(LIBRARY_FREE, "812", {"space_reserve": bad})
+        assert reserve_of(hass) is None, bad
 
 
 def test_missing() -> None:
@@ -147,20 +166,22 @@ def test_move_needed_and_targets() -> None:
     """A move needs the game and its workshop content plus the reserve of an install (of the game
     alone), as move.ps1 counts it; the drives it fits on are the others, those with a library first,
     then an SSD, otherwise in the PC's order."""
-    assert move_needed_gb(_game("20", 60)) == 66
-    assert move_needed_gb(_game("20", 60, workshop_mb=2048)) == 68
-    assert move_needed_gb(_game("20", 200)) == 220
-    assert move_needed_gb(_game("20", 0)) is None
-    assert [d["drive"] for d in move_targets(_game("20", 60), DRIVES)] == ["E:", "G:", "H:"]
+    assert move_needed_gb(_game("20", 60), RESERVE) == 66
+    assert move_needed_gb(_game("20", 60, workshop_mb=2048), RESERVE) == 68
+    assert move_needed_gb(_game("20", 200), RESERVE) == 220
+    assert move_needed_gb(_game("20", 0), RESERVE) is None
+    assert move_needed_gb(_game("20", 60), None) is None
+    assert [d["drive"] for d in move_targets(_game("20", 60), DRIVES, RESERVE)] == ["E:", "G:", "H:"]
     # 99 GB: H: (90 GB free) is too small; C: is never big enough here
-    assert [d["drive"] for d in move_targets(_game("30", 90), DRIVES)] == ["E:", "G:"]
+    assert [d["drive"] for d in move_targets(_game("30", 90), DRIVES, RESERVE)] == ["E:", "G:"]
     # From E: the F: library (42 GB free) is too small for 66 GB
-    assert [d["drive"] for d in move_targets(_game("20", 60, drive="E:"), DRIVES)] == ["G:", "H:"]
-    # Its drive unknown or not there, its size unknown: nowhere
-    assert move_targets(_game("20", 60, drive=""), DRIVES) == []
-    assert move_targets(_game("20", 60, unavailable=True), DRIVES) == []
-    assert move_targets(_game("20", 0), DRIVES) == []
-    assert move_targets(_game("20", 60), [{"drive": "E:", "free_gb": None}, {"drive": "G:", "free_gb": "x"}]) == []
+    assert [d["drive"] for d in move_targets(_game("20", 60, drive="E:"), DRIVES, RESERVE)] == ["G:", "H:"]
+    # Its drive unknown or not there, its size or the rule unknown: nowhere
+    assert move_targets(_game("20", 60, drive=""), DRIVES, RESERVE) == []
+    assert move_targets(_game("20", 60, unavailable=True), DRIVES, RESERVE) == []
+    assert move_targets(_game("20", 0), DRIVES, RESERVE) == []
+    assert move_targets(_game("20", 60), DRIVES, None) == []
+    assert move_targets(_game("20", 60), [{"drive": "E:", "free_gb": None}, {"drive": "G:", "free_gb": "x"}], RESERVE) == []
 
 
 def test_all_candidates_without_the_limit() -> None:

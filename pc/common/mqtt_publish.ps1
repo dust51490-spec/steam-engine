@@ -887,10 +887,12 @@ function Test-SteamLibraryConfig([string]$Text, $OldBlocks, $New) {
 
 # --- space and Steam logs (install.ps1, move.ps1) -------------------------------------------------
 
-# The reserve a job keeps free on a drive besides a game of $SizeBytes: 10 % of the game size, at
-# least 5 GB. The integration (space.py) and the card use the same rule.
+# The reserve a job keeps free on a drive besides a game: 10 % of the game size, at least 5 GB. The
+# agent sends the rule along (space_reserve of steam/agent/state), so the integration and the card
+# count with it and have no rule of their own.
+$SteamSpaceReserve = [ordered]@{ share = 0.10; min_gb = 5 }
 function Get-SteamSpaceReserve([int64]$SizeBytes) {
-    return [math]::Max([int64]5GB, [int64]($SizeBytes * 0.10))
+    return [math]::Max([int64]($SteamSpaceReserve.min_gb * 1GB), [int64]($SizeBytes * $SteamSpaceReserve.share))
 }
 
 # The test value of the test switch $TestFile (space_test_free_gb.txt next to the jobs, see
@@ -2167,7 +2169,7 @@ function Get-SteamEngineDiscovery($Names = $SteamEngineNames) {
         state_class              = 'measurement'
         icon                     = 'mdi:harddisk'
         json_attributes_topic    = $t.AgentState
-        json_attributes_template = '{{ {"drives": value_json.drives} | tojson }}'
+        json_attributes_template = '{{ {"drives": value_json.drives, "space_reserve": value_json.space_reserve} | tojson }}'
         device                   = $device
     })
     & $add 'sensor' 'last_input' ([ordered]@{

@@ -22,7 +22,11 @@ of a first install without DLC, by the rule of the install job's space check). A
 opens such a game; answered from a cache when it is known, null when the size is unknown or
 api.steamcmd.net did not answer (soon, never an error for that).
 
-Every command but pcs takes "pc" as the actions do (pc.py, pick_entry): one card per PC.
+steam_engine/reasons: the texts of the reason codes of the actions' answers and the PC's job ends,
+{"reasons": {"reason_<code>": "<text>", "<prefix>reason_<code>": "<text>"}}, in "language" (en or
+de; English for any other). The card shows them as the pushes do (texts.reason_texts).
+
+Every command but pcs and reasons takes "pc" as the actions do (pc.py, pick_entry): one card per PC.
 
 steam_engine/subscribe_images: the same map as a subscription, for the card. It sends the map as an
 event message right after the result and again whenever answers were added or changed, or a reload
@@ -49,6 +53,7 @@ from .const import DOMAIN, STREAM_ENTITY_KEYS
 from .game_size import async_game_sizes
 from .pc import CARD_AGENT_ENTITIES, entry_pc_names, pick_entry
 from .steam_images import images_signal
+from .texts import reason_texts
 
 # Agent entities the card reads besides those of AgentEntities (the logic does not need them): the
 # keys of CARD_AGENT_ENTITIES (pc.py)
@@ -77,6 +82,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe_images)
     websocket_api.async_register_command(hass, ws_pcs)
     websocket_api.async_register_command(hass, ws_game_size)
+    websocket_api.async_register_command(hass, ws_reasons)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/pcs"})
@@ -84,6 +90,12 @@ def async_register_websocket(hass: HomeAssistant) -> None:
 def ws_pcs(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     entries = hass.config_entries.async_entries(DOMAIN, include_ignore=False)  # an ignored found PC is none
     connection.send_result(msg["id"], {"pcs": [{"pc": entry_pc_names(e.data).pc_name} for e in entries]})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/reasons", vol.Optional("language", default="en"): str})
+@callback
+def ws_reasons(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    connection.send_result(msg["id"], {"reasons": reason_texts(msg["language"])})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/entities", **PC_FIELD})

@@ -23,7 +23,6 @@ $lockFile      = Join-Path $PSScriptRoot 'install.lock'
 $finalFile     = Join-Path $PSScriptRoot 'install_final.json'
 # Test switch: this file next to the script pretends free space in GB (Get-SteamTestFreeGb, PROTOCOL.md)
 $spaceTestFile = Join-Path $PSScriptRoot 'space_test_free_gb.txt'
-# Reserve for the space check: 10 % of the game size, at least 5 GB (Get-SteamSpaceReserve)
 # Manifests a job could not take back (see Add-PendingCleanup)
 $pendingCleanupFile = Join-Path $PSScriptRoot 'pending_manifest_cleanup.txt'
 # The games of the last job that ended (PID and app IDs like install.lock), written before it frees

@@ -113,7 +113,7 @@ from .parts import Part, start_task, wait_until
 from .pc_power import PcPower
 from .pc import UNNAMED, PcNames
 from .push import TAG_LAUNCH, TAG_MOVE, TAG_PROGRESS, TAG_STREAM, TAG_UNINSTALL, send_push
-from .space import drive_letter, drives_of, find_drive, needed_gb
+from .space import drive_letter, drives_of, find_drive, needed_gb, reserve_of
 from .steam_move import SteamMove
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
@@ -587,6 +587,7 @@ class SteamJobs(Part):
         if free is None:
             return {}  # not there now, or its free space is not known
         star = next((d["drive"] for d in drives if d.get("default")), "")
+        reserve = reserve_of(self.hass, self.names)
         found: list[tuple[str, str, str, float | None]] = []  # appid, full drive, reason, needed GB
         for item in attrs.get("no_space") or []:
             if isinstance(item, dict):
@@ -595,7 +596,7 @@ class SteamJobs(Part):
         for appid in parse_appids(attrs.get("failed") or []):
             if self.progress.fail_reasons.get(appid) == "drive_unavailable":
                 size = known_game_bytes(self.hass, appid)
-                found.append((appid, star, "drive_unavailable", needed_gb(size) if size else None))
+                found.append((appid, star, "drive_unavailable", needed_gb(size, reserve) if size else None))
         plan: dict[str, Overflow] = {}
         remaining = free  # less what the games planned before need (each with its own reserve)
         for appid, full, reason, needed in found:

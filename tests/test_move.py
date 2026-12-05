@@ -43,7 +43,7 @@ from .test_jobs_power import (  # noqa: F401 (setup_entry is a fixture)
     _store,
     setup_entry,
 )
-from .test_space import DRIVES, LIBRARY_FREE, _game
+from .test_space import DRIVES, LIBRARY_FREE, SPACE_RESERVE, _game
 
 TAG = "steam_engine_move"
 DOWNLOADING = "binary_sensor.steam_pc_steam_downloading"
@@ -90,7 +90,7 @@ async def _setup(hass: HomeAssistant, setup_entry: Setup) -> tuple[MockConfigEnt
     pushes = async_mock_service(hass, "notify", PHONE)
     _pc_on(hass)
     hass.states.async_set(LIBRARY, str(len(GAMES)), {"games": GAMES})
-    hass.states.async_set(LIBRARY_FREE, "812", {"drives": DRIVES})
+    hass.states.async_set(LIBRARY_FREE, "812", {"drives": DRIVES, "space_reserve": SPACE_RESERVE})
     entry = await setup_entry(NOTIFY)
     await _settle(hass)  # the subscription to steam/move
     publishes = async_mock_service(hass, "mqtt", "publish")

@@ -9,6 +9,12 @@
 - *Install new purchases automatically* is a setting in the *Steam* section of the settings now
   (off by default) instead of the switch `switch.steam_engine_install_new_purchases`, which is
   gone; the card no longer shows it.
+- The PC sends the rule of its space check (`space_reserve` in `steam/agent/state`, an attribute of
+  the free space sensor); the integration and the card count their estimates with it instead of a
+  copy of their own. Without it (an older agent) they make no estimate.
+- The card takes the texts of the reasons why something was not done from the integration (new
+  WebSocket command `steam_engine/reasons`), so card and pushes say the same; some card texts
+  changed slightly to the wording of the pushes.
 - The event `steam_engine_images_updated` now has `pc`, like every other event.
 - The PC's uninstall also clears the retained `steam/agent/config` and `steam/launch_pending`.
 - `settings.psd1` is read for `MqttHost`, `MqttPort` and `PcName` only; other keys are ignored.

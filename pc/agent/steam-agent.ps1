@@ -411,6 +411,8 @@ function Get-SteamState($scan, $reg) {
         free_gb            = if ($libDrives.Count -gt 0) { ($libDrives | ForEach-Object { $_['free_gb'] } | Measure-Object -Maximum).Maximum } else { $null }
         # Per drive letter: free space, the library there (or none), the default for first installs
         drives             = @($scan.Drives)
+        # The rule of the space check of the jobs, for the estimates in HA (Get-SteamSpaceReserve)
+        space_reserve      = $SteamSpaceReserve
         busy               = Get-Busy
     }
     # Only with a streaming host: the clients connected to it and its kind

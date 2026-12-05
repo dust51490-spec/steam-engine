@@ -38,7 +38,7 @@ from .test_jobs_power import (  # noqa: F401 (setup_entry is a fixture)
     setup_entry,
 )
 from .test_no_space import LINK, NO_SPACE_40, _job_without_space, _library_games, _pushes, _run, _sizes
-from .test_space import DRIVES, LIBRARY_FREE
+from .test_space import DRIVES, LIBRARY_FREE, SPACE_RESERVE
 
 
 def _options(overflow: str = "e", **extra: Any) -> dict[str, Any]:
@@ -194,7 +194,7 @@ async def test_default_drive_not_there_goes_to_the_overflow_drive(
     _pc_on(hass)
     library = _library_games()
     hass.states.async_set(LIBRARY, str(len(library)), {"games": library})
-    hass.states.async_set(LIBRARY_FREE, "812", {"drives": [{**d, "default": False} for d in DRIVES if d["drive"] != "F:"]})
+    hass.states.async_set(LIBRARY_FREE, "812", {"drives": [{**d, "default": False} for d in DRIVES if d["drive"] != "F:"], "space_reserve": SPACE_RESERVE})
     entry = await setup_entry(_options())
     publishes = async_mock_service(hass, "mqtt", "publish")
     hass.states.async_set(STATUS, "started", {"appids": ["40"], "count": 1})

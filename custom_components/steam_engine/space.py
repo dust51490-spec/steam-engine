@@ -2,14 +2,17 @@
 game fits, and which installed game to delete when one did not fit.
 
 The drives come from the attribute "drives" of the agent's free space sensor (library_free,
-PROTOCOL.md): one entry per drive letter with free_gb, library, default, bus and media. The sensor is
-looked up in the entity registry like the card does it (websocket.py); it is not one of
-AGENT_ENTITIES, so a PC side without it raises no "agent missing" hint.
+PROTOCOL.md): one entry per drive letter with free_gb, library, default, bus and media. The rule of
+the PC's space check comes from its attribute "space_reserve" (Reserve): the PC alone sets it, so
+every estimate here counts as the job will. The sensor is looked up in the entity registry like the
+card does it (websocket.py); it is not one of AGENT_ENTITIES, so a PC side without it raises no
+"agent missing" hint.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 import math
 from typing import Any
 
@@ -21,10 +24,6 @@ from .pc import UNNAMED, PcNames
 from .values import number
 
 GB = 1024**3  # the PC counts in GiB (1GB in PowerShell)
-# The reserve of the install job's space check: 10 % of the game size, at least 5 GB. Must match
-# $spaceReserveShare and $spaceReserveMin in pc/jobs/install.ps1 (and the dashboard card).
-RESERVE_SHARE = 0.10
-RESERVE_MIN_GB = 5.0
 SUGGEST_LIMIT = 3  # deletion candidates at most (three buttons on Android)
 
 
@@ -37,14 +36,43 @@ def drive_letter(value: Any) -> str:
     return text[0].upper() + ":"
 
 
-def drives_of(hass: HomeAssistant, names: PcNames = UNNAMED) -> list[dict[str, Any]]:
-    """The drives the PC reported (attribute drives of its library_free sensor), each with "drive" in
-    upper case; [] while the sensor or the attribute is not there."""
+@dataclass(frozen=True)
+class Reserve:
+    """The reserve the PC's install and move jobs keep free besides a game: share of its size, at
+    least min_gb (space_reserve, PROTOCOL.md)."""
+
+    share: float
+    min_gb: float
+
+    def gb(self, size_gb: float) -> float:
+        return max(self.min_gb, size_gb * self.share)
+
+
+def _free_attribute(hass: HomeAssistant, names: PcNames, name: str) -> Any:
+    """An attribute of the PC's library_free sensor, None while the sensor is not there."""
     unique_id, default_entity_id = names.agent_entity("library_free")
     domain = default_entity_id.split(".", 1)[0]
     entity_id = er.async_get(hass).async_get_entity_id(domain, PLATFORM, unique_id) or default_entity_id
     state = hass.states.get(entity_id)
-    drives = state.attributes.get("drives") if state is not None else None
+    return state.attributes.get(name) if state is not None else None
+
+
+def reserve_of(hass: HomeAssistant, names: PcNames = UNNAMED) -> Reserve | None:
+    """The rule of the PC's space check (attribute space_reserve of its library_free sensor); None
+    while it is not there or not valid: then no estimate is made, as with an unknown size."""
+    rule = _free_attribute(hass, names, "space_reserve")
+    if not isinstance(rule, dict):
+        return None
+    share, min_gb = number(rule.get("share"), None), number(rule.get("min_gb"), None)
+    if share is None or min_gb is None or not (0 <= share < math.inf and 0 <= min_gb < math.inf):
+        return None
+    return Reserve(share, min_gb)
+
+
+def drives_of(hass: HomeAssistant, names: PcNames = UNNAMED) -> list[dict[str, Any]]:
+    """The drives the PC reported (attribute drives of its library_free sensor), each with "drive" in
+    upper case; [] while the sensor or the attribute is not there."""
+    drives = _free_attribute(hass, names, "drives")
     if not isinstance(drives, list):
         return []
     found = []
@@ -85,21 +113,23 @@ def drive_short(drive: Any, drives: Iterable[dict[str, Any]] = ()) -> str:
     return " ".join([letter, *kinds_of(find_drive(drives, letter))])
 
 
-def needed_gb(size_bytes: float) -> float:
+def needed_gb(size_bytes: float, reserve: Reserve | None) -> float | None:
     """Space a first install of this size needs, with the reserve (install.ps1: the missing part of
-    the game, all of it for a first install, plus max(5 GB, 10 % of the size))."""
-    size_gb = size_bytes / GB
-    return size_gb + max(RESERVE_MIN_GB, size_gb * RESERVE_SHARE)
-
-
-def move_needed_gb(game: dict[str, Any]) -> float | None:
-    """Space moving an installed game needs on the target drive, as move.ps1 counts it (PROTOCOL.md
-    "Move"): size_mb + workshop_mb of the library plus the reserve of an install, max(5 GB, 10 % of
-    size_mb); None when the size is not known."""
-    size_gb = number(game.get("size_mb")) / 1024
-    if size_gb <= 0:
+    the game, all of it for a first install, plus the reserve); None without the rule."""
+    if reserve is None:
         return None
-    return size_gb + max(0.0, number(game.get("workshop_mb"))) / 1024 + max(RESERVE_MIN_GB, size_gb * RESERVE_SHARE)
+    size_gb = size_bytes / GB
+    return size_gb + reserve.gb(size_gb)
+
+
+def move_needed_gb(game: dict[str, Any], reserve: Reserve | None) -> float | None:
+    """Space moving an installed game needs on the target drive, as move.ps1 counts it (PROTOCOL.md
+    "Move"): size_mb + workshop_mb of the library plus the reserve of an install for size_mb; None
+    when the size or the rule is not known."""
+    size_gb = number(game.get("size_mb")) / 1024
+    if size_gb <= 0 or reserve is None:
+        return None
+    return size_gb + max(0.0, number(game.get("workshop_mb"))) / 1024 + reserve.gb(size_gb)
 
 
 def drive_rank(drive: dict[str, Any]) -> tuple[int, int]:
@@ -108,11 +138,13 @@ def drive_rank(drive: dict[str, Any]) -> tuple[int, int]:
     return (0 if drive.get("library") else 1, 0 if str(drive.get("media") or "").lower() == "ssd" else 1)
 
 
-def move_targets(game: dict[str, Any], drives: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+def move_targets(
+    game: dict[str, Any], drives: Iterable[dict[str, Any]], reserve: Reserve | None
+) -> list[dict[str, Any]]:
     """The drives an installed game fits on when moved (move_needed_gb), not its own drive, in the
-    order of drive_rank; [] when its size or its drive is not known or it is on a drive that is
-    not there."""
-    needed = move_needed_gb(game)
+    order of drive_rank; [] when its size, the rule or its drive is not known or it is on a drive
+    that is not there."""
+    needed = move_needed_gb(game, reserve)
     own = drive_letter(game.get("drive"))
     if needed is None or not own or game.get("unavailable"):
         return []
@@ -129,16 +161,17 @@ def move_targets(game: dict[str, Any], drives: Iterable[dict[str, Any]]) -> list
     return sorted(fitting, key=drive_rank)
 
 
-def fits(size_bytes: float | None, free_gb: Any) -> bool | None:
+def fits(size_bytes: float | None, free_gb: Any, reserve: Reserve | None) -> bool | None:
     """Whether a first install of this size fits into free_gb (install.ps1 refuses when free is less
-    than needed); None when the size or the free space is not known."""
-    if size_bytes is None or free_gb is None:
+    than needed); None when the size, the rule or the free space is not known."""
+    needed = needed_gb(size_bytes, reserve) if size_bytes is not None else None
+    if needed is None or free_gb is None:
         return None
     try:
         free = float(free_gb)
     except (TypeError, ValueError):
         return None
-    return free >= needed_gb(size_bytes)
+    return free >= needed
 
 
 def missing_gb(no_space: dict[str, Any]) -> float:

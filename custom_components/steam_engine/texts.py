@@ -6,6 +6,7 @@ Keys ending in _one / _other are picked by a count (Texts.n).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -178,9 +179,20 @@ TEXTS: dict[str, dict[str, str]] = {
         # uninstall.ps1 and move.ps1 count a program from the game's folder too (also move_reason_game_running)
         "uninstall_reason_game_running": "a game or a program from the game's folder is running",
         # HA side: an uninstall or a move from the push "not enough space" that did not go out
-        # (no_space.py). The other answers of the actions only (agent_offline, already_sent,
-        # invalid_drive, moving) are never pushed: the card has texts of its own for them.
+        # (no_space.py), and the answers of the actions; the card shows them too (reason_texts)
         "reason_publish_failed": "the command could not be sent",
+        "reason_agent_offline": "the Steam agent on the PC cannot be reached",
+        "reason_already_queued": "already in the running job or the queue",
+        "reason_already_sent": "sent a moment ago already",
+        "reason_invalid_drive": "invalid drive",
+        "reason_moving": "a game is being moved",
+        "reason_stream_not_connected": "no stream connected (open Moonlight or Steam Link on the TV and pick the PC)",
+        "reason_stream_tv_unavailable": "the TV did not switch on",
+        "reason_no_stream_detection": "no stream detection (neither Sunshine or Apollo nor an own stream sensor)",
+        "reason_no_tv": "no TV switched on from Home Assistant since its restart",
+        "reason_cancelled": "ended during the wait (stream ended or integration reloaded)",
+        "reason_stream_starting": "a stream is starting already",
+        "reason_unknown": "no answer from the PC",
         # reason_code of install.ps1 (PROTOCOL.md); job_running, steam_busy, game_running,
         # drive_unavailable and steam_did_not_exit as above
         "reason_not_a_library": "the folder of the Steam library on the drive is missing",
@@ -417,6 +429,18 @@ TEXTS: dict[str, dict[str, str]] = {
         "reason_unexpected_error": "unerwarteter Fehler",
         "uninstall_reason_game_running": "es läuft ein Spiel oder ein Programm aus dem Spielordner",
         "reason_publish_failed": "der Befehl konnte nicht gesendet werden",
+        "reason_agent_offline": "der Steam-Agent auf dem PC ist nicht erreichbar",
+        "reason_already_queued": "schon im laufenden Auftrag oder in der Warteschlange",
+        "reason_already_sent": "wurde gerade erst gesendet",
+        "reason_invalid_drive": "ungültiges Laufwerk",
+        "reason_moving": "es wird gerade ein Spiel verschoben",
+        "reason_stream_not_connected": "kein Stream verbunden (am Fernseher Moonlight oder Steam Link öffnen und den PC wählen)",
+        "reason_stream_tv_unavailable": "der Fernseher hat sich nicht eingeschaltet",
+        "reason_no_stream_detection": "keine Stream-Erkennung (weder Sunshine oder Apollo noch ein eigener Stream-Sensor)",
+        "reason_no_tv": "seit dem Neustart von Home Assistant wurde kein Fernseher eingeschaltet",
+        "reason_cancelled": "während des Wartens beendet (Stream beendet oder Integration neu geladen)",
+        "reason_stream_starting": "ein Stream startet schon",
+        "reason_unknown": "keine Antwort vom PC",
         "reason_not_a_library": "der Ordner der Steam-Bibliothek auf dem Laufwerk fehlt",
         "reason_install_folder_unknown": "keine Spielinfos von api.steamcmd.net",
         "reason_no_space": "zu wenig Speicher",
@@ -491,6 +515,17 @@ TEXTS: dict[str, dict[str, str]] = {
         "purchase_install_on": "Auf {pc} installieren",
     },
 }
+
+
+# The texts of a reason code: reason_<code>, and <prefix>reason_<code> for a text of its own (Texts.reason)
+REASON_KEY = re.compile(r"^(?:[a-z]+_)?reason_[a-z_]+$")
+
+
+def reason_texts(language: str) -> dict[str, str]:
+    """Every text of a reason code in a language (English for one without its own), for the card
+    (websocket steam_engine/reasons): it has none of its own, so pushes and card say the same."""
+    table = TEXTS.get(language.split("-")[0].lower(), TEXTS["en"])
+    return {key: table.get(key, text) for key, text in TEXTS["en"].items() if REASON_KEY.match(key)}
 
 
 class Texts:

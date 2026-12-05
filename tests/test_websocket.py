@@ -1,6 +1,6 @@
 """The WebSocket commands for the dashboard card: steam_engine/entities (the current entity IDs),
-steam_engine/images (the image URLs the Steam store gave) and steam_engine/subscribe_images (the same
-as a subscription)."""
+steam_engine/images (the image URLs the Steam store gave), steam_engine/subscribe_images (the same
+as a subscription) and steam_engine/reasons (the texts of the reason codes)."""
 
 from __future__ import annotations
 
@@ -283,3 +283,21 @@ async def test_subscribe_images_error_without_entry(hass: HomeAssistant, hass_ws
     msg = await client.receive_json()
     assert not msg["success"]
     assert msg["error"]["code"] == "not_loaded"
+
+
+async def test_reasons(hass: HomeAssistant, hass_ws_client: WebSocketGenerator) -> None:
+    """The card gets the texts of the reason codes from the integration, as the pushes say them."""
+    assert await async_setup_component(hass, DOMAIN, {})
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/reasons", "language": "de"})
+    de = (await client.receive_json())["result"]["reasons"]
+    assert de["reason_game_running"] == "es läuft gerade ein Spiel"
+    assert de["reason_agent_offline"] == "der Steam-Agent auf dem PC ist nicht erreichbar"
+    assert de["move_reason_game_running"] == "es läuft ein Spiel oder ein Programm aus dem Spielordner"
+    assert "name_reason" not in de and "move_failed_message" not in de  # only the reason texts
+    await client.send_json_auto_id({"type": f"{DOMAIN}/reasons", "language": "fr"})
+    other = (await client.receive_json())["result"]["reasons"]
+    assert other["reason_game_running"] == "a game is running"  # English for any other language
+    assert set(other) == set(de)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/reasons"})
+    assert (await client.receive_json())["result"]["reasons"] == other

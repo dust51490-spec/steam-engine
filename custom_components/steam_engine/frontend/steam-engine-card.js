@@ -250,19 +250,6 @@ export const TEXTS = {
     msg_check_skipped: 'No update check right now (one is running, or the PC has not reported its games).',
     new_purchases_one: '{count} new purchase',
     new_purchases_other: '{count} new purchases',
-    reason_invalid_appid: 'invalid app ID',
-    reason_game_running: 'a game is running',
-    reason_agent_offline: 'the Steam agent on the PC cannot be reached',
-    reason_stream_not_connected: 'no stream connected (open Moonlight or Steam Link on the TV and pick the PC)',
-    reason_stream_tv_unavailable: 'the TV did not switch on',
-    reason_no_stream_detection: 'no stream detection (neither Sunshine or Apollo nor an own stream sensor)',
-    reason_no_tv: 'no TV switched on from Home Assistant since its restart',
-    reason_cancelled: 'ended during the wait (stream ended or integration reloaded)',
-    reason_stream_starting: 'a stream is starting already',
-    reason_already_queued: 'already in the running job or the queue',
-    reason_already_sent: 'sent a moment ago already',
-    reason_publish_failed: 'the command could not be sent over MQTT',
-    reason_unknown: 'no answer from the PC',
     action_move: 'Move',
     confirm_move_title: 'Move {name}?',
     confirm_move_text: 'The game is copied from {drive} to the drive picked; Steam closes for a moment near the end. Nothing is downloaded again, the old folder is deleted at the end.',
@@ -283,29 +270,6 @@ export const TEXTS = {
     msg_moved: '{name} moved to {drive}',
     msg_moved_left: '{name} moved to {drive}; the old folder could not be deleted completely (the rest goes at the next start of the agent)',
     msg_move_failed: '{name}: not moved, {reason}',
-    reason_job_running: 'another Steam job is running',
-    reason_moving: 'a game is being moved',
-    reason_not_installed: 'not installed',
-    reason_invalid_drive: 'invalid drive',
-    reason_invalid_request: 'invalid app ID or drive',
-    reason_drive_unavailable: 'the drive of the game or the target drive is not available',
-    reason_same_drive: 'the game is on that drive already',
-    reason_steam_busy: 'Steam is working on the game right now',
-    reason_drive_not_suitable: 'the drive cannot take a new Steam library',
-    reason_library_not_created: 'the new Steam library could not be set up',
-    reason_library_config_lost: 'Steam lost its list of libraries, the old list was put back',
-    reason_library_unreadable: 'the list of Steam libraries could not be read',
-    reason_unexpected_folder: 'unexpected install folder',
-    reason_shared_folder: 'another app uses the same game folder',
-    reason_no_space: 'not enough space on the target drive',
-    reason_target_exists: 'the target drive has files of the game already',
-    reason_copy_failed: 'copying failed',
-    reason_steam_did_not_exit: 'the Steam client did not exit',
-    reason_not_accepted: 'Steam did not take the game on the new drive',
-    reason_rollback_failed: 'the move could not be taken back yet (see the notification)',
-    reason_interrupted: 'the move was interrupted and taken back',
-    move_reason_game_running: "a game or a program from the game's folder is running",
-    reason_unexpected_error: 'an unexpected error',
     game_fallback: 'Game {appid}',
     editor_title: 'Title (empty: none)',
     editor_pc: 'PC',
@@ -540,19 +504,6 @@ export const TEXTS = {
     msg_check_skipped: 'Gerade keine Update-Suche (eine läuft schon, oder der PC hat seine Spiele noch nicht gemeldet).',
     new_purchases_one: '{count} neuer Kauf',
     new_purchases_other: '{count} neue Käufe',
-    reason_invalid_appid: 'ungültige App-ID',
-    reason_game_running: 'es läuft gerade ein Spiel',
-    reason_agent_offline: 'der Steam-Agent auf dem PC ist nicht erreichbar',
-    reason_stream_not_connected: 'kein Stream verbunden (am Fernseher Moonlight oder Steam Link öffnen und den PC wählen)',
-    reason_stream_tv_unavailable: 'der Fernseher hat sich nicht eingeschaltet',
-    reason_no_stream_detection: 'keine Stream-Erkennung (weder Sunshine oder Apollo noch ein eigener Stream-Sensor)',
-    reason_no_tv: 'seit dem Neustart von Home Assistant wurde kein Fernseher eingeschaltet',
-    reason_cancelled: 'während des Wartens beendet (Stream beendet oder Integration neu geladen)',
-    reason_stream_starting: 'ein Stream startet schon',
-    reason_already_queued: 'schon im laufenden Auftrag oder in der Warteschlange',
-    reason_already_sent: 'wurde gerade erst gesendet',
-    reason_publish_failed: 'der Befehl konnte nicht über MQTT gesendet werden',
-    reason_unknown: 'keine Antwort vom PC',
     action_move: 'Verschieben',
     confirm_move_title: '{name} verschieben?',
     confirm_move_text: 'Das Spiel wird von {drive} auf das gewählte Laufwerk kopiert; Steam wird gegen Ende kurz geschlossen. Nichts wird neu geladen, der alte Ordner wird am Ende gelöscht.',
@@ -573,29 +524,6 @@ export const TEXTS = {
     msg_moved: '{name} nach {drive} verschoben',
     msg_moved_left: '{name} nach {drive} verschoben; der alte Ordner ließ sich nicht ganz löschen (der Rest folgt beim nächsten Start des Agenten)',
     msg_move_failed: '{name}: nicht verschoben, {reason}',
-    reason_job_running: 'es läuft gerade ein anderer Steam-Auftrag',
-    reason_moving: 'es wird gerade ein Spiel verschoben',
-    reason_not_installed: 'nicht installiert',
-    reason_invalid_drive: 'ungültiges Laufwerk',
-    reason_invalid_request: 'ungültige App-ID oder ungültiges Laufwerk',
-    reason_drive_unavailable: 'das Laufwerk des Spiels oder das Ziellaufwerk ist nicht verfügbar',
-    reason_same_drive: 'das Spiel liegt schon auf diesem Laufwerk',
-    reason_steam_busy: 'Steam bearbeitet das Spiel gerade',
-    reason_drive_not_suitable: 'das Laufwerk kann keine neue Steam-Bibliothek aufnehmen',
-    reason_library_not_created: 'die neue Steam-Bibliothek ließ sich nicht anlegen',
-    reason_library_config_lost: 'Steam hat seine Bibliotheksliste verloren, die alte wurde zurückgespielt',
-    reason_library_unreadable: 'die Liste der Steam-Bibliotheken war nicht lesbar',
-    reason_unexpected_folder: 'unerwarteter Installationsordner',
-    reason_shared_folder: 'eine andere App nutzt denselben Spielordner',
-    reason_no_space: 'zu wenig Platz auf dem Ziellaufwerk',
-    reason_target_exists: 'auf dem Ziellaufwerk liegen schon Dateien des Spiels',
-    reason_copy_failed: 'Kopieren fehlgeschlagen',
-    reason_steam_did_not_exit: 'der Steam-Client hat sich nicht beendet',
-    reason_not_accepted: 'Steam hat das Spiel auf dem neuen Laufwerk nicht übernommen',
-    reason_rollback_failed: 'das Verschieben ließ sich noch nicht zurücknehmen (siehe Benachrichtigung)',
-    reason_interrupted: 'das Verschieben wurde unterbrochen und zurückgenommen',
-    move_reason_game_running: 'es läuft ein Spiel oder ein Programm aus dem Spielordner',
-    reason_unexpected_error: 'unerwarteter Fehler',
     game_fallback: 'Spiel {appid}',
     editor_title: 'Titel (leer: keiner)',
     editor_pc: 'PC',
@@ -697,13 +625,29 @@ export function tn(lang, key, count, vars) {
   return t(lang, `${key}_${count === 1 ? 'one' : 'other'}`, { ...vars, count });
 }
 
-/** Text for a reason code of an action's answer; an unknown code is shown as it is. prefix: a text
- * of its own for some codes first (<prefix>reason_<code>, e.g. move_ for the end of a move). */
+/** The texts of the reason codes per language, from the integration (steam_engine/reasons, the
+ * same texts as the pushes): the card has none of its own. Filled once per language (setReasons). */
+const REASONS = {};
+const REASONS_ASKED = new Set(); // languages asked for, by any card on the page
+
+/** Keeps the reason texts of a language (the answer of steam_engine/reasons). */
+export function setReasons(lang, reasons) {
+  if (reasons && typeof reasons === 'object') REASONS[lang] = reasons;
+}
+
+/** Whether the reason texts of a language are there. */
+export function hasReasons(lang) {
+  return lang in REASONS;
+}
+
+/** Text for a reason code of an action's answer; an unknown code is shown as it is, and so is
+ * every code while the texts are not loaded. prefix: a text of its own for some codes first
+ * (<prefix>reason_<code>, e.g. move_ for the end of a move). No code: reason_unknown. */
 export function reasonText(lang, code, prefix = '') {
-  const text = String(code || '');
-  if (!text) return t(lang, 'reason_unknown');
-  const key = [`${prefix}reason_${text}`, `reason_${text}`].find((k) => k in TEXTS.en);
-  return key ? t(lang, key) : text;
+  const table = REASONS[lang] || {};
+  const text = String(code || '') || 'unknown';
+  const key = [`${prefix}reason_${text}`, `reason_${text}`].find((k) => typeof table[k] === 'string');
+  return key ? table[key] : text;
 }
 
 // --- formatting ------------------------------------------------------------------------------
@@ -1415,8 +1359,9 @@ export function driveIcon(media) {
  * in Steam), bus (how the disk is attached, lower case: 'usb', 'nvme', 'sata', ...; '' unknown),
  * media ('ssd' | 'hdd' | '' unknown) }. noLibrary: the drives without a library (the tab Space
  * shows them muted, the install dialog offers them for a first install: the PC creates a Steam
- * library there), same shape with path '' and default false; only those with a drive letter. null
- * without data. */
+ * library there), same shape with path '' and default false; only those with a drive letter.
+ * reserve: the rule of the PC's space check from the attribute space_reserve, { share, min_gb }
+ * (spaceReserve), null without it. null without data. */
 export function freeSpace(state) {
   if (!hasState(state)) return null;
   const raw = Array.isArray(attrs(state).drives) ? attrs(state).drives : [];
@@ -1436,6 +1381,7 @@ export function freeSpace(state) {
   const drives = raw.filter((d) => d && typeof d === 'object');
   return {
     free: Number(state.state),
+    reserve: spaceReserve(attrs(state).space_reserve),
     drives: drives.filter((d) => d.library).map(entry),
     noLibrary: drives.filter((d) => !d.library).map(entry).filter((d) => d.letter),
   };
@@ -1533,27 +1479,34 @@ export function moveChoices(m, game) {
   return allDrives(m).filter((d) => d.letter !== own[0].toLowerCase());
 }
 
-/** The reserve of the space check before an install: 10 % of the game size, at least 5 GB. Must
- * match pc/jobs/install.ps1 ($spaceReserveShare, $spaceReserveMin), which makes the final check. */
-export const SPACE_RESERVE_SHARE = 0.1;
-export const SPACE_RESERVE_MIN_GB = 5;
+/** The rule of the PC's space check (space_reserve of the agent, PROTOCOL.md): the reserve a job
+ * keeps free besides a game is share of its size, at least min_gb GB. The PC alone sets it, so the
+ * card has no rule of its own. null when the value is not valid. */
+export function spaceReserve(value) {
+  const share = Number(value && value.share);
+  const minGb = Number(value && value.min_gb);
+  if (!Number.isFinite(share) || !Number.isFinite(minGb) || share < 0 || minGb < 0) return null;
+  return { share, min_gb: minGb };
+}
 
 /** The space in GB a first install of a game needs, as install.ps1 counts it: its install size (in
- * MB) plus the reserve. 0 when the size is unknown. extraMb: what comes on top without a reserve of
- * its own (the workshop content a move copies along; move.ps1 counts it so). */
-export function neededGb(sizeMb, extraMb = 0) {
+ * MB) plus the reserve (spaceReserve). 0 when the size or the rule is unknown. extraMb: what comes
+ * on top without a reserve of its own (the workshop content a move copies along; move.ps1 counts it
+ * so). */
+export function neededGb(reserve, sizeMb, extraMb = 0) {
   const size = Number(sizeMb);
-  if (!Number.isFinite(size) || size <= 0) return 0;
+  if (!reserve || !Number.isFinite(size) || size <= 0) return 0;
   const gb = size / 1024;
   const extra = Math.max(0, Number(extraMb) || 0) / 1024;
-  return gb + extra + Math.max(SPACE_RESERVE_MIN_GB, gb * SPACE_RESERVE_SHARE);
+  return gb + extra + Math.max(reserve.min_gb, gb * reserve.share);
 }
 
 /** Whether a game of sizeMb fits on a drive with freeGb free, by the rule of install.ps1 (it stops
  * when the free space is below the size plus the reserve): { fits, needed (GB), missing (GB, 0
- * when it fits) }; null when the size or the free space is unknown (no check, as on the PC). */
-export function driveFit(sizeMb, freeGb, extraMb = 0) {
-  const needed = neededGb(sizeMb, extraMb);
+ * when it fits) }; null when the size, the rule or the free space is unknown (no check, as on the
+ * PC). */
+export function driveFit(reserve, sizeMb, freeGb, extraMb = 0) {
+  const needed = neededGb(reserve, sizeMb, extraMb);
   const free = Number(freeGb);
   if (!needed || !Number.isFinite(free) || free < 0) return null;
   return free >= needed ? { fits: true, needed, missing: 0 } : { fits: false, needed, missing: needed - free };
@@ -1569,10 +1522,10 @@ export function installDrive(m) {
 /** The first drive of choices a game of sizeMb fits on: the drives with a library before those
  * without one, an SSD before others, otherwise in the order of choices; null when none fits or the
  * size is unknown. */
-export function firstFittingDrive(choices, sizeMb, extraMb = 0) {
+export function firstFittingDrive(reserve, choices, sizeMb, extraMb = 0) {
   const rank = (d) => (d.newLibrary ? 2 : 0) + (d.media === 'ssd' ? 0 : 1);
   const fitting = (choices || []).filter((d) => {
-    const fit = driveFit(sizeMb, d.free_gb, extraMb);
+    const fit = driveFit(reserve, sizeMb, d.free_gb, extraMb);
     return fit && fit.fits;
   });
   return fitting.map((d, i) => [d, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0])[0] || null;
@@ -1581,8 +1534,8 @@ export function firstFittingDrive(choices, sizeMb, extraMb = 0) {
 /** The warning of an install dialog when the game probably does not fit on the drive it goes to;
  * '' when it fits or that is not known. Needed and missing rounded up like the drive rows (the PC
  * sends free_gb rounded down), so the numbers can never look equal. */
-function noSpaceWarning(lang, locale, drive, sizeMb, extraMb = 0) {
-  const fit = drive ? driveFit(sizeMb, drive.free_gb, extraMb) : null;
+function noSpaceWarning(lang, locale, reserve, drive, sizeMb, extraMb = 0) {
+  const fit = drive ? driveFit(reserve, sizeMb, drive.free_gb, extraMb) : null;
   if (!fit || fit.fits) return '';
   return t(lang, 'warn_no_space', {
     drive: drive.label,
@@ -2080,14 +2033,15 @@ export function confirmContent(lang, request, m, config, locale) {
   if (m && !m.pcOn) text += ` ${t(lang, 'confirm_pc_off')}`;
   const choices = uninstall ? [] : driveChoices(m);
   const sizeMb = uninstall ? 0 : request.size;
+  const reserve = m && m.free ? m.free.reserve : null;
   const star = choices.find((d) => d.default) || choices[0] || null;
-  const starFit = star ? driveFit(sizeMb, star.free_gb) : null;
-  const better = starFit && !starFit.fits ? firstFittingDrive(choices, sizeMb) : null;
+  const starFit = star ? driveFit(reserve, sizeMb, star.free_gb) : null;
+  const better = starFit && !starFit.fits ? firstFittingDrive(reserve, choices, sizeMb) : null;
   const preselected = better || star;
   const picked = choices.find((d) => request.drive && d.letter === request.drive) || preselected;
   const driveHint = better && picked === better ? t(lang, 'drive_preselected', { full: star.label, drive: better.label }) : '';
-  const drives = choices.map((d) => driveOption(lang, locale, d, d === picked, sizeMb));
-  const warning = uninstall ? '' : noSpaceWarning(lang, locale, choices.length ? picked : installDrive(m), sizeMb);
+  const drives = choices.map((d) => driveOption(lang, locale, reserve, d, d === picked, sizeMb));
+  const warning = uninstall ? '' : noSpaceWarning(lang, locale, reserve, choices.length ? picked : installDrive(m), sizeMb);
   return {
     title: t(lang, uninstall ? 'confirm_uninstall_title' : 'confirm_install_title', { name: request.name }),
     text,
@@ -2106,8 +2060,8 @@ export function confirmContent(lang, request, m, config, locale) {
 }
 
 /** One drive row of the install or move dialog (see confirmContent). */
-function driveOption(lang, locale, d, checked, sizeMb, extraMb = 0) {
-  const fit = driveFit(sizeMb, d.free_gb, extraMb);
+function driveOption(lang, locale, reserve, d, checked, sizeMb, extraMb = 0) {
+  const fit = driveFit(reserve, sizeMb, d.free_gb, extraMb);
   let fitText = '';
   if (fit) fitText = fit.fits ? t(lang, 'drive_fits') : t(lang, 'drive_no_fit', { missing: formatGb(Math.ceil(fit.missing), locale) });
   return {
@@ -2140,10 +2094,11 @@ function moveConfirm(lang, request, m, config, locale) {
   let text = t(lang, size ? 'confirm_move_text_size' : 'confirm_move_text', { size, drive: from || '?' });
   if (m && !m.pcOn) text += ` ${t(lang, 'confirm_pc_off')}`;
   const choices = moveChoices(m, game);
+  const reserve = m && m.free ? m.free.reserve : null;
   const picked = choices.find((d) => request.drive && d.letter === request.drive)
-    || firstFittingDrive(choices, sizeMb, extraMb) || choices[0] || null;
-  const drives = choices.map((d) => driveOption(lang, locale, d, d === picked, sizeMb, extraMb));
-  const warning = noSpaceWarning(lang, locale, picked, sizeMb, extraMb);
+    || firstFittingDrive(reserve, choices, sizeMb, extraMb) || choices[0] || null;
+  const drives = choices.map((d) => driveOption(lang, locale, reserve, d, d === picked, sizeMb, extraMb));
+  const warning = noSpaceWarning(lang, locale, reserve, picked, sizeMb, extraMb);
   return {
     title: t(lang, 'confirm_move_title', { name: request.name }),
     text,
@@ -2444,7 +2399,7 @@ export function completionMessage(lang, tracked, libraryState, status, progressS
       // Seen running (or requested) and now gone without an end: HA gave up waiting for the PC
       const now = moveInfo(progressState);
       if (tracked.seen && !(now && now.appid === String(tracked.appid))) {
-        return { type: 'error', text: t(lang, 'msg_move_failed', { name: tracked.name, reason: t(lang, 'reason_unknown') }) };
+        return { type: 'error', text: t(lang, 'msg_move_failed', { name: tracked.name, reason: reasonText(lang, '') }) };
       }
       return null;
     }
@@ -4253,7 +4208,20 @@ function defineElements() {
       this._fetchIds();
     }
 
+    /** Asks the integration once per language for the texts of the reason codes (setReasons); a
+     * failed answer is asked again with the next fetch of the entity IDs. */
+    _askReasons() {
+      const lang = this._lang;
+      if (hasReasons(lang) || REASONS_ASKED.has(lang) || !this._hass || typeof this._hass.callWS !== 'function') return;
+      REASONS_ASKED.add(lang);
+      this._hass
+        .callWS({ type: `${DOMAIN}/reasons`, language: lang })
+        .then((result) => setReasons(lang, result && result.reasons)) // only messages show them, none yet
+        .catch(() => REASONS_ASKED.delete(lang));
+    }
+
     _fetchIds() {
+      this._askReasons();
       if (!this._hass || this._fetching || !this._config) return;
       if (this._lastFetch && Date.now() - this._lastFetch < REFETCH_MS) return;
       this._fetching = true;

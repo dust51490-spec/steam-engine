@@ -73,6 +73,7 @@ from .space import (
     move_needed_gb,
     move_targets,
     needed_gb,
+    reserve_of,
 )
 
 if TYPE_CHECKING:
@@ -193,7 +194,8 @@ class NoSpace:
         CHOICES_LIMIT."""
         if not blocked.drive:
             return []
-        found = [g for g in self._candidates(blocked, done, limit=None) if move_targets(g, drives)]
+        reserve = reserve_of(self.hass, self.n.names)
+        found = [g for g in self._candidates(blocked, done, limit=None) if move_targets(g, drives, reserve)]
         return found[:CHOICES_LIMIT]
 
     def _candidate_items(self, candidates: list[dict[str, Any]]) -> str:
@@ -219,15 +221,18 @@ class NoSpace:
     async def _fitting_drives(self, blocked: Blocked, drives: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], float | None]:
         """The other drives a first install of this game fits on, by the rule of the install job:
         the drives with a Steam library before those without one, an SSD before others, then in
-        the PC's order; with the size (bytes, None when unknown: then no drive)."""
+        the PC's order; with the space it needs (GB, None when its size or the rule is unknown:
+        then no drive)."""
         others = [d for d in drives if d.get("drive") != blocked.drive]
         if blocked.update or not others:
             return [], None
         size = await self._size(blocked.appid)
-        if size is None:
+        reserve = reserve_of(self.hass, self.n.names)
+        needed = needed_gb(size, reserve) if size is not None else None
+        if needed is None:
             return [], None
-        fitting = [d for d in others if fits(size, d.get("free_gb"))]
-        return sorted(fitting, key=drive_rank), size
+        fitting = [d for d in others if fits(size, d.get("free_gb"), reserve)]
+        return sorted(fitting, key=drive_rank), needed
 
     def _drives_text(self, drives: list[dict[str, Any]], all_drives: list[dict[str, Any]]) -> str:
         return ", ".join(
@@ -291,7 +296,7 @@ class NoSpace:
         movable = self._move_candidates(first, drives, done)
         if movable:
             parts.append(self.tx("move_suggest", names=", ".join(str(g.get("name")) for g in movable)))
-        fitting, _size = await self._fitting_drives(first, drives)
+        fitting, _needed = await self._fitting_drives(first, drives)
         if fitting:
             parts.append(self.tx("fits_on", drives=self._drives_text(fitting, drives)))
         if len(found) > 1:
@@ -407,13 +412,13 @@ class NoSpace:
         if blocked is None:
             return
         drives = drives_of(self.hass, self.n.names)
-        fitting, size = await self._fitting_drives(blocked, drives)
+        fitting, needed = await self._fitting_drives(blocked, drives)
         fitting = fitting[:CHOICES_LIMIT]
-        if fitting and size is not None:
+        if fitting and needed is not None:
             message = self.tx(
                 "other_message",
                 name=blocked.name,
-                needed=math.ceil(round(needed_gb(size), 3)),
+                needed=math.ceil(round(needed, 3)),
                 drives=self._drives_text(fitting, drives),
             )
             actions = [
@@ -459,9 +464,10 @@ class NoSpace:
         name = str(game.get("name")) if game is not None and game.get("name") else self._game_name(game_id)
         if game is not None and drive_letter(game.get("drive")) != blocked.drive:
             game = None  # a stale push: the game is not on the full drive (any more)
-        targets = [d for d in move_targets(game, drives) if drive_letter(d.get("drive")) != blocked.drive] if game else []
+        reserve = reserve_of(self.hass, self.n.names)
+        targets = [d for d in move_targets(game, drives, reserve) if drive_letter(d.get("drive")) != blocked.drive] if game else []
         targets = targets[:CHOICES_LIMIT]
-        needed = move_needed_gb(game) if game is not None else None
+        needed = move_needed_gb(game, reserve) if game is not None else None
         if targets and needed is not None:
             message = self.tx(
                 "move_to_message", game=name, needed=math.ceil(round(needed, 3)), drives=self._drives_text(targets, drives)

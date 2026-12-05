@@ -3,8 +3,24 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import * as card from '../../custom_components/steam_engine/frontend/steam-engine-card.js';
+
+/** The reason texts as the integration answers steam_engine/reasons (texts.reason_texts): read from
+ * the tables of texts.py, one "key": "text" per line; German falls back to English per key. */
+function reasonTables() {
+  const source = readFileSync(new URL('../../custom_components/steam_engine/texts.py', import.meta.url), 'utf8');
+  const split = source.indexOf('\n    "de": {');
+  const read = (part) => Object.fromEntries(
+    [...part.matchAll(/^ {8}"((?:[a-z]+_)?reason_[a-z_]+)": ("(?:[^"\\]|\\.)*"),?\r?$/gm)].map((m) => [m[1], JSON.parse(m[2])]),
+  );
+  const en = read(source.slice(0, split));
+  return { en, de: { ...en, ...read(source.slice(split)) } };
+}
+const REASON_TABLES = reasonTables();
+card.setReasons('en', REASON_TABLES.en);
+card.setReasons('de', REASON_TABLES.de);
 
 /** The PC section's status lines as [label, value] */
 const pcFacts = (...args) => card.pcFactItems(...args).map((f) => [f.label, f.value]);
@@ -44,6 +60,18 @@ test('texts are filled in and fall back to English', () => {
 });
 
 test('reasons are translated, unknown codes shown as they are', () => {
+  assert.ok(Object.keys(REASON_TABLES.en).length >= 40);
+  assert.deepEqual(Object.keys(REASON_TABLES.de).sort(), Object.keys(REASON_TABLES.en).sort());
+  // A language whose texts are not loaded (yet): the code as it is
+  assert.equal(card.hasReasons('xx'), false);
+  assert.equal(card.reasonText('xx', 'game_running'), 'game_running');
+  assert.equal(card.reasonText('xx', ''), 'unknown');
+  card.setReasons('xx', null);
+  assert.equal(card.hasReasons('xx'), false);
+  assert.equal(card.hasReasons('de'), true);
+  // A text of its own for a prefix, else the plain one
+  assert.equal(card.reasonText('en', 'game_running', 'move_'), "a game or a program from the game's folder is running");
+  assert.equal(card.reasonText('en', 'copy_failed', 'move_'), 'copying failed');
   assert.equal(card.reasonText('de', 'game_running'), 'es läuft gerade ein Spiel');
   assert.equal(card.reasonText('en', 'agent_offline'), 'the Steam agent on the PC cannot be reached');
   assert.equal(card.reasonText('en', 'already_sent'), 'sent a moment ago already');
@@ -1327,7 +1355,8 @@ test("resolved images: the card subscribes again when the integration's entities
 
 // --- target drive of a first install ---
 
-const freeState = (drives) => state('1179', { drives });
+const RESERVE = { share: 0.1, min_gb: 5 }; // as the agent sends it (space_reserve)
+const freeState = (drives) => state('1179', { drives, space_reserve: RESERVE });
 const F = { drive: 'F:', free_gb: 1179, total_gb: 1863, library: 'F:\\SteamLibrary', default: true };
 const C = { drive: 'C:', free_gb: 360, total_gb: 476, library: 'C:\\Program Files (x86)\\Steam', default: false };
 const D = { drive: 'D:', free_gb: 1595, total_gb: 1863, library: null, default: false };
@@ -1392,20 +1421,26 @@ test('the install dialog offers the drives with a library, then those without, f
   assert.deepEqual(card.confirmContent('en', { action: 'pc_restart' }, two, config, 'en').drives, []);
 });
 
-test('the space check of the card counts the reserve as install.ps1 does', () => {
-  // install.ps1: needed = size + max(5 GB, 10 % of the size); it stops when free < needed
-  assert.deepEqual([card.SPACE_RESERVE_SHARE, card.SPACE_RESERVE_MIN_GB], [0.1, 5]);
-  assert.equal(card.neededGb(10 * 1024), 15); // 10 GB: the minimum of 5 GB
-  assert.equal(card.neededGb(100 * 1024), 110); // 100 GB: 10 %
-  assert.equal(card.neededGb(50 * 1024), 55); // the two meet at 50 GB
-  for (const size of [0, -1, null, undefined, 'x']) assert.equal(card.neededGb(size), 0);
+test('the space check of the card counts the reserve by the rule the PC sends', () => {
+  // install.ps1: needed = size + max(min_gb, share of the size); it stops when free < needed
+  assert.deepEqual(card.freeSpace(freeState([F])).reserve, RESERVE);
+  assert.equal(card.freeSpace(state('1179', { drives: [F] })).reserve, null); // an agent without the rule
+  for (const bad of [undefined, null, {}, { share: 'x', min_gb: 5 }, { share: -1, min_gb: 5 }, { share: 0.1 }]) {
+    assert.equal(card.spaceReserve(bad), null);
+  }
+  assert.equal(card.neededGb(RESERVE, 10 * 1024), 15); // 10 GB: the minimum of 5 GB
+  assert.equal(card.neededGb(RESERVE, 100 * 1024), 110); // 100 GB: 10 %
+  assert.equal(card.neededGb(RESERVE, 50 * 1024), 55); // the two meet at 50 GB
+  assert.equal(card.neededGb({ share: 0.2, min_gb: 1 }, 100 * 1024), 120); // another rule of the PC counts
+  for (const size of [0, -1, null, undefined, 'x']) assert.equal(card.neededGb(RESERVE, size), 0);
   // Exactly the space needed fits, a bit less does not
-  assert.deepEqual(card.driveFit(100 * 1024, 110), { fits: true, needed: 110, missing: 0 });
-  assert.deepEqual(card.driveFit(100 * 1024, 79), { fits: false, needed: 110, missing: 31 });
-  // Unknown size or free space: no check
-  assert.equal(card.driveFit(0, 500), null);
-  assert.equal(card.driveFit(1024, NaN), null);
-  assert.equal(card.driveFit(1024, undefined), null);
+  assert.deepEqual(card.driveFit(RESERVE, 100 * 1024, 110), { fits: true, needed: 110, missing: 0 });
+  assert.deepEqual(card.driveFit(RESERVE, 100 * 1024, 79), { fits: false, needed: 110, missing: 31 });
+  // Unknown size, free space or rule: no check
+  assert.equal(card.driveFit(RESERVE, 0, 500), null);
+  assert.equal(card.driveFit(RESERVE, 1024, NaN), null);
+  assert.equal(card.driveFit(RESERVE, 1024, undefined), null);
+  assert.equal(card.driveFit(null, 1024, 500), null);
 });
 
 test('the install dialog says per drive whether the game fits, with its media', () => {
@@ -1487,14 +1522,14 @@ test('the preselection prefers drives with a library, then an SSD', () => {
     { letter: 'b', newLibrary: false, media: 'ssd', free_gb: 1 },
     { letter: 'h', newLibrary: true, media: 'hdd', free_gb: 900 },
   ];
-  assert.equal(card.firstFittingDrive(choices, 1024).letter, 'c');
-  assert.equal(card.firstFittingDrive(choices.filter((d) => d.letter !== 'c'), 1024).letter, 'd');
-  assert.equal(card.firstFittingDrive(choices.filter((d) => !'cd'.includes(d.letter)), 1024).letter, 'e');
+  assert.equal(card.firstFittingDrive(RESERVE, choices, 1024).letter, 'c');
+  assert.equal(card.firstFittingDrive(RESERVE, choices.filter((d) => d.letter !== 'c'), 1024).letter, 'd');
+  assert.equal(card.firstFittingDrive(RESERVE, choices.filter((d) => !'cd'.includes(d.letter)), 1024).letter, 'e');
   // Unknown media counts as not an SSD, otherwise the PC's order
-  assert.equal(card.firstFittingDrive([{ letter: 'x', media: '', free_gb: 900 }, { letter: 'y', media: 'hdd', free_gb: 900 }], 1024).letter, 'x');
-  assert.equal(card.firstFittingDrive(choices, 0), null);
-  assert.equal(card.firstFittingDrive(choices, 5000 * 1024), null);
-  assert.equal(card.firstFittingDrive(undefined, 1024), null);
+  assert.equal(card.firstFittingDrive(RESERVE, [{ letter: 'x', media: '', free_gb: 900 }, { letter: 'y', media: 'hdd', free_gb: 900 }], 1024).letter, 'x');
+  assert.equal(card.firstFittingDrive(RESERVE, choices, 0), null);
+  assert.equal(card.firstFittingDrive(RESERVE, choices, 5000 * 1024), null);
+  assert.equal(card.firstFittingDrive(RESERVE, undefined, 1024), null);
   // A drive with a library wins over an SSD without one
   const config = card.normalizeConfig({ show_images: false });
   const m = { pcOn: true, free: card.freeSpace(freeState([{ ...F, free_gb: 10 }, { ...D, drive: 'G:', media: 'ssd' }, { ...C, media: 'hdd' }])) };
@@ -1829,7 +1864,7 @@ test('a move: its answer, its end as a message and its row while it runs', () =>
   assert.deepEqual(card.responseMessage('de', 'move', 'Old F', { sent: false, reason: 'same_drive' }),
     { type: 'error', text: 'Old F: nicht ausgeführt, das Spiel liegt schon auf diesem Laufwerk', track: false });
   assert.equal(card.responseMessage('en', 'launch', 'Raft', { sent: false, reason: 'moving' }).text, 'Raft: not done, a game is being moved');
-  assert.equal(card.reasonText('en', 'job_running'), 'another Steam job is running');
+  assert.equal(card.reasonText('en', 'job_running'), 'a Steam job is running');
 
   const end = (fields) => state('0', { move_result: { appid: '20', from: 'F:', drive: 'E:', updated: '2026-11-11T18:05:00+00:00', ...fields } });
   const before = card.moveMark(card.moveResultOf(end({ result: 'ok', updated: '2026-11-10T10:00:00+00:00' })));
