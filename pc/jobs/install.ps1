@@ -170,6 +170,8 @@ function Complete-Game([string]$appId, [string]$kind, [string]$reason = '', [str
         [void]$resOk.Add($appId)
         if ($script:gameIsNew) { [void]$resNew.Add($appId) }
         Write-Log "OK: appid=$appId installed/updated by the Steam client."
+        $noted = Add-SteamJobDone 'installed' $appId
+        if ($noted) { Write-Log "Warning: job_done.json not written: $noted" }
         $attrs['percent'] = 100
         [void](Send-JobState 'installed' $attrs)
         return

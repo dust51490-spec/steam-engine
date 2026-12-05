@@ -8,6 +8,8 @@
   `-Retain $true` (it was retained by default). A plugin that dot-sources `mqtt_publish.ps1` must
   use the new name. The agent's lasting connection, single messages and the reader of a retained
   message share one MQTT transport (`Open-MqttConnection` and the packet helpers).
+- PC: the update history tells a change by Home Assistant (`source` `ha`) from `jobs\job_done.json`,
+  which the install and uninstall jobs write, instead of from the lines of their logs.
 - PC: the uninstall result on `steam/uninstall` has `state`, `reason_code` and `reason` (English
   detail) like the job state and the move, instead of `result` and `reason` (the code). The event
   `steam_engine_uninstalled` is unchanged.

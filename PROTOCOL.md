@@ -307,7 +307,7 @@ in `steam/agent/state` stay real. Delete the file after the test.
 | `entries` | the newest entries |
 | `entries[].time`, `appid`, `name` | per entry |
 | `entries[].kind` | `installed`, `updated`, `removed` |
-| `entries[].source` | `ha` (installed, updated or removed by a Steam Engine job), `steam` (by the Steam client itself) |
+| `entries[].source` | `ha` (installed, updated or removed by a Steam Engine job: it finished the game within 20 minutes, `jobs\job_done.json`), `steam` (by the Steam client itself) |
 | `entries[].old_build` / `new_build` | build IDs before and after |
 
 ## Uninstall result (`steam/uninstall`)

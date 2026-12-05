@@ -41,31 +41,12 @@ if (-not $reportMutex) {
     exit 1
 }
 
-# Times of the OK lines per appid in the end of a job log (and of its rotated .old part); the last
-# 256 KB hold many weeks of jobs
-function Get-OkTimes([string]$path) {
-    $map = @{}
-    $text = [string](Read-FileTail ($path + '.old') 65536) + "`n" + [string](Read-FileTail $path 262144)
-    foreach ($line in ($text -split "`r?`n")) {
-        if ($line -match '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+OK: appid=(\d+) ') {
-            $t = [datetime]::ParseExact($matches[1], 'yyyy-MM-dd HH:mm:ss', $inv)
-            if (-not $map.ContainsKey($matches[2])) { $map[$matches[2]] = New-Object System.Collections.ArrayList }
-            [void]$map[$matches[2]].Add($t)
-        }
-    }
-    return $map
-}
-
-# 'ha' when a Steam Engine job did it within 20 minutes of $time (OK line in install.log or, for a
-# removal, in uninstall.log), otherwise 'steam' (the Steam client by itself)
-function New-HistoryEntry($okTimes, [datetime]$time, $appid, $name, $kind, $oldBuild, $newBuild) {
+# 'ha' when a Steam Engine job finished the game within 20 minutes of $time (Get-SteamJobDone:
+# installed or updated, or for a removal uninstalled), otherwise 'steam' (the Steam client by itself)
+function New-HistoryEntry($jobDone, [datetime]$time, $appid, $name, $kind, $oldBuild, $newBuild) {
     $source = 'steam'
-    $ok = if ($kind -eq 'removed') { $okTimes.Removed } else { $okTimes.Installed }
-    if ($ok.ContainsKey([string]$appid)) {
-        foreach ($t in $ok[[string]$appid]) {
-            if ([math]::Abs(($t - $time).TotalMinutes) -le 20) { $source = 'ha'; break }
-        }
-    }
+    $done = if ($kind -eq 'removed') { $jobDone.removed } else { $jobDone.installed }
+    if ($done.ContainsKey([string]$appid) -and [math]::Abs(($done[[string]$appid] - $time).TotalMinutes) -le 20) { $source = 'ha' }
     return [ordered]@{
         time      = $time.ToString('yyyy-MM-ddTHH:mm:sszzz', $inv)
         appid     = [string]$appid
@@ -333,10 +314,7 @@ try {
 
     $historyChanged = $false
     try {
-        $okTimes = @{
-            Installed = Get-OkTimes (Join-Path $jobsDir 'install.log')
-            Removed   = Get-OkTimes (Join-Path $jobsDir 'uninstall.log')
-        }
+        $jobDone = Get-SteamJobDone
         $now = Get-Date
         $entries = New-Object System.Collections.ArrayList
         $known = @{}
@@ -358,21 +336,21 @@ try {
             if (-not $knownExists) {
                 # First run: rebuild the history from LastUpdated of the manifests (old build ID unknown).
                 if ($lastUpdated.ContainsKey($g.appid)) {
-                    [void]$entries.Add((New-HistoryEntry $okTimes $time $g.appid $g.name 'updated' '' $g.buildid))
+                    [void]$entries.Add((New-HistoryEntry $jobDone $time $g.appid $g.name 'updated' '' $g.buildid))
                 }
             } elseif (-not $known.ContainsKey($g.appid)) {
                 if ($time -lt $knownTime.AddMinutes(-5)) { $time = $now }
-                [void]$entries.Add((New-HistoryEntry $okTimes $time $g.appid $g.name 'installed' '' $g.buildid))
+                [void]$entries.Add((New-HistoryEntry $jobDone $time $g.appid $g.name 'installed' '' $g.buildid))
             } elseif ([string]$known[$g.appid].buildid -ne $g.buildid) {
                 if ($time -lt $knownTime.AddMinutes(-5)) { $time = $now }
-                [void]$entries.Add((New-HistoryEntry $okTimes $time $g.appid $g.name 'updated' $known[$g.appid].buildid $g.buildid))
+                [void]$entries.Add((New-HistoryEntry $jobDone $time $g.appid $g.name 'updated' $known[$g.appid].buildid $g.buildid))
             }
         }
         if ($knownExists) {
             foreach ($id in @($known.Keys)) {
                 # A game on a library that is not there right now is not removed
                 if (-not $current.ContainsKey($id) -and -not $unavailableIds.Contains([string]$id)) {
-                    [void]$entries.Add((New-HistoryEntry $okTimes $now $id $known[$id].name 'removed' $known[$id].buildid ''))
+                    [void]$entries.Add((New-HistoryEntry $jobDone $now $id $known[$id].name 'removed' $known[$id].buildid ''))
                 }
             }
         }

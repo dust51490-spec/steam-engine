@@ -174,6 +174,8 @@ try {
         Stop-With 'delete_failed' $name $failure
     }
     Write-Log "OK: appid=$AppId ($name) uninstalled from $gameDir (about $sizeGb GB), free on the drive: $freeGb GB."
+    $noted = Add-SteamJobDone 'removed' $AppId
+    if ($noted) { Write-Log "Warning: job_done.json not written: $noted" }
     Send-Result 'ok' $name $null $null $freeGb
     $exitCode = 0
 } catch {

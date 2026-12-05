@@ -1654,6 +1654,63 @@ function Read-SteamJobMarker([string]$Path) {
     return $r
 }
 
+# --- games done by a job (source of the update history) ------------------------------------------
+
+# jobs\job_done.json: per kind ('installed' for an install or update, 'removed' for an uninstall) and
+# app ID the time a Steam Engine job last finished that game, local time 'yyyy-MM-dd HH:mm:ss'.
+# report.ps1 counts a change of the library as made by Home Assistant ('ha') when a job finished that
+# game within 20 minutes of it. Entries older than 60 days are dropped.
+$SteamEngineJobDone = [System.IO.Path]::Combine($SteamEngineDir, 'jobs', 'job_done.json')
+
+# The times of job_done.json as @{ installed = @{ <appid> = [datetime] }; removed = @{ ... } }; empty
+# lists when the file is missing or not readable
+function Get-SteamJobDone {
+    $r = @{ installed = @{}; removed = @{} }
+    $text = Read-SharedTextFile $SteamEngineJobDone
+    if (-not $text) { return $r }
+    try { $json = $text | ConvertFrom-Json } catch { return $r }
+    foreach ($kind in @('installed', 'removed')) {
+        if ($null -eq $json.$kind) { continue }
+        foreach ($p in $json.$kind.PSObject.Properties) {
+            $t = [datetime]::MinValue
+            if ($p.Name -match '^\d+$' -and [datetime]::TryParseExact([string]$p.Value, 'yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$t)) {
+                $r[$kind][$p.Name] = $t
+            }
+        }
+    }
+    return $r
+}
+
+# Notes in job_done.json that a job finished $AppId now ($Kind 'installed' or 'removed'). Written to a
+# temporary file and swapped in, so report.ps1 never reads half a file. Returns '' or the problem (the
+# job goes on: the history then counts the change as Steam's own).
+function Add-SteamJobDone([string]$Kind, [string]$AppId) {
+    try {
+        $inv = [System.Globalization.CultureInfo]::InvariantCulture
+        $done = Get-SteamJobDone
+        $done[$Kind][$AppId] = Get-Date
+        $oldest = (Get-Date).AddDays(-60)
+        $out = [ordered]@{}
+        foreach ($k in @('installed', 'removed')) {
+            $list = [ordered]@{}
+            foreach ($id in @($done[$k].Keys | Sort-Object)) {
+                if ($done[$k][$id] -ge $oldest) { $list[$id] = $done[$k][$id].ToString('yyyy-MM-dd HH:mm:ss', $inv) }
+            }
+            $out[$k] = $list
+        }
+        $tmp = $SteamEngineJobDone + '.tmp'
+        [System.IO.File]::WriteAllText($tmp, ($out | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding $false))
+        if ([System.IO.File]::Exists($SteamEngineJobDone)) {
+            [System.IO.File]::Replace($tmp, $SteamEngineJobDone, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($tmp, $SteamEngineJobDone)
+        }
+        return ''
+    } catch {
+        return $_.Exception.Message
+    }
+}
+
 # --- MQTT credentials ----------------------------------------------------------------------------
 
 # Secrets on the PC are encrypted with DPAPI for the current Windows user (the scheduled tasks run as
