@@ -1819,8 +1819,8 @@ test('the move dialog: the other drives with their fit, the first fitting one pr
   const request = { action: 'move', appid: '20', name: 'Old F' };
   const m = moveModel();
   // 60 GB + 2 GB workshop content + the reserve of 6 GB: 68 GB
-  assert.equal(card.neededGb(60 * 1024, 2048), 68);
-  assert.equal(card.neededGb(60 * 1024), 66);
+  assert.equal(card.neededGb(RESERVE, 60 * 1024, 2048), 68);
+  assert.equal(card.neededGb(RESERVE, 60 * 1024), 66);
   const c = card.confirmContent('en', request, m, config, 'en');
   assert.equal(c.title, 'Move Old F?');
   assert.equal(c.text, `The game (${card.formatSize(62 * 1024, 'en')}) is copied from F: to the drive picked; Steam closes for a moment near the end. Nothing is downloaded again, the old folder is deleted at the end.`);

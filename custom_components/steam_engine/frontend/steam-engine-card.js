@@ -1483,8 +1483,9 @@ export function moveChoices(m, game) {
  * keeps free besides a game is share of its size, at least min_gb GB. The PC alone sets it, so the
  * card has no rule of its own. null when the value is not valid. */
 export function spaceReserve(value) {
-  const share = Number(value && value.share);
-  const minGb = Number(value && value.min_gb);
+  if (!value || typeof value !== 'object' || value.share == null || value.min_gb == null) return null;
+  const share = Number(value.share);
+  const minGb = Number(value.min_gb);
   if (!Number.isFinite(share) || !Number.isFinite(minGb) || share < 0 || minGb < 0) return null;
   return { share, min_gb: minGb };
 }
