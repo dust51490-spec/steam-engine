@@ -1594,10 +1594,10 @@ test('the tab Space renders the drives without a library muted with their hint',
   assert.match(tiles[2], /^ nolib"/);
   assert.match(tiles[2], /<svg class="se-icon"[^>]*data-icon="se:ssd"><path fill-rule="evenodd" d="M6,2H18/);
   assert.doesNotMatch(tiles[2], /class="usb"/);
-  // Only drives without a library (an old agent's state): the most free space first, then those
+  // Only drives without a library: just those, muted
   const empty = { pcOn: true, free: card.freeSpace(freeState([D])) };
   const emptyHtml = card.RENDERERS.tiles.free({ lang: 'de', locale: 'de', m: empty, config });
-  assert.equal(emptyHtml.split('<div class="tile drive').length - 1, 2);
+  assert.equal(emptyHtml.split('<div class="tile drive').length - 1, 1);
   assert.match(emptyHtml, /keine Steam-Bibliothek/);
 });
 
