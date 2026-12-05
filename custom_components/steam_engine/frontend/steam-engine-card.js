@@ -1761,6 +1761,11 @@ export function gameName(lang, names, appid) {
   return (names && names.get(String(appid))) || t(lang, 'game_fallback', { appid });
 }
 
+/** The name of a game or move entry: its own name, else as gameName finds it. */
+function entryName(lang, m, entry) {
+  return entry.name || gameName(lang, m && m.names, entry.appid);
+}
+
 /** Which controls a row shows.
  * list: 'installed', 'updates' or 'not_installed'; open: app IDs in the job or the queue. */
 export function rowActions({ list, game, playing, pcOn, actionsWhenPcOff, open, move }) {
@@ -2189,7 +2194,7 @@ function flag(lang, key, tone) {
  * the tile. Nothing in it changes with the progress of a job, so a progress tick does not touch the
  * grid. */
 export function gridTile(lang, locale, list, game, m) {
-  const name = game.name || gameName(lang, m && m.names, game.appid);
+  const name = entryName(lang, m, game);
   const state = rowState(list, game, m);
   const flags = state.tags.filter((tag) => tag.key !== 'badge_auto').map((tag) => flag(lang, tag.key, tag.tone));
   const busy = flags.some((f) => ['tag_downloading', 'tag_moving', 'badge_queued', 'badge_deferred'].includes(f.key));
@@ -3001,7 +3006,7 @@ function driveTile(view, row, title, label) {
   const count = tn(lang, 'drive_games', row.games.length);
   const games = !open ? '' : row.games.length
     ? `<ul class="dgames" id="${id}">${row.games.map((game) => {
-      const name = game.name || gameName(lang, view.m.names, game.appid);
+      const name = entryName(lang, view.m, game);
       return `<li${game.unavailable ? ' class="off"' : ''}><span class="gn" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
         <span class="gs">${escapeHtml(formatSize(game.size_mb, locale))}</span></li>`;
     }).join('')}</ul>`
@@ -3150,6 +3155,48 @@ function forceLine(view, shown) {
     <small>${escapeHtml(t(view.lang, 'force_shutdown_hint'))}</small></div>`;
 }
 
+// --- parts both styles use ------------------------------------------------------------------
+
+/** Whether the running job updates a game (it is in the library) rather than installs it. */
+function jobIsUpdate(m, job) {
+  return !!m.library && m.library.some((g) => g.appid === job.appid);
+}
+
+/** The phase of the running job and the position in a job of several games, as texts. */
+function jobDetails(lang, job) {
+  const details = [];
+  if (job.phase && job.phase !== 'download') details.push(`${t(lang, `phase_${job.phase}`)} ${job.phasePercent} %`);
+  else if (job.phase) details.push(t(lang, 'phase_download'));
+  if (job.count > 1 && job.position) details.push(t(lang, 'job_position', { position: job.position, count: job.count }));
+  return details;
+}
+
+/** The text of a job without a game yet: starting, or the games it waits for; '' for neither. */
+function jobWaitText(lang, m) {
+  const job = m.job;
+  if (job.active) return t(lang, 'job_starting');
+  return job.job.length ? t(lang, 'job_waiting', { names: job.job.map((id) => gameName(lang, m.names, id)).join(', ') }) : '';
+}
+
+/** The games waiting after the job, as one line ('' for none). */
+function queueLine(view) {
+  const { lang, m } = view;
+  if (!m.job.queue.length) return '';
+  const names = m.job.queue.map((id) => gameName(lang, m.names, id)).join(', ');
+  return `<div class="mini queue">${icon('mdi:tray-full')}<span>${escapeHtml(t(lang, 'queue', { names }))}</span></div>`;
+}
+
+/** The buttons above the updates: install all (when one is not in the job yet), check. */
+function updatesToolbar(view) {
+  const { lang, m } = view;
+  const toolbar = [];
+  if (countedUpdates(m).some((g) => !m.open.has(g.appid)) && canAct(view)) {
+    toolbar.push(pill(view, 'install_all', t(lang, 'action_install_all'), 'mdi:download-multiple', view.busy('install_all'), 'fill grow'));
+  }
+  toolbar.push(checkButton(view));
+  return toolbar;
+}
+
 const TILES = {
   styles: TILES_STYLES,
 
@@ -3224,30 +3271,21 @@ const TILES = {
     const lines = [];
     if (job.appid) {
       const name = gameName(lang, m.names, job.appid);
-      const isUpdate = !!m.library && m.library.some((g) => g.appid === job.appid);
-      const details = [];
-      if (job.phase && job.phase !== 'download') details.push(`${t(lang, `phase_${job.phase}`)} ${job.phasePercent} %`);
-      else if (job.phase) details.push(t(lang, 'phase_download'));
-      if (job.count > 1 && job.position) details.push(t(lang, 'job_position', { position: job.position, count: job.count }));
+      const details = jobDetails(lang, job);
       lines.push(`<div class="trow">${bubble('blue', 'mdi:download')}
-        <div class="info"><div class="p">${escapeHtml(t(lang, isUpdate ? 'job_update' : 'job_install', { name }))}</div>
+        <div class="info"><div class="p">${escapeHtml(t(lang, jobIsUpdate(m, job) ? 'job_update' : 'job_install', { name }))}</div>
         ${details.length ? `<div class="s">${details.map(escapeHtml).join(' · ')}</div>` : ''}</div>
         <div class="big">${job.percent} %</div></div>
         <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${job.percent}"
           aria-label="${escapeHtml(t(lang, 'progress_label', { name }))}"><i style="width:${job.percent}%"></i></div>`);
     } else {
-      const text = job.active
-        ? t(lang, 'job_starting')
-        : (job.job.length ? t(lang, 'job_waiting', { names: job.job.map((id) => gameName(lang, m.names, id)).join(', ') }) : '');
+      const text = jobWaitText(lang, m);
       if (text) {
         lines.push(`<div class="trow">${bubble('blue', job.active ? 'mdi:progress-download' : 'mdi:timer-sand')}
           <div class="info"><div class="p wrap">${escapeHtml(text)}</div></div></div>`);
       }
     }
-    if (job.queue.length) {
-      const names = job.queue.map((id) => gameName(lang, m.names, id)).join(', ');
-      lines.push(`<div class="mini">${icon('mdi:tray-full')}<span>${escapeHtml(t(lang, 'queue', { names }))}</span></div>`);
-    }
+    lines.push(queueLine(view));
     return `<div class="tile job">${lines.join('')}</div>`;
   },
 
@@ -3255,7 +3293,7 @@ const TILES = {
   move(view) {
     const { lang, m } = view;
     const move = m.move;
-    const name = move.name || gameName(lang, m.names, move.appid);
+    const name = entryName(lang, m, move);
     const details = moveDetails(lang, move);
     return `<div class="tile job move"><div class="trow">${bubble('blue', 'mdi:folder-move-outline')}
       <div class="info"><div class="p">${escapeHtml(t(lang, 'job_move', { name }))}</div>
@@ -3323,13 +3361,9 @@ const TILES = {
 
   updates(view) {
     const { lang, locale, m } = view;
-    const toolbar = [];
-    if (countedUpdates(m).some((g) => !m.open.has(g.appid)) && canAct(view)) {
-      toolbar.push(pill(view, 'install_all', t(lang, 'action_install_all'), 'mdi:download-multiple', view.busy('install_all'), 'fill grow'));
-    }
-    toolbar.push(checkButton(view));
+    const toolbar = updatesToolbar(view);
     const rows = m.updates.map((game) => {
-      const name = game.name || gameName(lang, m.names, game.appid);
+      const name = entryName(lang, m, game);
       const actions = rowActionsFor(view, 'updates', game);
       const controls = actions.update ? [iconButton(view, 'update', game.appid, name, 'action_update', 'mdi:update')] : [];
       return gameRow(view, 'updates', game, name, [formatSize(game.size_mb, locale)], controls);
@@ -3342,7 +3376,7 @@ const TILES = {
     if (!m.library) return hint(t(lang, 'agent_never'));
     if (!m.library.length) return hint(t(lang, 'no_games'));
     const rows = m.library.map((game) => {
-      const name = game.name || gameName(lang, m.names, game.appid);
+      const name = entryName(lang, m, game);
       const actions = rowActionsFor(view, 'installed', game);
       const meta = [sizeOnDrive(lang, locale, game)];
       if (game.unavailable) {
@@ -3404,7 +3438,7 @@ const TILES = {
       : '';
     if (!m.notInstalled.games.length) return `${toolbar}${hint(t(lang, 'nothing_missing'))}`;
     const rows = m.notInstalled.games.map((game) => {
-      const name = game.name || gameName(lang, m.names, game.appid);
+      const name = entryName(lang, m, game);
       const actions = rowActionsFor(view, 'not_installed', game);
       const controls = actions.install ? [iconButton(view, 'install', game.appid, name, 'action_install', 'mdi:download')] : [];
       return gameRow(view, 'not_installed', game, name, [], controls);
@@ -3645,22 +3679,6 @@ function progressBar(view, name, percent) {
     aria-label="${escapeHtml(t(view.lang, 'progress_label', { name }))}"><i data-morph style="width:${percent}%"></i></div>`;
 }
 
-/** The phase of the running job and the position in a job of several games, as texts. */
-function jobDetails(lang, job) {
-  const details = [];
-  if (job.phase && job.phase !== 'download') details.push(`${t(lang, `phase_${job.phase}`)} ${job.phasePercent} %`);
-  else if (job.phase) details.push(t(lang, 'phase_download'));
-  if (job.count > 1 && job.position) details.push(t(lang, 'job_position', { position: job.position, count: job.count }));
-  return details;
-}
-
-function queueLine(view) {
-  const { lang, m } = view;
-  if (!m.job.queue.length) return '';
-  const names = m.job.queue.map((id) => gameName(lang, m.names, id)).join(', ');
-  return `<div class="mini queue">${icon('mdi:tray-full')}<span>${escapeHtml(t(lang, 'queue', { names }))}</span></div>`;
-}
-
 const LIBRARY = {
   styles: LIBRARY_STYLES,
 
@@ -3719,11 +3737,10 @@ const LIBRARY = {
     }
     const job = m.job;
     const name = gameName(lang, m.names, job.appid);
-    const isUpdate = !!m.library && m.library.some((g) => g.appid === job.appid);
     const details = jobDetails(lang, job);
     // The texts change with the phase, the bar with every tick: both are updated in place
     return `<div class="lhero ph-bg" data-morph${hueStyle(job.appid)}>${gameImage(view, steamImageUrl(m.images, job.appid, 'header'))}
-      <div class="cap" data-k="cap"><div class="ctext"><span class="lbl">${icon('mdi:download')}${escapeHtml(t(lang, isUpdate ? 'tag_update' : 'action_install'))}</span>
+      <div class="cap" data-k="cap"><div class="ctext"><span class="lbl">${icon('mdi:download')}${escapeHtml(t(lang, jobIsUpdate(m, job) ? 'tag_update' : 'action_install'))}</span>
       <div class="nm">${escapeHtml(name)}</div>
       ${details.length ? `<div class="mt">${details.map(escapeHtml).join(' · ')}</div>` : ''}</div>
       <div class="pct" aria-hidden="true">${job.percent} %</div></div>
@@ -3735,20 +3752,17 @@ const LIBRARY = {
     const job = m.job;
     if (job.appid) {
       const name = gameName(lang, m.names, job.appid);
-      const isUpdate = !!m.library && m.library.some((g) => g.appid === job.appid);
       const details = jobDetails(lang, job);
       return `<div class="ljob" data-morph>
         <span class="thumb ph-bg" data-k="th" data-morph${hueStyle(job.appid)} aria-hidden="true">${gameImage(view, steamImageUrl(m.images, job.appid, 'capsule'))}</span>
         <div class="jb" data-k="jb" data-morph>
-          <div class="r1" data-k="r1"><div class="p">${escapeHtml(t(lang, isUpdate ? 'job_update' : 'job_install', { name }))}</div>
+          <div class="r1" data-k="r1"><div class="p">${escapeHtml(t(lang, jobIsUpdate(m, job) ? 'job_update' : 'job_install', { name }))}</div>
           <span class="pct">${job.percent} %</span></div>
           ${progressBar(view, name, job.percent)}
           ${details.length ? `<div class="s" data-k="d">${details.map(escapeHtml).join(' · ')}</div>` : ''}
           ${job.queue.length ? `<div data-k="q">${queueLine(view)}</div>` : ''}</div></div>`;
     }
-    const text = job.active
-      ? t(lang, 'job_starting')
-      : (job.job.length ? t(lang, 'job_waiting', { names: job.job.map((id) => gameName(lang, m.names, id)).join(', ') }) : '');
+    const text = jobWaitText(lang, m);
     if (!text && !job.queue.length) return '';
     return `<div class="ljob">${text ? `${bubble('blue', job.active ? 'mdi:progress-download' : 'mdi:timer-sand')}
       <div class="jb"><div class="p wrap">${escapeHtml(text)}</div>${queueLine(view)}</div>` : `<div class="jb">${queueLine(view)}</div>`}</div>`;
@@ -3759,7 +3773,7 @@ const LIBRARY = {
   move(view) {
     const { lang, m } = view;
     const move = m.move;
-    const name = move.name || gameName(lang, m.names, move.appid);
+    const name = entryName(lang, m, move);
     const details = moveDetails(lang, move);
     return `<div class="ljob" data-morph>
       <span class="thumb ph-bg" data-k="th" data-morph${hueStyle(move.appid)} aria-hidden="true">${gameImage(view, steamImageUrl(m.images, move.appid, 'capsule'))}</span>
@@ -3845,12 +3859,8 @@ const LIBRARY = {
   },
 
   updates(view) {
-    const { lang, m } = view;
-    const toolbar = [];
-    if (countedUpdates(m).some((g) => !m.open.has(g.appid)) && canAct(view)) {
-      toolbar.push(pill(view, 'install_all', t(lang, 'action_install_all'), 'mdi:download-multiple', view.busy('install_all'), 'fill grow'));
-    }
-    toolbar.push(checkButton(view));
+    const { m } = view;
+    const toolbar = updatesToolbar(view);
     return `<div class="toolbar" data-k="tb">${toolbar.join('')}</div>${LIBRARY.grid(view, 'updates', m.updates)}`;
   },
 
@@ -4045,6 +4055,14 @@ function defineElements() {
       this._parts = [];
       this._focusKey = '';
       this._model = null;
+      this._listening = false; // the shadow root's listeners are added once, see _build
+      this._revealedBar = null; // tab bar and tab last scrolled into view, see _renderBody
+      this._revealedTab = '';
+      // Whether the stream was connected at the last render; null until the first one, so a card
+      // that opens on a connected stream does not lock its stop button (_noteStream)
+      this._streamSeen = null;
+      this._streamLockUntil = 0;
+      this._streamLockTimer = null;
       this._onNavigate = () => {
         this._dismissDialog();
         this._closeSheet();
@@ -4344,7 +4362,7 @@ function defineElements() {
         details: this._details,
         openDrive: this._openDrive,
         busy: (key) => this._busy.has(key),
-        streamLocked: this._busy.has('stream') || Date.now() < (this._streamLockUntil || 0),
+        streamLocked: this._busy.has('stream') || Date.now() < this._streamLockUntil,
         failed: (url) => this._failedImages.has(url),
         gameSize: (appid) => this._gameSizes.get(String(appid)),
       };
@@ -4772,7 +4790,7 @@ function defineElements() {
           if (!m) return;
           // Exactly the games shown without a job or queue mark at the time of the tap
           const games = countedUpdates(m).filter((g) => !m.open.has(g.appid))
-            .map((g) => ({ appid: g.appid, name: g.name || gameName(this._lang, m.names, g.appid) }));
+            .map((g) => ({ appid: g.appid, name: entryName(this._lang, m, g) }));
           if (!games.length) return;
           this._run('install_all', 'update', 'install', { appid: games.map((g) => g.appid) }, games);
           break;
@@ -4922,13 +4940,27 @@ function defineElements() {
       }
     }
 
+    /** Runs call while key is busy (its button shows it, a second tap is ignored); an error is
+     * told as a message that names label. */
+    async _busyCall(key, label, call) {
+      this._busy.add(key);
+      this._lastBody = '';
+      this._renderBody();
+      try {
+        await call();
+      } catch (err) {
+        this._addMessage('error', t(this._lang, 'msg_error', { name: label, error: errorText(err) }));
+      } finally {
+        this._busy.delete(key);
+        this._lastBody = '';
+        this._renderBody();
+      }
+    }
+
     async _run(key, action, service, data, games) {
       if (this._busy.has(key) || !this._hass) return;
       const lang = this._lang;
       const name = games.map((g) => g.name).join(', ');
-      this._busy.add(key);
-      this._lastBody = '';
-      this._renderBody();
       let waking = 0;
       if (action === 'stream') {
         // Switching on the TV and the PC and waiting for the connection takes minutes
@@ -4944,40 +4976,37 @@ function defineElements() {
       if (action === 'install' || action === 'update') this._sending.add(sending);
       const launch = action === 'launch' ? { appid: String(data.appid), name, waking, stream: 0 } : null;
       if (launch) this._launching.add(launch);
-      try {
-        const result = await this._hass.callWS({
-          type: 'call_service',
-          domain: DOMAIN,
-          service,
-          service_data: { ...data, ...pcField(this._config) },
-          return_response: true,
-        });
-        const message = responseMessage(lang, action, name, result ? result.response : undefined);
-        if (message) {
-          this._addMessage(message.type, message.text);
-          if (message.track) {
-            for (const game of games) {
-              this._tracked.set(`${action}:${game.appid}`, {
-                action, appid: game.appid, name: game.name, mark, ran: sending.ran.has(game.appid), since: Date.now(),
-              });
+      await this._busyCall(key, name || t(lang, 'card_name'), async () => {
+        try {
+          const result = await this._hass.callWS({
+            type: 'call_service',
+            domain: DOMAIN,
+            service,
+            service_data: { ...data, ...pcField(this._config) },
+            return_response: true,
+          });
+          const message = responseMessage(lang, action, name, result ? result.response : undefined);
+          if (message) {
+            this._addMessage(message.type, message.text);
+            if (message.track) {
+              for (const game of games) {
+                this._tracked.set(`${action}:${game.appid}`, {
+                  action, appid: game.appid, name: game.name, mark, ran: sending.ran.has(game.appid), since: Date.now(),
+                });
+              }
             }
           }
+        } finally {
+          this._sending.delete(sending);
+          if (launch) {
+            this._launching.delete(launch);
+            if (launch.stream) this._dropMessage(launch.stream);
+            waking = launch.waking;
+          }
+          if (waking) this._dropMessage(waking);
         }
-      } catch (err) {
-        this._addMessage('error', t(lang, 'msg_error', { name: name || t(lang, 'card_name'), error: errorText(err) }));
-      } finally {
-        this._sending.delete(sending);
-        if (launch) {
-          this._launching.delete(launch);
-          if (launch.stream) this._dropMessage(launch.stream);
-          waking = launch.waking;
-        }
-        if (waking) this._dropMessage(waking);
-        this._busy.delete(key);
-        this._lastBody = '';
-        this._renderBody();
-        this._checkTracked();
-      }
+      });
+      this._checkTracked();
     }
 
     /** A target picked inside a button (pick: stream_on or play_on): stored in the select of
@@ -5017,19 +5046,10 @@ function defineElements() {
       const call = pcServiceCall(action, m);
       if (!call) return;
       const lang = this._lang;
-      this._busy.add(key);
-      this._lastBody = '';
-      this._renderBody();
-      try {
+      await this._busyCall(key, t(lang, `pc_${action}`), async () => {
         await this._hass.callWS({ type: 'call_service', ...call });
         this._addMessage(action === 'wake' ? 'info' : 'success', t(lang, `msg_pc_${action}`));
-      } catch (err) {
-        this._addMessage('error', t(lang, 'msg_error', { name: t(lang, `pc_${action}`), error: errorText(err) }));
-      } finally {
-        this._busy.delete(key);
-        this._lastBody = '';
-        this._renderBody();
-      }
+      });
     }
 
     /** A message when the PC state left an action without its result (phaseFailure); only for a
@@ -5044,23 +5064,12 @@ function defineElements() {
      * the new state once Home Assistant reports it. */
     async _switchEntity(key, entityId, on, labelKey) {
       if (!entityId || !this._hass || this._busy.has(key)) return;
-      this._busy.add(key);
-      this._lastBody = '';
-      this._renderBody();
-      try {
-        await this._hass.callWS({
-          type: 'call_service',
-          domain: 'switch',
-          service: on ? 'turn_on' : 'turn_off',
-          target: { entity_id: entityId },
-        });
-      } catch (err) {
-        this._addMessage('error', t(this._lang, 'msg_error', { name: t(this._lang, labelKey), error: errorText(err) }));
-      } finally {
-        this._busy.delete(key);
-        this._lastBody = '';
-        this._renderBody();
-      }
+      await this._busyCall(key, t(this._lang, labelKey), () => this._hass.callWS({
+        type: 'call_service',
+        domain: 'switch',
+        service: on ? 'turn_on' : 'turn_off',
+        target: { entity_id: entityId },
+      }));
     }
   }
 
@@ -5117,16 +5126,13 @@ function defineElements() {
       return choices;
     }
 
+    /** The form's values: the card's defaults (normalizeConfig); without a pc the PC without a name
+     * when there is one. sections is not edited here, so a wrong one does not stop the form. */
     _data() {
-      const c = this._config || {};
-      const pcs = this._pcs || [];
-      return {
-        title: c.title === undefined || c.title === null ? '' : String(c.title),
-        style: normalizeStyle(c.style),
-        show_images: c.show_images !== false,
-        actions_when_pc_off: c.actions_when_pc_off !== false,
-        pc: c.pc ? String(c.pc).trim() : (pcs.includes('') ? UNNAMED_PC : ''),
-      };
+      const c = normalizeConfig({ ...(this._config || {}), sections: undefined });
+      const data = Object.fromEntries(EDITOR_FIELDS.map((field) => [field, c[field]]));
+      if (!data.pc && (this._pcs || []).includes('')) data.pc = UNNAMED_PC;
+      return data;
     }
 
     _render() {

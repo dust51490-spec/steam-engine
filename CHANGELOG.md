@@ -14,6 +14,8 @@
 - Internal: the reason each game of a job failed and the game names for pushes, events and sensors
   are kept in one place each; the integration's parts learn of a finished update check through a
   listener instead of the event bus (the event `steam_engine_check_done` stays).
+- Internal (card): both styles share the job, queue and updates parts; the service calls share one
+  busy and error helper; the editor takes its defaults from the card's own configuration.
 
 ## 1.1.0 – 2026-12-04
 
