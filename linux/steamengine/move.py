@@ -19,6 +19,7 @@ import json
 import os
 import re
 import stat
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -213,8 +214,15 @@ def switch_journal_of(state: Path, app_id: str = "") -> Path | None:
         try:
             data = json.loads(read_text(path) or "")
         except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            # Not readable: it may be one in phase switch, so it counts for the game its name says
+            # (as uninstall.ps1)
+            m = _JOURNAL.fullmatch(path.name)
+            if app_id and m and m.group(1) == app_id:
+                return path
             continue
-        if isinstance(data, dict) and data.get("phase") == "switch" and (not app_id or str(data.get("appid")) == app_id):
+        if data.get("phase") == "switch" and (not app_id or str(data.get("appid")) == app_id):
             return path
     return None
 
@@ -269,15 +277,38 @@ class MoveJob:
         else:
             percent = 100
         copied = self._total if percent == 100 else min(self._copied, self._total)
-        extra = {"phase": self._phase, "percent": percent, "copied_gb": round(copied / GB, 2), "total_gb": round(self._total / GB, 2)}
+        extra = {"phase": self._phase, "percent": percent, "copied_gb": round(copied / GB, 1), "total_gb": round(self._total / GB, 1)}
         try:
             self.ctx.publish("move", self.ctx.names.move, json.dumps(self.body("running", extra)))
         except mqtt.MqttError:
             pass
 
+    def meanwhile(self, work: Callable[[], Any], phase: str = "") -> Any:
+        """Runs work that can take long without a word (deleting or comparing folders) and keeps
+        sending the progress meanwhile: Home Assistant counts a move as ended after 5 minutes of
+        silence (PROTOCOL.md "Move")."""
+        result: list[Any] = []
+        failure: list[BaseException] = []
+
+        def do() -> None:
+            try:
+                result.append(work())
+            except BaseException as err:  # noqa: BLE001 - raised again below, in the job's thread
+                failure.append(err)
+
+        thread = threading.Thread(target=do, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            thread.join(1)
+            if thread.is_alive():
+                self.running(phase)
+        if failure:
+            raise failure[0]
+        return result[0]
+
     def end(self, body: dict[str, Any]) -> None:
-        """An end state (retained), tried for about a minute like an install's; kept in move_final.json when the broker
-        does not take it, for the next move or report to send."""
+        """An end state (retained), tried for about a minute like an install's; kept in
+        move_final.json when the broker does not take it, for the next move or report to send."""
         text = json.dumps(body)
         problem = ""
         for pause in (0, 5, 15, 30):
@@ -300,6 +331,7 @@ class MoveJob:
             return round(space[0] / GB, 1) if space else None
 
         extra = {
+            "reason_code": None,
             "library": library,
             "new_library": new_library,
             "source_free_gb": free(source_path),
@@ -468,6 +500,10 @@ class _Run(MoveJob):
 
     def recover_one(self, path: Path, journal: dict[str, Any]) -> None:
         app_id = str(journal["appid"])
+        # What is deleted is found by these two: never with a value that leads out of the game's
+        # own folders (the journal is the job's own file, but a file all the same)
+        if not app_id.isdigit() or not vdf.plain_folder_name(journal["installdir"]):
+            raise ValueError(f"app ID or install folder not valid ({app_id[:20]!r}, {str(journal['installdir'])[:60]!r})")
         who = {"started": journal["started"], "app_id": app_id, "name": journal.get("name"), "source": journal.get("from"), "drive": journal.get("drive")}
         src_apps = os.path.join(journal["source_library"], "steamapps")
         dst_apps = os.path.join(journal["target_library"], "steamapps")
@@ -563,8 +599,8 @@ class _Run(MoveJob):
             return 1
         lock = ctx.job_lock()
         exit_code = 1
+        marked = False
         try:
-            context.write_marker(self.lock_file, [self.app_id] if self.app_id.isdigit() else [])
             if not recover_only:
                 self.log(f"Move requested: appid={self.app_id} to {ctx.drives.name_of_letter(self.drive)}")
             if not lock.acquire(0):
@@ -574,6 +610,10 @@ class _Run(MoveJob):
                 self.log("Waiting for another Steam job to end.")
                 if not lock.acquire(JOB_LOCK_WAIT_SEC):
                     raise Stop("job_running", f"another job still runs after {JOB_LOCK_WAIT_SEC} s")
+            # Only with the job lock held, as move.ps1: a move that waits or is refused must not
+            # show as moving, nor take the marker of the one that runs
+            context.write_marker(self.lock_file, [self.app_id] if self.app_id.isdigit() else [])
+            marked = True
             send_pending_final(ctx, self.log)
             ctx.drives.refresh()
             self.recover()
@@ -596,10 +636,11 @@ class _Run(MoveJob):
         finally:
             if self.steam_stopped:
                 self.start_client()
-            try:
-                self.lock_file.unlink()
-            except OSError:
-                pass
+            if marked:
+                try:
+                    self.lock_file.unlink()
+                except OSError:
+                    pass
             lock.release()
         return exit_code
 
@@ -684,8 +725,12 @@ class _Run(MoveJob):
             for folder in (target_path, dst_apps, *(os.path.dirname(p) for p in staging.values()), os.path.join(dst_apps, "workshop")):
                 if os.path.islink(folder):
                     raise Stop("unexpected_folder", f"{folder} is a symbolic link")
+        for folder in staging.values():
+            # A staging folder that is a link would be filled, and cleared, where it points to
+            if os.path.islink(folder):
+                raise Stop("unexpected_folder", f"{folder} is a symbolic link")
         roots = [m.mountpoint for m in ctx.drives.new_library_mounts(set()).values()]
-        self.clear_old_staging(libs, roots, list(staging.values()))
+        self.meanwhile(lambda: self.clear_old_staging(libs, roots, list(staging.values())))
         parts = [Part(kind, src[kind], staging[kind], final[kind]) for kind in ("game", "workshop", "compat") if os.path.isdir(src[kind])]
 
         # Space: each part counts at least what its folder holds, plus the reserve of an install
@@ -754,7 +799,7 @@ class _Run(MoveJob):
                 self._copied = 0
                 for part in parts:
                     mirror(part.source, part.staging, count, closed)
-                    a, b = tree_stats(part.source), tree_stats(part.staging)
+                    a, b = self.meanwhile(lambda part=part: (tree_stats(part.source), tree_stats(part.staging)))  # type: ignore[misc]
                     if a != b:
                         raise CopyError(f"the copy differs from the source: {part.source} has {a[0]} files, {a[1]} bytes, {a[2]} links; {part.staging} has {b[0]}, {b[1]}, {b[2]}")
             except CopyError as err:
@@ -813,9 +858,11 @@ class _Run(MoveJob):
             self.steam_stopped = True  # until the move is through: a failure closes it again
             loaded = newlib.wait_loaded(ctx.content_log, dst_apps, offset, LOAD_TIMEOUT, tick=self.running, sleep=self.sleep)
             lost = newlib.lost_libraries(ctx.steam_root, added.old_paths) if added else []
-            if lost:
+            if lost is None or lost:
+                # Also when libraryfolders.vdf cannot be read now: as the install job counts it
                 loaded = False
-                raise Stop("library_config_lost", f"Steam no longer lists {', '.join(lost)} after the new library {target_path}")
+                what = f"Steam no longer lists {', '.join(lost)}" if lost else "libraryfolders.vdf cannot be read"
+                raise Stop("library_config_lost", f"{what} after the new library {target_path}")
             if not loaded:
                 raise Stop("library_not_created" if added else "not_accepted", f"Steam did not load the library {target_path} within {LOAD_TIMEOUT} s")
             if not self.game_accepted(dst_manifest, ACCEPT_TIMEOUT):
@@ -823,7 +870,8 @@ class _Run(MoveJob):
             if added:
                 newlib.remove_old_backups(added)
             self.steam_stopped = False
-        except Stop as stop:
+        except Exception as err:  # noqa: BLE001 - whatever went wrong, the move is taken back
+            stop = err if isinstance(err, Stop) else Stop("unexpected_error", str(err) or type(err).__name__)
             self.running("rollback", force=True)
             self.log(f"ERROR: appid={app_id} - {stop.code} ({stop.reason}); taking the move back.")
             outcome = self.take_back(journal_path, journal, parts, added, loaded and stop.code == "not_accepted", dst_manifest)
@@ -839,7 +887,7 @@ class _Run(MoveJob):
         self.running("cleanup", force=True)
         journal["phase"] = "cleanup"
         self.save_journal(journal_path, journal)
-        left = self.delete_source(journal)
+        left = self.meanwhile(lambda: self.delete_source(journal))
         if left:
             self.log(f"Warning: left in the source library, deleted later: {left}")
         else:
@@ -854,8 +902,7 @@ class _Run(MoveJob):
         ctx = self.ctx
         if journal_path is None:
             # Before the switch: only the copies (and a new library nobody has seen) go
-            for part in parts:
-                remove_folder(part.staging, retry_sec=0)
+            self.meanwhile(lambda: [remove_folder(part.staging, retry_sec=0) for part in parts])
             if added and not ctx.client.running():
                 left = "" if newlib.restore_config(added) else "libraryfolders.vdf NOT restored"
                 newlib.remove_folder(added)
@@ -875,7 +922,7 @@ class _Run(MoveJob):
             self.save_journal(journal_path, journal)
         except OSError as err:
             return f"the source manifest could not be written back ({err}); finished or taken back later"
-        left = self.delete_copy(journal)
+        left = self.meanwhile(lambda: self.delete_copy(journal))
         if added and not library_taken:
             # A new library Steam did not load, or after which it lost libraries
             if not newlib.restore_config(added):

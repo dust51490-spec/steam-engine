@@ -212,7 +212,11 @@ def test_move_to_a_library(fake_steam: FakeSteam, ctx: context.Context, sent: li
     end = messages[-1]
     assert sent[-1][3] is True  # retained
     assert end["state"] == "ok" and end["appid"] == "440" and end["name"] == "Team Fortress 2"
+    assert end["reason_code"] is None and end["reason"] is None  # both there, as move.ps1 sends them
     assert (end["from"], end["drive"], end["library"], end["new_library"], end["warning"]) == ("C:", "D:", str(fake_steam.second), False, None)
+    # The sizes with one decimal, as move.ps1
+    assert all(m["copied_gb"] == round(m["copied_gb"], 1) and m["total_gb"] == round(m["total_gb"], 1) for m in messages if m["state"] == "running")
+    assert not ctx.file("move.lock").exists()
     assert all(m["started"] == end["started"] for m in messages)
     assert not ctx.file("move.lock").exists()
 
@@ -230,6 +234,21 @@ def test_move_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: context.C
     assert sorted(os.listdir(stick)) == ["SteamLibrary"]
     assert newlib.listed(ctx.steam_root, str(stick / "SteamLibrary"))
     assert not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+
+
+def test_move_to_a_new_library_steam_cannot_read_afterwards(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """libraryfolders.vdf not readable after the start with the new library counts like libraries
+    lost (as the install job has it): the move is taken back."""
+    manifest = add_game(fake_steam)
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    before = (fake_steam.root / "config" / "libraryfolders.vdf").read_text()
+    ctx.client.on_start = lambda: loaded_line(fake_steam, stick / "SteamLibrary" / "steamapps")  # type: ignore[attr-defined]
+    monkeypatch.setattr(newlib, "lost_libraries", lambda steam_root, old_paths, tries=5, pause=1.0: None)
+    assert make_move(ctx, tmp_path, "440", "e").run() == 1
+    end = move_messages(sent)[-1]
+    assert end["reason_code"] == "library_config_lost" and "cannot be read" in end["reason"]
+    assert manifest.exists() and os.listdir(stick) == []
+    assert (fake_steam.root / "config" / "libraryfolders.vdf").read_text() == before
 
 
 def test_move_by_hand_names_the_drive_by_its_mount_point(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
@@ -374,6 +393,79 @@ def test_end_state_kept_when_the_broker_is_down(fake_steam: FakeSteam, ctx: cont
     assert not ctx.file("move_final.json").exists()
 
 
+def test_a_move_that_waits_does_not_take_the_marker_of_the_one_that_runs(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """move.lock (steam_moving in the agent's state) belongs to the move that holds the job lock."""
+    add_game(fake_steam)
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    lock = ctx.job_lock()
+    assert lock.acquire(0)
+    context.write_marker(ctx.file("move.lock"), ["570"])
+    before = ctx.file("move.lock").read_text()
+    monkeypatch.setattr(move, "JOB_LOCK_WAIT_SEC", 0)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    lock.release()
+    assert move_messages(sent)[-1]["reason_code"] == "job_running"
+    assert ctx.file("move.lock").read_text() == before
+
+
+@pytest.mark.parametrize("when", ["before_the_switch", "after_the_switch"])
+def test_an_unexpected_error_takes_the_move_back(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str) -> None:
+    """Not only the ends the job knows: any error during the move leaves the game where it was."""
+    manifest = add_game(fake_steam)
+    text = manifest.read_text()
+    target = fake_steam.second / "steamapps"
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("boom")
+
+    if when == "before_the_switch":
+        monkeypatch.setattr(move._Run, "stop_client", boom)
+    else:
+        monkeypatch.setattr(newlib, "wait_loaded", boom)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    end = move_messages(sent)[-1]
+    assert end["state"] == "error" and end["reason_code"] == "unexpected_error" and "boom" in end["reason"] and "taken back" in end["reason"]
+    assert manifest.read_text() == text
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "sub" / "data").exists()
+    assert not (target / "appmanifest_440.acf").exists() and not (target / "common" / "Team Fortress 2").exists()
+    assert not list(target.rglob(".se-move-*")) and not move.journals(ctx.state)
+    assert ctx.client.running()  # type: ignore[attr-defined]
+
+
+def test_a_staging_folder_that_is_a_link_is_not_filled(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    add_game(fake_steam)
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    precious = tmp_path / "precious"
+    precious.mkdir()
+    (precious / "keep").write_text("keep")
+    (fake_steam.second / "steamapps" / "common").mkdir(parents=True, exist_ok=True)
+    os.symlink(precious, fake_steam.second / "steamapps" / "common" / ".se-move-440")
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    assert move_messages(sent)[-1]["reason_code"] == "unexpected_folder"
+    assert os.listdir(precious) == ["keep"] and ctx.client.calls == []  # type: ignore[attr-defined]
+
+
+def test_progress_goes_on_while_folders_are_deleted(ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Home Assistant counts a move as ended after 5 minutes without a message."""
+    import threading
+
+    job = make_move(ctx, tmp_path, "440", "d")
+    monkeypatch.setattr(move, "RUNNING_EVERY_SEC", 0)
+    seen = threading.Event()
+    running = job.running
+
+    def note(phase: str = "", force: bool = False) -> None:
+        running(phase, force)
+        seen.set()
+
+    monkeypatch.setattr(job, "running", note)
+    assert job.meanwhile(lambda: seen.wait(10) and "done", "cleanup") == "done"
+    assert [m["phase"] for m in move_messages(sent) if m["state"] == "running"] == ["cleanup"]
+    with pytest.raises(OSError, match="gone"):
+        job.meanwhile(lambda: (_ for _ in ()).throw(OSError("gone")))
+
+
 # --- journals -------------------------------------------------------------------------------------
 
 
@@ -445,6 +537,26 @@ def test_uninstall_waits_for_a_journal(fake_steam: FakeSteam, ctx: context.Conte
     assert uninstall.UninstallJob(ctx, Log(tmp_path / "u.log"), "440").run() == 1
     assert (messages[-1]["state"], messages[-1]["reason_code"]) == ("error", "job_running")
     assert (fake_steam.second / "steamapps" / "appmanifest_440.acf").exists()
+    # A journal that cannot be read counts for the game its name says (as uninstall.ps1), not for another
+    journal = move.journals(ctx.state)[0]
+    journal.write_text("{ cut off")
+    assert move.switch_journal_of(ctx.state, "440") == journal and move.switch_journal_of(ctx.state, "441") is None
+    assert uninstall.UninstallJob(ctx, Log(tmp_path / "u.log"), "440").run() == 1
+    assert messages[-1]["reason_code"] == "job_running"
+
+
+def test_a_journal_with_an_odd_install_folder_deletes_nothing(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cut_off_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: None)
+    journal = move.journals(ctx.state)[0]
+    data = json.loads(journal.read_text())
+    other = fake_steam.root / "steamapps" / "common" / "Other Game"
+    other.mkdir()
+    for odd in ("", "..", "../common"):
+        journal.write_text(json.dumps({**data, "installdir": odd, "phase": "cleanup"}))
+        assert make_move(ctx, tmp_path, "", "").run(recover_only=True) == 0
+        assert other.exists() and (fake_steam.root / "steamapps" / "common").is_dir() and move.journals(ctx.state) == [journal]
+    assert "not valid" in (tmp_path / "move.log").read_text()
 
 
 def test_install_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
