@@ -699,3 +699,43 @@ def test_a_pause_after_the_client_was_stopped(fake_steam: FakeSteam, ctx: contex
     assert job.stop_client() and pauses == [3]
     assert ctx.client.calls == ["stop"]  # type: ignore[attr-defined]
     assert job.stop_client() and pauses == [3]
+
+
+def test_install_gives_up_when_another_job_keeps_the_lock(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An uninstall or a move that does not end: the games are reported as not installed
+    (job_running), not left waiting for ever."""
+    fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_RUNNING)
+    holder = ctx.job_lock()
+    assert holder.acquire(0)
+    monkeypatch.setattr(install, "JOB_LOCK_WAIT_SEC", 0)
+    job = make_job(ctx, clock, "440", tmp_path, job_id="abc", info=tf2_info())
+    assert job.run() == 1
+    holder.release()
+    end = sent[-1][2]
+    assert (end["state"], end["reason_code"], end["failed"], end["job"]) == ("done_with_errors", "job_running", ["440"], "abc")
+    assert ctx.client.calls == [] and ctx.client.urls == []  # type: ignore[attr-defined]
+
+
+def test_manifests_left_by_an_earlier_job(fake_steam: FakeSteam, ctx: context.Context, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A manifest a job wrote for a first install and could not take back goes with the next job,
+    but only one Steam never took on, and not while a game runs."""
+    apps = fake_steam.root / "steamapps"
+    unused = apps / "appmanifest_570.acf"
+    taken = apps / "appmanifest_730.acf"
+    unused.write_text(manifest_text("570", "dota 2", "dota 2", flags=install.NEW_MANIFEST_FLAGS))
+    taken.write_text(manifest_text("730", "Counter-Strike 2", "cs2", flags=install.NEW_MANIFEST_FLAGS, extra='\t"BytesToDownload"\t\t"5000"\n'))
+    away = tmp_path / "unplugged" / "steamapps" / "appmanifest_440.acf"
+    job = make_job(ctx, clock, "440", tmp_path)
+    entries = f"570|{unused}\n730|{taken}\n440|{away}\nnot an entry\n"
+    job.pending_cleanup.write_text(entries)
+    # While a game runs nothing is touched
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 620)
+    job.clear_pending_manifests()
+    assert unused.exists() and job.pending_cleanup.read_text() == entries and ctx.client.calls == []  # type: ignore[attr-defined]
+    monkeypatch.setattr(steam, "running_app_id", lambda proc="/proc": 0)
+    job.clear_pending_manifests()
+    # Only the unused one went, with the client closed for it and started again
+    assert not unused.exists() and taken.exists()
+    assert ctx.client.calls == ["stop", "start"]  # type: ignore[attr-defined]
+    # The one on a drive that is not there stays noted for a later job; the one Steam took is forgotten
+    assert job.pending_cleanup.read_text() == f"440|{away}\n"

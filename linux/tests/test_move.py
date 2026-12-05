@@ -672,3 +672,63 @@ def test_move_of_a_game_with_nothing_but_its_folder(fake_steam: FakeSteam, ctx: 
     assert (target / "common" / "Team Fortress 2" / "game.bin").exists()
     assert not (target / "workshop").exists() and not (target / "compatdata").exists()
     assert not list(target.rglob(".se-move-*")) and not move.journals(ctx.state)
+
+
+def client_that_stays(fake: FakeSteam, ctx: context.Context, flags_then: int) -> Path:
+    """A move Steam does not accept at first (it starts an update of the game), and a client that
+    does not exit when the move is to be taken back; flags_then: what the target manifest shows by
+    then."""
+    manifest = add_game(fake)
+    target = fake.second / "steamapps"
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+
+    def start() -> None:
+        loaded_line(fake, target)
+        (target / "appmanifest_440.acf").write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2", flags=1026))
+
+    def stop(timeout: float = 90) -> bool:
+        ctx.client.calls.append("stop")  # type: ignore[attr-defined]
+        if ctx.client.calls.count("stop") == 1:  # type: ignore[attr-defined]
+            ctx.client.is_running = False  # type: ignore[attr-defined]
+            return True
+        (target / "appmanifest_440.acf").write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2", flags=flags_then))
+        return False
+
+    ctx.client.on_start = start  # type: ignore[attr-defined]
+    ctx.client.stop = stop  # type: ignore[method-assign]
+    return manifest
+
+
+def test_a_move_counts_when_steam_stays_open_and_shows_the_game(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    """The take-back cannot close the client, and by then the game shows installed in the target:
+    nothing is taken back, the source goes."""
+    manifest = client_that_stays(fake_steam, ctx, flags_then=4)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 0
+    end = move_messages(sent)[-1]
+    assert end["state"] == "ok" and end["drive"] == "D:"
+    assert not manifest.exists() and not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state) and ctx.client.running()  # type: ignore[attr-defined]
+
+
+def test_a_move_that_cannot_be_taken_back_keeps_both_and_its_journal(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    """The client does not exit and Steam still works on the game: nothing is deleted on either
+    side, and the journal stays for later."""
+    manifest = client_that_stays(fake_steam, ctx, flags_then=1026)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    end = move_messages(sent)[-1]
+    assert end["reason_code"] == "rollback_failed" and "did not exit" in end["reason"]
+    assert not manifest.exists()  # the switch stands
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert len(move.journals(ctx.state)) == 1 and move.switch_journal_of(ctx.state, "440")
+    assert ctx.client.running()  # type: ignore[attr-defined]
+    # Later (the agent's start, the next move): Steam has the game in the target, so the move is
+    # finished from the journal and only then the old folder goes
+    sent.clear()
+    assert make_move(ctx, tmp_path, "", "").run(recover_only=True) == 0
+    end = move_messages(sent)[-1]
+    assert (end["state"], end["appid"], end["drive"]) == ("ok", "440", "D:")
+    assert not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state)
