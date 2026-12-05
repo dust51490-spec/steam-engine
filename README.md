@@ -1055,7 +1055,7 @@ pushes are set up or not. Every game is `{appid, name}`, and every event has `pc
 | Event | Data |
 |---|---|
 | `steam_engine_job_done` | `result` (`done`, `done_with_errors`, `aborted`), `installed`, `updated`, `failed` (each with `reason`), `no_space` (each with `needed_gb`, `free_gb`, `drive`), `in_client` (left to the Steam client), `game_running` (skipped, the game ran), `open` (aborted: the games still to do; the job goes on by itself) |
-| `steam_engine_uninstalled` | `appid`, `name`, `success`, `reason` (on failure), `free_gb` |
+| `steam_engine_uninstalled` | `appid`, `name`, `success`, `reason` (on failure, the `reason_code` of [PROTOCOL.md](PROTOCOL.md)), `free_gb` |
 | `steam_engine_moved` | `appid`, `name`, `success`, `reason` (on failure, the `reason_code` of [PROTOCOL.md](PROTOCOL.md)), `warning` (`source_not_deleted`: the old folder is partly left, or with `reason` `not_installed` stays after a move cut off whose game was uninstalled meanwhile), `from`, `drive` (like `F:`), `new_library`, `source_free_gb`, `target_free_gb` |
 | `steam_engine_updates_found` | `games` (updates new since the last check), `total` (all open updates) |
 | `steam_engine_purchased` | `games` (new purchases, not installed), `auto_install` |

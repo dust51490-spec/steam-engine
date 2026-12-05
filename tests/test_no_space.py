@@ -160,7 +160,14 @@ async def _job_without_space(
 
 
 def _uninstall_result(hass: HomeAssistant, appid: str, name: str, ok: bool, free_gb: float | None, reason: str = "") -> None:
-    payload = {"appid": appid, "name": name, "result": "ok" if ok else "error", "reason": reason or None, "free_gb": free_gb}
+    payload = {
+        "appid": appid,
+        "name": name,
+        "state": "ok" if ok else "error",
+        "reason_code": reason or None,
+        "reason": f"{reason} (detail)" if reason else None,
+        "free_gb": free_gb,
+    }
     async_fire_mqtt_message(hass, "steam/uninstall", json.dumps(payload))
 
 

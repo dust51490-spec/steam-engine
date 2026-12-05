@@ -1,8 +1,9 @@
 param([Parameter(Mandatory = $true)][string]$AppId)
 # Uninstalls a Steam game from the libraries of the Steam client.
 # Started by the Steam agent (command uninstall:<appid>). The result goes to Home Assistant over MQTT
-# (topic steam/uninstall, see PROTOCOL.md) with a reason code on errors. The agent notices the removed
-# manifest in its next round and sends the library then (report.ps1).
+# (topic steam/uninstall, see PROTOCOL.md): state ok or error, on errors with reason_code and reason
+# like the install job and the move. The agent notices the removed manifest in its next round and
+# sends the library then (report.ps1).
 # One Steam job at a time: the job lock (mqtt_publish.ps1) is shared with install.ps1. The Steam
 # client is closed for the uninstall and always started again afterwards, also when it exits late.
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).
@@ -29,14 +30,15 @@ $mqttPort = $seCfg.MqttPort
 function Write-Log([string]$message) { Write-SteamEngineLog $logFile $message }
 if ($SteamEngineNamesProblem) { Write-Log "Stopped: $SteamEngineNamesProblem"; exit 1 }
 
-function Send-Result($result, $name, $reason, $freeGb) {
+# $State ok or error; on error $Code (reason_code) and $Detail (reason, English text, or $null)
+function Send-Result($State, $name, $Code, $Detail, $freeGb) {
     try {
         $creds = Get-MqttCredentials
         if ($creds.Problem) {
             Write-Log "Warning: could not report the result to HA, MQTT login not usable: $($creds.Problem)"
             return
         }
-        $body = [ordered]@{ appid = $AppId; name = $name; result = $result; reason = $reason; free_gb = $freeGb }
+        $body = [ordered]@{ appid = $AppId; name = $name; state = $State; reason_code = $Code; reason = $Detail; free_gb = $freeGb }
         $bytes = [System.Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
         Publish-MqttMessage -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
             -Username $creds.Username -Password $creds.Password -Topic $mqttTopic -PayloadBytes $bytes -Qos 1 -Retain $false
@@ -50,7 +52,7 @@ function Send-Result($result, $name, $reason, $freeGb) {
 # delete_failed, unexpected_error
 function Stop-With($code, $name, $detail) {
     Write-Log "ERROR: appid=$AppId - $code$(if ($detail) { " ($detail)" })"
-    Send-Result 'error' $name $code $null
+    Send-Result 'error' $name $code $(if ($detail) { [string]$detail } else { $null }) $null
     exit 1
 }
 
@@ -172,13 +174,13 @@ try {
         Stop-With 'delete_failed' $name $failure
     }
     Write-Log "OK: appid=$AppId ($name) uninstalled from $gameDir (about $sizeGb GB), free on the drive: $freeGb GB."
-    Send-Result 'ok' $name $null $freeGb
+    Send-Result 'ok' $name $null $null $freeGb
     $exitCode = 0
 } catch {
     # Not one of the expected errors above: HA still gets an answer
     $msg = $_.Exception.Message
     Write-Log "ERROR: appid=$AppId - unexpected_error ($msg)"
-    Send-Result 'error' $name 'unexpected_error' $null
+    Send-Result 'error' $name 'unexpected_error' $msg $null
 } finally {
     # Also when it exited only late: the Steam client must not stay closed
     if ($steamStopped) { Write-Log (Restart-SteamClientAfterJob) }

@@ -8,6 +8,9 @@
   `-Retain $true` (it was retained by default). A plugin that dot-sources `mqtt_publish.ps1` must
   use the new name. The agent's lasting connection, single messages and the reader of a retained
   message share one MQTT transport (`Open-MqttConnection` and the packet helpers).
+- PC: the uninstall result on `steam/uninstall` has `state`, `reason_code` and `reason` (English
+  detail) like the job state and the move, instead of `result` and `reason` (the code). The event
+  `steam_engine_uninstalled` is unchanged.
 - PC: one reader for Steam's vdf and acf files (`ConvertFrom-SteamVdf`, `Get-SteamAcf`,
   `Get-SteamAcfNumber`) instead of five; `Get-AcfValue` is gone. A manifest whose `StateFlags`
   cannot be read (Steam is just writing it) now stops an uninstall with `steam_busy` instead of

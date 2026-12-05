@@ -616,7 +616,8 @@ class SteamNotify(Part):
 
     @callback
     def _on_uninstall_result(self, msg: mqtt.ReceiveMessage) -> None:
-        """Result of uninstall.ps1. The Steam agent updates the library by itself."""
+        """Result of uninstall.ps1 (state ok or error with reason_code, like the job and the move).
+        The Steam agent updates the library by itself."""
         try:
             data = json.loads(msg.payload)
         except (TypeError, ValueError):
@@ -624,7 +625,8 @@ class SteamNotify(Part):
             return
         if not isinstance(data, dict):
             return
-        ok = data.get("result") == "ok"
+        ok = data.get("state") == "ok"
+        code = None if ok else (data.get("reason_code") or "unexpected_error")
         name = data.get("name") or data.get("appid")
         fire(
             self.hass,
@@ -632,19 +634,19 @@ class SteamNotify(Part):
             {
                 **game(data.get("appid"), name),
                 "success": ok,
-                "reason": None if ok else data.get("reason"),
+                "reason": code,
                 "free_gb": data.get("free_gb"),
             },
             self.names,
         )
-        then = self.no_space.uninstalled(str(data.get("appid")), ok, str(name), data.get("reason"), data.get("free_gb"))
+        then = self.no_space.uninstalled(str(data.get("appid")), ok, str(name), code, data.get("free_gb"))
         if ok:
             message = self.tx("uninstalled_message", name=name)
             if data.get("free_gb") is not None:
                 message += self.tx("uninstalled_free", free=data.get("free_gb"))
             message += then
         else:
-            message = f"{name}: {self.tx.reason(data.get('reason'), 'uninstall_')}"
+            message = f"{name}: {self.tx.reason(code, 'uninstall_')}"
         self._push(
             None if then else PUSH_UNINSTALL,  # the answer to "Yes, delete" of a push "not enough space"
             {
