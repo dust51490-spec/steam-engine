@@ -12,8 +12,8 @@ running job; left behind, it tells the report that the job was interrupted. A co
 games another job has or just had leaves them (HA sends a command again when it does not see the job
 start). Every job ends with done or done_with_errors on steam/job, also after an unexpected error.
 
-The Linux counterpart of pc/jobs/install.ps1. Not done here yet: a new Steam library on a drive
-without one (the target drive must have a library).
+The Linux counterpart of pc/jobs/install.ps1. A first install to a drive without a Steam library
+makes a new one there (newlib.py).
 """
 
 from __future__ import annotations

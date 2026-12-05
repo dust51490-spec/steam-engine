@@ -4,15 +4,18 @@ The PC side of Steam Engine for Linux: the same job the PowerShell scripts in [`
 Windows, speaking the same MQTT messages ([PROTOCOL.md](../PROTOCOL.md)). The Home Assistant
 integration does not know which of the two it talks to.
 
-> **Status: experimental.** Written and tried on one setup (Arch Linux, Hyprland, Steam from the
-> package, Btrfs on LUKS). The agent, the library report and the setup were run against a real Steam
-> installation and an MQTT broker; the install and the uninstall job so far only against a
-> simulated Steam client (`tests/`). Expect rough edges, and please report them.
+> **Status: experimental.** Written and tried on two setups, both with Steam from the
+> distribution: Arch Linux with Hyprland (the agent, the library report, the setup), and Bazzite
+> with KDE Plasma on Wayland and Steam in Big Picture mode, where everything in the table below
+> was run through Home Assistant with real games (state, install, update, uninstall, moving a game
+> to a USB disk and back, start, close games, shut down, wake). **Not tried:** Steam as a Flatpak
+> or a Snap (the agent looks for them, nothing more), and Steam's Gaming Mode session (gamescope,
+> as on a Steam Deck). Expect rough edges, and please report them.
 
 ```
 Home Assistant                                Linux PC
   Steam Engine integration  <---- MQTT ---->    Steam agent (systemd user service)
-  (logic, settings, pushes)                     install / uninstall job (Steam client)
+  (logic, settings, pushes)                     install / uninstall / move job (Steam client)
                                                 library report (every 30 minutes)
 ```
 
@@ -37,8 +40,9 @@ Home Assistant                                Linux PC
 ## Requirements
 
 - Home Assistant with the Steam Engine integration and MQTT, as in the [main README](../README.md).
-- Steam for Linux (the distribution's package, the Flatpak or the Snap), started once and signed in
-  with the account remembered: the Steam client installs the games.
+- Steam for Linux from the distribution's package, in the desktop (also in Big Picture mode),
+  started once and signed in with the account remembered: the Steam client installs the games. The
+  Flatpak and the Snap are looked for too but were never tried.
 - Python 3.10 or newer and systemd (any current desktop distribution).
 - `paho-mqtt` for Python. The setup uses the distribution's package when it is installed
   (`python-paho-mqtt` on Arch, `python3-paho-mqtt` on Debian, Ubuntu and Fedora), else it puts a
@@ -67,7 +71,8 @@ reaches the broker, and what is left to do in Home Assistant. Run it again to up
 bash install.sh --mqtt-login            # enter a new MQTT login
 bash install.sh --mqtt-host 192.168.1.10
 bash install.sh --pc-name "Kids PC"     # a second PC on the same Home Assistant
-bash uninstall.sh                       # take it away again (also clears the PC's entities in HA)
+bash uninstall.sh                       # take it away again (clears the PC's entities in HA and the
+                                        # stored MQTT login; not while a job or a move is unfinished)
 ```
 
 The MQTT login is stored in `~/.config/steam-engine/mqtt_credentials`, readable by your user only
@@ -88,11 +93,12 @@ To see what the agent sees, without sending anything:
 
 Linux has no drive letters, so a drive is named by the place it is mounted at (`/mnt/games`): in
 `steam-engine status`, in the agent's logs, and in Home Assistant (the card, the pushes, the
-overflow drive, the field `drive` of the actions `install` and `move`; a version of the integration
-that does not know mount points yet shows a letter instead, see below).
+overflow drive, the field `drive` of the actions `install` and `move`; an integration older than
+1.1.1 does not know mount points and shows a letter instead, see below).
 
 The protocol between the PC and Home Assistant names a drive by a letter. The agent therefore gives
-every file system with a Steam library on it a letter as its ID (the first one found is `C:`, the
+every file system it reports (with a Steam library on it, or one a new library can go to) a letter
+as its ID (the first one found is `C:`, the
 next `D:`, and so on). It is only used inside the messages; you never need it.
 
 - An ID belongs to the file system (its UUID), not to where it is mounted: a USB disk stays the
@@ -207,7 +213,7 @@ right after it, and leaving the lock out once for a game started from Home Assis
 | `~/.config/steam-engine/mqtt_credentials` | the MQTT login |
 | `~/.config/steam-engine/drives.json` | the drive IDs |
 | `~/.config/steam-engine/plugins.ini` | your plugins (optional) |
-| `~/.local/state/steam-engine/` | logs (`agent.log`, `report.log`, `install.log`, `uninstall.log`), the library cache and the update history |
+| `~/.local/state/steam-engine/` | logs (`agent.log`, `report.log`, `install.log`, `uninstall.log`, `move.log`), the library cache, the update history, and while a move is not through its journal (`move_pending_<appid>_<time>.json`) or an end state that could not be sent (`move_final.json`, `install_final.json`) |
 | `~/.config/systemd/user/steam-engine-agent.service` | the service |
 
 ```sh

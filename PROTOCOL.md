@@ -580,16 +580,14 @@ Home Assistant's MQTT user and the PC's user write this topic, and only Home Ass
 The Linux PC side (`linux/`, see [linux/README.md](linux/README.md)) sends the same messages on the
 same topics and announces the same entities. What differs:
 
-- **Drives.** Linux has no drive letters. A drive is named by the place it is mounted at, sent as
-  one more field of each entry of `drives`, `mount` (e.g. `"/mnt/games"`): that is what Home
-  Assistant shows and what a person gives (the card, the pushes, the settings and the field `drive`
-  of the actions `install` and `move`; an integration that does not know `mount` shows the letter).
-  Where this document says letter, the agent uses a drive ID of the same form, so that the messages
-  stay the same: it gives every file system that holds a Steam library a letter of its own (`C:`,
-  `D:`, ... in the order found, kept in `~/.config/steam-engine/drives.json` by the file system's
-  UUID) and uses it in `drives[].drive`, `games[].drive`, `no_space[].drive`, `from` and `drive` of
-  `steam/move` and the `@<letter>` of a command. The ID says nothing to a person and is not shown:
-  the agent's own logs, reasons and `steam-engine status` name a drive by its mount point too, and a
+- **Drives.** Linux has no drive letters, so the agent sends `mount` with every entry of `drives`
+  (see *Drives* above): that is the drive's name for a person. Where this document says letter, the
+  agent uses a drive ID of the same form, so that the messages stay the same: it gives every file
+  system it reports, with a Steam library or without one, a letter of its own (`C:`, `D:`, ... in
+  the order found, kept in `~/.config/steam-engine/drives.json` by the file system's UUID, so a USB
+  disk keeps its ID wherever it is mounted) and uses it in `drives[].drive`, `games[].drive`,
+  `no_space[].drive`, `from` and `drive` of `steam/move` and the `@<letter>` of a command. The
+  agent's own logs, reasons and `steam-engine status` name a drive by its mount point too, and a
   job started by hand takes the mount point (`--drive /mnt/games`, `440@/mnt/games`). `library` is
   the library's path as Steam lists it. `space_test_free_gb.txt` takes `/mnt/games=20`.
 - **Drives without a library**: a file system counts when it is a disk (`/dev/...`) with ext2/3/4,
@@ -611,6 +609,9 @@ same topics and announces the same entities. What differs:
   Whether Steam runs the game is told by its processes, not by a registry value. The journal is
   `~/.local/state/steam-engine/move_pending_<appid>_<time>.json`, the agent starts
   `steam-engine move --recover` when it finds one at its start.
+- **Update history**: `source` is `ha` by the same rule (a Steam Engine job finished the game within
+  20 minutes), told from the `OK:` lines of `install.log` and `uninstall.log`; there is no
+  `job_done.json`.
 - **`steam/launch_pending`** and **`steam/agent/config`** are not read: there is no lock at logon
   to leave out, so no lock wait either.
 - **Streaming host**: only Sunshine (Apollo has no Linux version), looked for as a systemd user
