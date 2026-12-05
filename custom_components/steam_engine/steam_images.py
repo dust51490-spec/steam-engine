@@ -154,7 +154,7 @@ class SteamImages(Part):
         self._apps: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
         self._again = False
-        self._round = self.timer(self._on_timer)
+        self._next_round = self.timer(self._on_timer)
         self._backoff: timedelta | None = None  # set while the store refused; the next wait
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -212,9 +212,9 @@ class SteamImages(Part):
     @callback
     def _arm(self, delay: float) -> None:
         """One timer at a time: a planned round (or a wait after a refusal) is not pushed back."""
-        if self._round.pending or self.stopped:
+        if self._next_round.pending or self.stopped:
             return
-        self._round.start(delay)
+        self._next_round.start(delay)
 
     @callback
     def _on_timer(self, _now: datetime) -> None:
@@ -313,7 +313,7 @@ class SteamImages(Part):
             int(wait.total_seconds() // 60),
         )
         # The wait replaces a round planned meanwhile (new games), which would ask too early
-        self._round.cancel()
+        self._next_round.cancel()
         self._arm(wait.total_seconds())
 
     async def _flush(self, tell: bool) -> None:
