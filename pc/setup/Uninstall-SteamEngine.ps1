@@ -184,17 +184,9 @@ try {
     # The sensor "Streaming" too: clearing a config that was never announced does no harm
     $topics = @(@(Get-SteamEngineDiscovery | ForEach-Object { $_.Topic }) + @(Get-SteamEngineStreamTopic))
     # Plugin entities: those in plugins.psd1 and those the agent announced (also of removed plugins)
-    $pluginsFile = Join-Path $root 'agent\plugins.psd1'
-    if (Test-Path -LiteralPath $pluginsFile) {
-        try {
-            $p = Import-PowerShellDataFile -LiteralPath $pluginsFile
-            # A missing section would give one $null key
-            if ($p.Commands -is [System.Collections.IDictionary]) { foreach ($n in @($p.Commands.Keys)) { $topics += Get-SteamEnginePluginTopic 'command' "$n" } }
-            if ($p.Busy -is [System.Collections.IDictionary]) { foreach ($n in @($p.Busy.Keys)) { $topics += Get-SteamEnginePluginTopic 'busy' "$n" } }
-        } catch {
-            Warn "plugins.psd1 not readable ($($_.Exception.Message)); its entities are cleared only if the agent noted them."
-        }
-    }
+    $plugins = Read-SteamEnginePlugins (Join-Path $root 'agent\plugins.psd1')
+    if (-not $plugins.Readable) { Warn "$($plugins.Problems[0]); its entities are cleared only if the agent noted them." }
+    $topics += $plugins.Declared
     $announced = Read-SharedTextFile (Join-Path $root 'agent\announced_plugins.txt')
     if ($announced) { $topics += @($announced -split "`r?`n" | Where-Object { $_ -match '^homeassistant/' }) }
     $topics = @(@($topics) + @(Get-SteamEngineRetainedTopics) | Select-Object -Unique)

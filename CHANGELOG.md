@@ -16,6 +16,15 @@
   listener instead of the event bus (the event `steam_engine_check_done` stays).
 - Internal (card): both styles share the job, queue and updates parts; the service calls share one
   busy and error helper; the editor takes its defaults from the card's own configuration.
+- PC: every job closes the Steam client the same way (90 s, then 60 s more, then a short pause);
+  install.ps1 now also waits the extra 60 s before it gives up. A move's end state is tried for about
+  a minute like an install's (was about 20 s) before it is kept for later.
+- PC, internal: shared helpers in `mqtt_publish.ps1` for retrying and keeping an end state, starting
+  the Steam client again after a job, starting the library report, named mutexes (the agent's is
+  now `Local\SteamEngineAgent`), MQTT client IDs, reading `plugins.psd1` (also used by
+  `Uninstall-SteamEngine.ps1`), the drive check and the folder name check of uninstall.ps1.
+  `Get-MqttCredentials` reads Steam Engine's own login when called without a path.
+  `Write-/Read-SteamInstallMarker` are now `Write-/Read-SteamJobMarker`.
 
 ## 1.1.0 – 2026-12-04
 

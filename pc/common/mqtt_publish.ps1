@@ -4,8 +4,8 @@
 # Dot-sourced by the agent, the jobs, the library report and the setup. The file keeps its old name
 # because plugins dot-source it by this path (they use Get-SteamEngineConfig, Get-MqttCredentials and
 # Publish-MqttRetained). It defines only functions with Steam or Mqtt in their name plus Get-AcfValue,
-# Read-FileTail and Read-SharedTextFile, and two variables, $SteamAppState and $SteamEngineTopic, so it
-# never replaces a caller's own Write-Log or similar. The process helpers add the type
+# Read-FileTail and Read-SharedTextFile, and variables whose names start with $Steam, so it never
+# replaces a caller's own Write-Log or similar. The process helpers add the type
 # SteamEngineProcess on their first use (Initialize-SteamProcessType).
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).
 #
@@ -36,6 +36,33 @@ $SteamAppState.Active = 256 -bor 65536 -bor 131072 -bor 262144 -bor 524288 -bor 
 # Paused or queued, nothing happening right now
 $SteamAppState.Queued = 512 -bor 1024
 
+# The Steam Engine's folder on this PC (settings, MQTT login, the scripts and their files)
+$SteamEngineDir = Join-Path $env:LOCALAPPDATA 'SteamEngine'
+# install.lock of install.ps1 (Write-SteamJobMarker): the other jobs and report.ps1 look at it
+$SteamEngineInstallLock = [System.IO.Path]::Combine($SteamEngineDir, 'jobs', 'install.lock')
+
+# The library report (library\report.ps1) runs at most this long; one that runs longer hangs and is
+# stopped (by the agent, or by install.ps1 at the end of a job)
+$SteamEngineReportMaxSec = 300
+
+# Starts the library report in its own hidden process. The process (its exit code stays readable), or
+# $null when the script is missing (powershell.exe would start and end at once without a trace).
+# Throws when it cannot be started.
+function Start-SteamEngineReport {
+    $path = [System.IO.Path]::Combine($SteamEngineDir, 'library', 'report.ps1')
+    if (-not [System.IO.File]::Exists($path)) { return $null }
+    $p = Start-Process powershell.exe -WindowStyle Hidden -PassThru `
+        -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $path + '"')
+    # keeps the exit code readable after the end (Windows PowerShell 5.1)
+    $null = $p.Handle
+    return $p
+}
+
+# The MQTT client ID of one part of Steam Engine on this PC: <computer>-steam-<part>
+function Get-SteamEngineClientId([string]$Part) {
+    return $env:COMPUTERNAME.ToLowerInvariant() + '-steam-' + $Part
+}
+
 # Shared local settings of Steam Engine. Install-SteamEngine.ps1 creates them:
 # %LOCALAPPDATA%\SteamEngine\settings.psd1, e.g. (all keys: pc/setup/settings.example.psd1)
 # @{ MqttHost = 'homeassistant.local'; MqttPort = 1883 }
@@ -54,7 +81,7 @@ function Get-SteamEngineConfig {
     $problems = @()
     $reg = Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue
     if ($reg -and $reg.SteamPath) { $cfg.SteamRoot = ($reg.SteamPath -replace '/', '\') }
-    $f = Join-Path $env:LOCALAPPDATA 'SteamEngine\settings.psd1'
+    $f = Join-Path $SteamEngineDir 'settings.psd1'
     if (Test-Path -LiteralPath $f) {
         try {
             $d = Import-PowerShellDataFile -LiteralPath $f -ErrorAction Stop
@@ -162,6 +189,12 @@ function Get-AcfValue([string]$Path, [string]$Key, [string]$Text = '') {
     return $null
 }
 
+# $true when the drive of $Path is there (a USB disk can be unplugged while Steam keeps its library
+# listed; DriveInfo alone would only give $null then)
+function Test-SteamDriveReady([string]$Path) {
+    try { return ([System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($Path))).IsReady } catch { return $false }
+}
+
 # $true for an installdir that is a plain folder name: not empty, no path separator, drive colon,
 # wildcard, quote or control character, and not only dots (so it stays inside steamapps\common)
 function Test-SteamPlainFolderName([string]$Dir) {
@@ -195,10 +228,9 @@ function Get-SteamLibraryInfo([string]$SteamRoot) {
                 return
             }
         }
-        $driveReady = $false
         $ready = $false
+        $driveReady = Test-SteamDriveReady $p
         try {
-            $driveReady = ([System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($p))).IsReady
             $ready = $driveReady -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($p, 'steamapps')))
         } catch { }
         $list = New-Object System.Collections.ArrayList
@@ -1169,11 +1201,26 @@ function Wait-SteamClientExit([int]$TimeoutSec) {
     return -not (Test-SteamClientRunning)
 }
 
-# Asks the client to exit and waits up to $TimeoutSec; $true when it does not run (any more)
-function Stop-SteamClient([int]$TimeoutSec = 90) {
+# Asks the client to exit for a job and waits up to $TimeoutSec, then $MoreSec more (an update or a
+# cloud sync can hold it). $true when it does not run (any more); a client that exited just now is
+# given $SettleSec to let go of its files. The same for every job (install, uninstall, move).
+function Stop-SteamClient([int]$TimeoutSec = 90, [int]$MoreSec = 60, [int]$SettleSec = 3) {
     if (-not (Test-SteamClientRunning)) { return $true }
     Start-Process -FilePath (Get-SteamClientExe) -ArgumentList '-shutdown'
-    return (Wait-SteamClientExit $TimeoutSec)
+    if (-not (Wait-SteamClientExit $TimeoutSec) -and -not (Wait-SteamClientExit $MoreSec)) { return $false }
+    Start-Sleep -Seconds $SettleSec
+    return $true
+}
+
+# Starts the client a job shut down again, also when it exits only now (waits up to 60 s for that).
+# Returns the line for the job's log.
+function Restart-SteamClientAfterJob {
+    try {
+        if (Start-SteamClient -WaitExitSec 60) { return 'Steam client started again.' }
+        return 'Warning: the Steam client did not exit, it keeps running.'
+    } catch {
+        return "Warning: the Steam client could not be started again: $($_.Exception.Message)"
+    }
 }
 
 # --- Input caused by own Steam calls ------------------------------------------------------------
@@ -1182,7 +1229,7 @@ function Stop-SteamClient([int]$TimeoutSec = 90) {
 # a locked PC). The jobs note the time of such a call here, and the agent does not report an input
 # that comes up right after it (Get-Telemetry), so HA does not take an automatically woken PC for one
 # used by hand. Plain text, one UTC tick count per line, the last few calls.
-$SteamEngineOwnCallFile = Join-Path $env:LOCALAPPDATA 'SteamEngine\own_steam_calls.txt'
+$SteamEngineOwnCallFile = Join-Path $SteamEngineDir 'own_steam_calls.txt'
 # How long after an own call an input still counts as caused by it
 $SteamEngineOwnCallWindowSec = 30
 
@@ -1448,24 +1495,89 @@ function Update-SteamStreamWatch($Watch, [switch]$CheckProcess, [int64]$TailByte
     return ($Watch.Clients -ne $before)
 }
 
+# The plugins in plugins.psd1 (agent\plugins.psd1, see PLUGINS.md): Commands (name -> path of its
+# script), Busy (name -> @{ Processes; AfterSec }), Declared (the discovery topics of every name in
+# the file, also of those left out, so they can be cleared), Readable ($false when the file is there
+# but cannot be read) and Problems (a line for the log per entry left out or in doubt). Read by the
+# agent and by Uninstall-SteamEngine.ps1. Never throws.
+function Read-SteamEnginePlugins([string]$Path) {
+    $result = @{ Commands = @{}; Busy = @{}; Readable = $true; Declared = @(); Problems = @() }
+    if (-not (Test-Path -LiteralPath $Path)) { return $result }
+    try {
+        $p = Import-PowerShellDataFile -LiteralPath $Path
+    } catch {
+        $result.Problems += "plugin file not readable, no plugins: $($_.Exception.Message)"
+        $result.Readable = $false
+        return $result
+    }
+    foreach ($section in @('Commands', 'Busy')) {
+        $entries = $p[$section]
+        if ($null -eq $entries) { continue }
+        if ($entries -isnot [System.Collections.IDictionary]) {
+            $result.Problems += "plugins.psd1: $section is not a table @{ ... }, left out."
+            continue
+        }
+        $kind = if ($section -eq 'Commands') { 'command' } else { 'busy' }
+        foreach ($key in @($entries.Keys)) {
+            $name = "$key"
+            $result.Declared += Get-SteamEnginePluginTopic $kind $name
+            # The name goes into topics, entity IDs and templates: no '-', ' ' or other characters
+            if ($name -cnotmatch '^[A-Za-z0-9_]+$') {
+                $result.Problems += "plugins.psd1: $section name '$name' may only contain A-Z, a-z, 0-9 and _, left out."
+                continue
+            }
+            $value = $entries[$key]
+            if ($kind -eq 'command') {
+                if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)) {
+                    $result.Problems += "plugins.psd1: command '$name' needs the path of a script, left out."
+                    continue
+                }
+                if (-not (Test-Path -LiteralPath $value)) { $result.Problems += "plugins.psd1: the script of command '$name' does not exist (yet): $value" }
+                $result.Commands[$name] = $value
+                continue
+            }
+            if ($value -isnot [System.Collections.IDictionary]) {
+                $result.Problems += "plugins.psd1: busy entry '$name' is not a table @{ Processes = @(...) }, left out."
+                continue
+            }
+            # Process names as Get-Process takes them: without '.exe'
+            $procs = @(@($value['Processes']) | Where-Object { $_ -is [string] -and $_.Trim() } | ForEach-Object { $_.Trim() -replace '\.exe$', '' })
+            if ($procs.Count -eq 0) {
+                $result.Problems += "plugins.psd1: busy entry '$name' has no Processes, left out."
+                continue
+            }
+            $after = 0
+            if ($null -ne $value['AfterSec'] -and -not [int]::TryParse("$($value['AfterSec'])", [ref]$after)) {
+                $result.Problems += "plugins.psd1: AfterSec of busy entry '$name' is no number, 0 used."
+                $after = 0
+            }
+            $result.Busy[$name] = @{ Processes = $procs; AfterSec = [math]::Max(0, $after) }
+        }
+    }
+    return $result
+}
+
 # --- Job lock ------------------------------------------------------------------------------------
 # One Steam job at a time: install.ps1, uninstall.ps1 and move.ps1 hold the named mutex Local\SteamEngineJob
 # while they work. Windows frees it when the process ends, also when it is killed. install.ps1 also
-# writes jobs\install.lock (Write-SteamInstallMarker) and removes it at its end: a lock file while the
+# writes jobs\install.lock (Write-SteamJobMarker) and removes it at its end: a lock file while the
 # mutex is free means the job was interrupted (report.ps1 then reports 'aborted').
 
-# The mutex when this process owns it now, or $null when another process holds it longer than
-# $TimeoutMs. Release it with Exit-SteamEngineJobLock.
-function Enter-SteamEngineJobLock([int]$TimeoutMs = 0) {
-    $m = New-Object System.Threading.Mutex($false, 'Local\SteamEngineJob')
+# The named mutex $Name when this process owns it now, or $null when another process holds it longer
+# than $TimeoutMs. One the last owner left without releasing it (stopped or killed) is ours now;
+# $Abandoned, when given, is set to $true then. Release it with Exit-SteamEngineMutex. Used for the
+# job lock, the single agent (Local\SteamEngineAgent) and the single library report
+# (Local\SteamEngineReport).
+function Enter-SteamEngineMutex([string]$Name, [int]$TimeoutMs = 0, [ref]$Abandoned) {
+    $m = New-Object System.Threading.Mutex($false, $Name)
     $owned = $false
     try {
         $owned = $m.WaitOne($TimeoutMs)
     } catch {
-        # Abandoned: the last owner ended without releasing it; it is ours now
         $e = $_.Exception
         if ($e -is [System.Threading.AbandonedMutexException] -or $e.InnerException -is [System.Threading.AbandonedMutexException]) {
             $owned = $true
+            if ($Abandoned) { $Abandoned.Value = $true }
         } else {
             $m.Dispose()
             throw
@@ -1476,21 +1588,28 @@ function Enter-SteamEngineJobLock([int]$TimeoutMs = 0) {
     return $null
 }
 
-function Exit-SteamEngineJobLock($Mutex) {
+function Exit-SteamEngineMutex($Mutex) {
     if ($null -eq $Mutex) { return }
     try { $Mutex.ReleaseMutex() } catch { }
     try { $Mutex.Dispose() } catch { }
 }
 
-# install.lock: the PID of the install job, its app IDs and its job ID from Home Assistant (ASCII, one
-# line each; the job ID may be empty)
-function Write-SteamInstallMarker([string]$Path, $AppIds, [string]$Job = '') {
+# The job lock (see above), or $null when another job holds it longer than $TimeoutMs
+function Enter-SteamEngineJobLock([int]$TimeoutMs = 0) {
+    return (Enter-SteamEngineMutex 'Local\SteamEngineJob' $TimeoutMs)
+}
+
+# The marker of a running job: its PID, its app IDs and its job ID from Home Assistant (ASCII, one
+# line each; the job ID may be empty). install.lock and install_last.txt of install.ps1, move.lock of
+# move.ps1.
+function Write-SteamJobMarker([string]$Path, $AppIds, [string]$Job = '') {
     [System.IO.File]::WriteAllText($Path, ("{0}`r`n{1}`r`n{2}`r`n" -f $PID, (@($AppIds) -join ','), $Job), [System.Text.Encoding]::ASCII)
 }
 
-# The install job named in install.lock: Pid, AppIds, Job, and Running = that process still runs. A PID
-# can be used again after a restart, so the process must be PowerShell and older than the file.
-function Read-SteamInstallMarker([string]$Path) {
+# The job named in a marker (Write-SteamJobMarker): Pid, AppIds, Job, and Running = that process still
+# runs. A PID can be used again after a restart, so the process must be PowerShell and older than the
+# file.
+function Read-SteamJobMarker([string]$Path) {
     $r = [pscustomobject]@{ Pid = 0; AppIds = @(); Job = ''; Running = $false }
     $text = Read-SharedTextFile $Path
     if (-not $text) { return $r }
@@ -1528,7 +1647,7 @@ function Unprotect-SteamEngineSecret([string]$Base64) {
 # mqtt_credentials.txt: "username=<user>" and "password_dpapi=<base64>" (see
 # Protect-SteamEngineSecret), written by Install-SteamEngine.ps1 (UTF-8). Problem says why the login
 # cannot be used, without any secret.
-function Get-MqttCredentials([string]$Path) {
+function Get-MqttCredentials([string]$Path = (Join-Path $SteamEngineDir 'mqtt_credentials.txt')) {
     $result = [ordered]@{ Username = ''; Password = ''; Problem = '' }
     $hint = 'enter it again with Install-SteamEngine.ps1 -Update -MqttLogin'
     # The setup replaces the file now and then: a read in that moment finds it missing or locked
@@ -1742,8 +1861,26 @@ function Publish-MqttRetained {
     }
 }
 
+# A job's end state: $Send (returns $true once it went out) is tried at once and again after each
+# of $PausesSeconds (about 50 s in all, the broker or the network may be back by then). $true when it
+# was sent. install.ps1 and move.ps1 keep an end that was not sent with Save-SteamPendingEnd.
+function Invoke-SteamEndRetry([scriptblock]$Send, [int[]]$PausesSeconds = @(5, 15, 30)) {
+    if (& $Send) { return $true }
+    foreach ($pause in $PausesSeconds) {
+        Start-Sleep -Seconds $pause
+        if (& $Send) { return $true }
+    }
+    return $false
+}
+
+# Keeps an end state that could not be sent in $Path, as the JSON it would have sent (UTF-8 without
+# BOM), for Send-SteamPendingEnd. Throws when it cannot be written.
+function Save-SteamPendingEnd([string]$Path, [string]$Json) {
+    [System.IO.File]::WriteAllText($Path, $Json, (New-Object System.Text.UTF8Encoding $false))
+}
+
 # The end state a job could not send (MQTT down), kept in $Path as the JSON it would have sent
-# (move.ps1: jobs\move_final.json): sent now on $Topic, retained, then the file is deleted. $true when
+# (install.ps1: jobs\install_final.json, move.ps1: jobs\move_final.json): sent now on $Topic, retained, then the file is deleted. $true when
 # it was sent, $false without a file. Throws when it cannot be sent; the file stays for a later try.
 function Send-SteamPendingEnd {
     param(
@@ -1932,7 +2069,7 @@ function Get-SteamEngineNames([string]$PcName = '') {
 # cannot be read, or the name gives no ID: which PC this is would be unknown, and running as the
 # unnamed PC could take over the jobs of another computer.
 function Get-SteamEnginePcName {
-    $f = Join-Path $env:LOCALAPPDATA 'SteamEngine\settings.psd1'
+    $f = Join-Path $SteamEngineDir 'settings.psd1'
     if (-not (Test-Path -LiteralPath $f)) { return '' }
     try {
         $d = Import-PowerShellDataFile -LiteralPath $f -ErrorAction Stop

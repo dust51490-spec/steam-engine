@@ -8,9 +8,7 @@
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).
 $ErrorActionPreference = 'Stop'
 
-$mqttClientId = ($env:COMPUTERNAME.ToLower() + '-steam-library')
 $seRoot = Join-Path $env:LOCALAPPDATA 'SteamEngine'
-$credFile = Join-Path $seRoot 'mqtt_credentials.txt'
 $logFile = Join-Path $PSScriptRoot 'report.log'
 # The folder of install.ps1 and uninstall.ps1 (their logs and install.lock)
 $jobsDir = Join-Path $seRoot 'jobs'
@@ -28,23 +26,17 @@ function Write-Log([string]$message) { Write-SteamEngineLog $logFile $message }
 if ($SteamEngineNamesProblem) { Write-Log "Stopped: $SteamEngineNamesProblem"; exit 1 }
 
 $mqttTopic = $SteamEngineTopic.Library
+$mqttClientId = Get-SteamEngineClientId 'library'
 
 # One report at a time: install.ps1 runs it at the end of a job, the agent on its timer and on HA's
 # command, often in the same second. Two at once added history entries twice and shared the MQTT
 # client IDs.
 # The second one waits here and then reads what the first one wrote. Released in the finally block
 # below; abandoned only when a report was stopped (the agent stops one that hangs).
-$reportMutex = New-Object System.Threading.Mutex($false, 'Local\SteamEngineReport')
-$owned = $false
-try {
-    $owned = $reportMutex.WaitOne(120000)
-} catch {
-    if ($_.Exception -is [System.Threading.AbandonedMutexException] -or $_.Exception.InnerException -is [System.Threading.AbandonedMutexException]) {
-        $owned = $true
-        Write-Log 'The last library report was stopped before its end.'
-    } else { throw }
-}
-if (-not $owned) {
+$reportAbandoned = $false
+$reportMutex = Enter-SteamEngineMutex 'Local\SteamEngineReport' 120000 ([ref]$reportAbandoned)
+if ($reportAbandoned) { Write-Log 'The last library report was stopped before its end.' }
+if (-not $reportMutex) {
     Write-Log 'Stopped: another library report still runs after 2 minutes.'
     exit 1
 }
@@ -100,16 +92,14 @@ try {
     $mqttPort = $seCfg.MqttPort
     if ($seCfg.ConfigProblem) { Write-Log "Warning: $($seCfg.ConfigProblem)." }
 
-    $mqttCreds = Get-MqttCredentials $credFile
-    if ([string]::IsNullOrWhiteSpace($mqttCreds.Username) -or [string]::IsNullOrWhiteSpace($mqttCreds.Password)) {
-        throw "MQTT login not usable: $($mqttCreds.Problem) ($credFile)"
-    }
+    $mqttCreds = Get-MqttCredentials
+    if ($mqttCreds.Problem) { throw "MQTT login not usable: $($mqttCreds.Problem)" }
 
     # An interrupted Steam job: install.lock is still there, but no job holds the job lock (the PC
     # was switched off in the middle of install.ps1, or it was stopped). HA would otherwise keep the
     # last (not retained) 'downloading' and report a stuck download. A job that could not send its
     # end state left it in install_final.json: that one is sent instead of 'aborted'.
-    $installLock = Join-Path $jobsDir 'install.lock'
+    $installLock = $SteamEngineInstallLock
     $finalFile = Join-Path $jobsDir 'install_final.json'
     if (Test-Path -LiteralPath $installLock) {
         # Held = a job runs (install.ps1 also starts this report while it holds the lock)
@@ -117,7 +107,7 @@ try {
         # Looked at again with the lock: a job that ended cleanly just now removed install.lock before
         # it freed the lock.
         if ($jobLock -and -not (Test-Path -LiteralPath $installLock)) {
-            Exit-SteamEngineJobLock $jobLock
+            Exit-SteamEngineMutex $jobLock
             $jobLock = $null
         }
         if ($jobLock) {
@@ -133,13 +123,13 @@ try {
                 if (-not $stateBytes) {
                     $stateBody = [ordered]@{ state = 'aborted' }
                     # The job ID from install.lock: Home Assistant knows which job ended
-                    $lockJob = (Read-SteamInstallMarker $installLock).Job
+                    $lockJob = (Read-SteamJobMarker $installLock).Job
                     if ($lockJob) { $stateBody['job'] = $lockJob }
                     $stateBody['reason'] = 'The job was interrupted (PC off or script stopped). Start it again.'
                     $stateBytes = [System.Text.Encoding]::UTF8.GetBytes(($stateBody | ConvertTo-Json -Compress))
                     $what = "state 'aborted' sent"
                 }
-                Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId ($env:COMPUTERNAME.ToLower() + '-steam-job-check') `
+                Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId (Get-SteamEngineClientId 'job-check') `
                     -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $SteamEngineTopic.Job -PayloadBytes $stateBytes -Qos 1 -Retain $true
                 Remove-Item -LiteralPath $finalFile -Force -ErrorAction SilentlyContinue
                 Remove-Item -LiteralPath $installLock -Force -ErrorAction SilentlyContinue
@@ -148,7 +138,7 @@ try {
             } catch {
                 Write-Log "Warning: check for an interrupted Steam job failed: $($_.Exception.Message)"
             } finally {
-                Exit-SteamEngineJobLock $jobLock
+                Exit-SteamEngineMutex $jobLock
             }
         }
     }
@@ -160,7 +150,7 @@ try {
         $jobLock = Enter-SteamEngineJobLock 0
         if ($jobLock) {
             try {
-                if (Send-SteamPendingEnd -Path $moveFinal -BrokerHost $mqttHost -Port $mqttPort -ClientId ($env:COMPUTERNAME.ToLower() + '-steam-move-check') `
+                if (Send-SteamPendingEnd -Path $moveFinal -BrokerHost $mqttHost -Port $mqttPort -ClientId (Get-SteamEngineClientId 'move-check') `
                         -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $SteamEngineTopic.Move) {
                     Write-SteamEngineLog (Join-Path $jobsDir 'move.log') 'End state of the last move sent late (report.ps1).'
                     Write-Log 'End state of the last move sent late.'
@@ -168,7 +158,7 @@ try {
             } catch {
                 Write-Log "Warning: end state of the last move not sent: $($_.Exception.Message)"
             } finally {
-                Exit-SteamEngineJobLock $jobLock
+                Exit-SteamEngineMutex $jobLock
             }
         }
     }
@@ -452,7 +442,6 @@ try {
     Write-Log "Stopped: $($_.Exception.Message)"
     $exitCode = 1
 } finally {
-    try { $reportMutex.ReleaseMutex() } catch { }
-    $reportMutex.Dispose()
+    Exit-SteamEngineMutex $reportMutex
 }
 exit $exitCode

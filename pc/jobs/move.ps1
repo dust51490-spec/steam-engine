@@ -24,8 +24,7 @@ $ErrorActionPreference = 'Stop'
 
 $seRoot        = Join-Path $env:LOCALAPPDATA 'SteamEngine'
 $logFile       = Join-Path $PSScriptRoot 'move.log'
-$installLock   = Join-Path $PSScriptRoot 'install.lock'
-# The PID and app ID of the running move (Write-SteamInstallMarker), removed at its end
+# The PID and app ID of the running move (Write-SteamJobMarker), removed at its end
 $moveLockFile  = Join-Path $PSScriptRoot 'move.lock'
 # What a move did from the switch on, until it is finished or taken back (see Resume-InterruptedMove):
 # one file per move, move_pending_<appid>_<UTC time of its switch>.json next to the jobs
@@ -36,18 +35,13 @@ $spaceTestFile = Join-Path $PSScriptRoot 'space_test_free_gb.txt'
 $robocopyLog   = Join-Path $PSScriptRoot 'move_robocopy.log'
 # The end state a move could not send (MQTT down): the next move.ps1 or report.ps1 sends it (retained)
 $finalFile     = Join-Path $PSScriptRoot 'move_final.json'
-$mqttClientId  = ($env:COMPUTERNAME.ToLower() + '-steam-move')
-$mqttCredFile  = Join-Path $seRoot 'mqtt_credentials.txt'
 # Waiting for the job lock while an uninstall or another move runs (an install job is answered at once)
 $jobLockWaitSec = 180
 # Progress on steam/move at most this often (also while Steam is closed or starting)
 $progressEverySec = 5
 # The copy is looked at this often (size of the staging folder, the game's state)
 $copyCheckSec = 5
-# The Steam client: asked to exit within this time, then waited for this much longer
-$steamExitSec     = 90
-$steamExitMoreSec = 60
-# A pause after the client exited (it lets go of its files) and before it is started again
+# A pause before the client is started again (Stop-SteamClient waits as long after it exited)
 $settleSec = 3
 # After the start: Steam must load the target library within $loadSec (it may update itself first),
 # then show the game installed within $acceptSec
@@ -124,7 +118,8 @@ function Send-MoveProgress([string]$Phase, [switch]$Force) {
     [void](Send-MoveState $body)
 }
 
-# The end state, tried for about 20 s (the result is retained, a later reconnect of HA still gets it).
+# The end state, tried for about a minute (Invoke-SteamEndRetry; retained, a later reconnect of HA
+# still gets it).
 # Not sent: kept in move_final.json as it would have gone out, marked late (it never answers a newer
 # move command), for the next move.ps1 or report.ps1 (Home Assistant knows an end it had by started,
 # state, reason_code and updated)
@@ -135,13 +130,10 @@ function Send-MoveEnd($Result) {
         if ($Result.Contains($k)) { $body[$k] = $Result[$k] }
     }
     $body['updated'] = Format-SteamEngineUtc ([DateTime]::UtcNow)
-    foreach ($pause in @(0, 5, 15)) {
-        if ($pause) { Start-Sleep -Seconds $pause }
-        if (Send-MoveState $body) { return }
-    }
+    if (Invoke-SteamEndRetry { Send-MoveState $body }) { return }
     $body['late'] = $true
     try {
-        [System.IO.File]::WriteAllText($finalFile, (ConvertTo-Json -InputObject $body -Compress -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+        Save-SteamPendingEnd $finalFile (ConvertTo-Json -InputObject $body -Compress -Depth 5)
         Write-Log "End state '$($body['state'])' not sent, kept for later ($finalFile)."
     } catch {
         Write-Log "Warning: end state '$($body['state'])' neither sent nor kept: $($_.Exception.Message)"
@@ -290,11 +282,7 @@ function Close-SteamForMove {
         Write-Log 'Stopping the Steam client.'
         # Set before asking: the client is started again at the end, also when it exits late
         $m.SteamStopped = $true
-        if (-not (Stop-SteamClient $steamExitSec)) {
-            Write-Log "The Steam client did not exit within $steamExitSec s, waiting $steamExitMoreSec s more."
-            if (-not (Wait-SteamClientExit $steamExitMoreSec)) { Stop-Move 'steam_did_not_exit' "the Steam client did not exit within $($steamExitSec + $steamExitMoreSec) s" }
-        }
-        Start-Sleep -Seconds $settleSec
+        if (-not (Stop-SteamClient)) { Stop-Move 'steam_did_not_exit' 'the Steam client did not exit within 150 s' }
     } else {
         Write-Log 'The Steam client is not running; it is started after the move to check it.'
     }
@@ -949,11 +937,10 @@ function Resume-MoveFromJournal($m, [string]$Phase) {
         $running = Get-SteamRunningAppId
         if ($running -ne 0) { return (& $pending 'game_running' "a game runs (appid=$running), the Steam client cannot be closed") }
         Write-Log 'Stopping the Steam client to take the interrupted move back.'
-        if (-not (Stop-SteamClient $steamExitSec) -and -not (Wait-SteamClientExit $steamExitMoreSec)) {
+        if (-not (Stop-SteamClient)) {
             return (& $pending 'steam_did_not_exit' 'the Steam client did not exit')
         }
         $stopped = $true
-        Start-Sleep -Seconds $settleSec
     }
     $notes = @()
     $undo = $false
@@ -984,7 +971,7 @@ function Resume-MoveFromJournal($m, [string]$Phase) {
         foreach ($p in @($m.StageGame, $m.StageWorkshop)) { if (-not (Remove-SteamMoveFolder $p)) { $notes += "$p not fully deleted" } }
     }
     if ($stopped) {
-        try { if (Start-SteamClient -WaitExitSec 60) { Write-Log 'Steam client started again.' } } catch { Write-Log "Warning: the Steam client could not be started again: $($_.Exception.Message)" }
+        Write-Log (Restart-SteamClientAfterJob)
     }
     if ($Phase -eq 'switch' -and ($undo -or $notes.Count -eq 0)) {
         # The game is in the source again; a rest at the target goes later (phase 'undo')
@@ -1022,7 +1009,7 @@ function Undo-Move {
         # The client must be closed: it would see the game twice, and it writes its libraries back
         Write-Log 'Stopping the Steam client to take the move back.'
         $m.SteamStopped = $true
-        if (-not (Stop-SteamClient $steamExitSec) -and -not (Wait-SteamClientExit $steamExitMoreSec)) {
+        if (-not (Stop-SteamClient)) {
             # Steam runs with the game in the target: the move counts after all (Invoke-Move deletes
             # the source) only when Steam loaded the target library (its log said so; a new library
             # also kept every library from before) and shows the game installed there now. The
@@ -1049,7 +1036,6 @@ function Undo-Move {
             Write-Log "Warning: the Steam client did not exit, nothing taken back: $where."
             return "; the Steam client did not exit, nothing taken back: $where"
         }
-        Start-Sleep -Seconds $settleSec
     }
     $sourceBack = $true
     try {
@@ -1143,12 +1129,7 @@ function Invoke-Move {
     } finally {
         if ($script:mv -and $script:mv.SteamStopped) {
             # Also when it exited only late: the Steam client must not stay closed
-            try {
-                if (Start-SteamClient -WaitExitSec 60) { Write-Log 'Steam client started again.' }
-                else { Write-Log 'Warning: the Steam client did not exit, it keeps running.' }
-            } catch {
-                Write-Log "Warning: the Steam client could not be started again: $($_.Exception.Message)"
-            }
+            Write-Log (Restart-SteamClientAfterJob)
             $script:mv.SteamStopped = $false
         }
     }
@@ -1168,11 +1149,12 @@ try {
 }
 if ($SteamEngineNamesProblem) { Write-Log "Stopped: $SteamEngineNamesProblem"; exit 1 }
 $script:mqttTopic = $SteamEngineTopic.Move
+$mqttClientId = Get-SteamEngineClientId 'move'
 $seCfg = Get-SteamEngineConfig
 $script:mqttHost = $seCfg.MqttHost
 $script:mqttPort = $seCfg.MqttPort
 $script:started = Format-SteamEngineUtc ([DateTime]::UtcNow)
-$script:mqttCreds = Get-MqttCredentials $mqttCredFile
+$script:mqttCreds = Get-MqttCredentials
 if ($script:mqttCreds.Problem) {
     Write-Log "Warning: progress and result cannot go to HA, MQTT login not usable: $($script:mqttCreds.Problem)"
 } else {
@@ -1186,14 +1168,14 @@ if ($Recover) {
     if (-not $jobLock) { Write-Log 'Interrupted move not looked at: another Steam job runs (the next move does it).'; exit 1 }
     $exitCode = 1
     try {
-        Write-SteamInstallMarker $moveLockFile @()
+        Write-SteamJobMarker $moveLockFile @()
         Send-PendingMoveEnd
         if (-not (Resume-InterruptedMove)) { $exitCode = 0 }
     } catch {
         Write-Log "ERROR: the interrupted move could not be looked at: $($_.Exception.Message)"
     } finally {
         try { [System.IO.File]::Delete($moveLockFile) } catch { }
-        Exit-SteamEngineJobLock $jobLock
+        Exit-SteamEngineMutex $jobLock
     }
     exit $exitCode
 }
@@ -1209,7 +1191,7 @@ if ($seCfg.ConfigProblem) { Write-Log "Warning: $($seCfg.ConfigProblem)." }
 
 $jobLock = Enter-SteamEngineJobLock 0
 if (-not $jobLock) {
-    $holder = Read-SteamInstallMarker $installLock
+    $holder = Read-SteamJobMarker $SteamEngineInstallLock
     $why = $null
     if ($holder.Running) {
         $why = "an install job runs (PID $($holder.Pid))"
@@ -1228,7 +1210,7 @@ if (-not $jobLock) {
 $exitCode = 1
 try {
     # The agent reports steam_moving while this file names a running move.ps1
-    try { Write-SteamInstallMarker $moveLockFile @($AppId) } catch { Write-Log "Warning: $moveLockFile not written: $($_.Exception.Message)" }
+    try { Write-SteamJobMarker $moveLockFile @($AppId) } catch { Write-Log "Warning: $moveLockFile not written: $($_.Exception.Message)" }
     # An end an earlier move could not send goes out before this move's messages
     Send-PendingMoveEnd
     # Moves cut off earlier come first; one in phase 'switch' that cannot be finished or taken back yet
@@ -1248,6 +1230,6 @@ try {
     Send-MoveEnd ([ordered]@{ State = 'error'; reason_code = 'unexpected_error'; reason = $_.Exception.Message; warning = $null })
 } finally {
     try { [System.IO.File]::Delete($moveLockFile) } catch { }
-    Exit-SteamEngineJobLock $jobLock
+    Exit-SteamEngineMutex $jobLock
 }
 exit $exitCode

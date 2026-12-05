@@ -1118,8 +1118,9 @@ and says why in `agent\steam-agent.log` (the setup shows it at its end). When yo
 above).
 
 A plugin script may dot-source `%LOCALAPPDATA%\SteamEngine\mqtt_publish.ps1` to use the settings
-(`Get-SteamEngineConfig`), the MQTT login (`Get-MqttCredentials`), `Publish-MqttRetained`, a log that
-never throws (`Write-SteamEngineLog <file> <text>`) and the other helpers there. That file defines
+(`Get-SteamEngineConfig`), the MQTT login (`Get-MqttCredentials`, without a path Steam Engine's own),
+`Publish-MqttRetained`, a log that never throws (`Write-SteamEngineLog <file> <text>`) and the other
+helpers there. That file defines
 only names with `Steam` or `Mqtt` in them (plus `Get-AcfValue`, `Read-FileTail`,
 `Read-SharedTextFile`), so a plugin should not use such names for its own functions.
 

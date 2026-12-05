@@ -9,10 +9,7 @@ param([Parameter(Mandatory = $true)][string]$AppId)
 $ErrorActionPreference = 'Stop'
 
 $logFile      = Join-Path $PSScriptRoot 'uninstall.log'
-$installLock  = Join-Path $PSScriptRoot 'install.lock'
-$mqttClientId = ($env:COMPUTERNAME.ToLower() + '-steam-uninstall')
 $seRoot = Join-Path $env:LOCALAPPDATA 'SteamEngine'
-$mqttCredFile = Join-Path $seRoot 'mqtt_credentials.txt'
 # Waiting for the job lock while another uninstall runs (an install job is answered at once)
 $jobLockWaitSec = 180
 
@@ -24,6 +21,7 @@ try {
     exit 1
 }
 $mqttTopic = $SteamEngineTopic.Uninstall
+$mqttClientId = Get-SteamEngineClientId 'uninstall'
 $seCfg    = Get-SteamEngineConfig
 $mqttHost = $seCfg.MqttHost
 $mqttPort = $seCfg.MqttPort
@@ -33,7 +31,7 @@ if ($SteamEngineNamesProblem) { Write-Log "Stopped: $SteamEngineNamesProblem"; e
 
 function Send-Result($result, $name, $reason, $freeGb) {
     try {
-        $creds = Get-MqttCredentials $mqttCredFile
+        $creds = Get-MqttCredentials
         if ($creds.Problem) {
             Write-Log "Warning: could not report the result to HA, MQTT login not usable: $($creds.Problem)"
             return
@@ -70,7 +68,7 @@ if ($seCfg.ConfigProblem) { Write-Log "Warning: $($seCfg.ConfigProblem)." }
 
 $jobLock = Enter-SteamEngineJobLock 0
 if (-not $jobLock) {
-    $holder = Read-SteamInstallMarker $installLock
+    $holder = Read-SteamJobMarker $SteamEngineInstallLock
     if ($holder.Running) { Stop-With 'job_running' $null "install job, PID $($holder.Pid)" }
     Write-Log 'Waiting for another uninstall to end.'
     $jobLock = Enter-SteamEngineJobLock ($jobLockWaitSec * 1000)
@@ -117,7 +115,7 @@ try {
     # Steam works on the game right now (download, check, its own uninstall)
     if (($flags -band ($SteamAppState.Active -bor $SteamAppState.Uninstalling)) -ne 0) { Stop-With 'steam_busy' $name "StateFlags=$flags" }
     # installdir comes from the manifest; only a plain folder name may be deleted
-    if ([string]::IsNullOrWhiteSpace($installDir) -or $installDir -match '[\\/:]' -or $installDir -match '^\.+$') {
+    if (-not (Test-SteamPlainFolderName $installDir)) {
         Stop-With 'unexpected_folder' $name "'$installDir'"
     }
     $apps    = [System.IO.Path]::Combine($libRoot, 'steamapps')
@@ -138,11 +136,7 @@ try {
     if (Test-SteamClientRunning) {
         Write-Log 'Stopping the Steam client.'
         $steamStopped = $true
-        if (-not (Stop-SteamClient 90)) {
-            Write-Log 'The Steam client did not exit within 90 s, waiting 60 s more.'
-            if (-not (Wait-SteamClientExit 60)) { Stop-With 'steam_did_not_exit' $name 'within 150 s' }
-        }
-        Start-Sleep -Seconds 3
+        if (-not (Stop-SteamClient)) { Stop-With 'steam_did_not_exit' $name 'within 150 s' }
     }
     # Nothing may have started from the folder or taken it meanwhile (with Steam closed its manifests
     # stay as they are)
@@ -184,18 +178,8 @@ try {
     Write-Log "ERROR: appid=$AppId - unexpected_error ($msg)"
     Send-Result 'error' $name 'unexpected_error' $null
 } finally {
-    if ($steamStopped) {
-        # Also when it exited only late: the Steam client must not stay closed
-        try {
-            if (Start-SteamClient -WaitExitSec 60) {
-                Write-Log 'Steam client started again.'
-            } else {
-                Write-Log 'Warning: the Steam client did not exit, it keeps running.'
-            }
-        } catch {
-            Write-Log "Warning: the Steam client could not be started again: $($_.Exception.Message)"
-        }
-    }
-    Exit-SteamEngineJobLock $jobLock
+    # Also when it exited only late: the Steam client must not stay closed
+    if ($steamStopped) { Write-Log (Restart-SteamClientAfterJob) }
+    Exit-SteamEngineMutex $jobLock
 }
 exit $exitCode

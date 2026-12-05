@@ -11,9 +11,7 @@
 $ErrorActionPreference = 'Stop'
 
 $seRoot          = Join-Path $env:LOCALAPPDATA 'SteamEngine'
-$credFile        = Join-Path $seRoot 'mqtt_credentials.txt'
 $logFile         = Join-Path $PSScriptRoot 'steam-agent.log'
-$reportScript    = Join-Path $seRoot 'library\report.ps1'
 $installScript   = Join-Path $seRoot 'jobs\install.ps1'
 $uninstallScript = Join-Path $seRoot 'jobs\uninstall.ps1'
 $moveScript      = Join-Path $seRoot 'jobs\move.ps1'
@@ -24,10 +22,9 @@ $moveLockFile    = Join-Path $seRoot 'jobs\move.lock'
 $moveJournalDir  = Join-Path $seRoot 'jobs'
 $intervalSec     = 20
 # Library report: a minute after the agent's start, then every 30 minutes; one still running after
-# 5 minutes hangs and is stopped (checked every round)
+# $SteamEngineReportMaxSec hangs and is stopped (checked every round)
 $reportFirstSec  = 60
 $reportEverySec  = 1800
-$reportMaxSec    = 300
 # Plugins: a local file next to the agent, not in the repository, e.g.
 # @{ Commands = @{ my_backup = 'C:\Scripts\backup.ps1' }
 #    Busy     = @{ my_backup = @{ Processes = @('robocopy'); AfterSec = 60 } } }
@@ -66,20 +63,6 @@ function Write-Log([string]$message) {
     try { [System.IO.File]::AppendAllText($logFile, ([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) + '  ' + $message + "`r`n")) } catch { }
 }
 
-# One instance per user
-$mutex = New-Object System.Threading.Mutex($false, 'Local\SteamAgentHA')
-$owned = $false
-try {
-    $owned = $mutex.WaitOne(0)
-} catch {
-    # Abandoned: the last agent was stopped without releasing it; it is ours now
-    $e = $_.Exception
-    $owned = ($e -is [System.Threading.AbandonedMutexException] -or $e.InnerException -is [System.Threading.AbandonedMutexException])
-    if (-not $owned) { Write-Log "Stopped: single-instance check failed: $($e.Message)"; exit 1 }
-}
-if (-not $owned) { exit 0 }
-
-Write-Log "Start (PID $PID)."
 try {
     . (Join-Path $seRoot 'mqtt_publish.ps1')
     if ($SteamEngineNamesProblem) { throw $SteamEngineNamesProblem }
@@ -112,7 +95,17 @@ public static class SteamAgentInput {
 # From here on with rotation (mqtt_publish.ps1); never throws
 function Write-Log([string]$message) { Write-SteamEngineLog $logFile $message }
 
-$mqttClientId   = ($env:COMPUTERNAME.ToLowerInvariant() + '-steam-agent')
+# One instance per user; a second one ends quietly
+try {
+    $mutex = Enter-SteamEngineMutex 'Local\SteamEngineAgent'
+} catch {
+    Write-Log "Stopped: single-instance check failed: $($_.Exception.Message)"
+    exit 1
+}
+if (-not $mutex) { exit 0 }
+Write-Log "Start (PID $PID)."
+
+$mqttClientId   = Get-SteamEngineClientId 'agent'
 $stateTopic     = $SteamEngineTopic.AgentState
 $statusTopic    = $SteamEngineTopic.AgentStatus
 $commandTopic   = $SteamEngineTopic.AgentCommand
@@ -144,59 +137,8 @@ function Write-LogProblem([string]$key, [string]$message, [string]$fixedText = '
 # of removed plugins are cleared. Declared: the discovery topics of all names in the file, also of
 # entries left out (a typo must not delete an entity together with its label "PC busy").
 function Get-Plugins {
-    $result = @{ Commands = @{}; Busy = @{}; Readable = $true; Declared = @() }
-    if (-not (Test-Path -LiteralPath $pluginsFile)) { return $result }
-    try {
-        $p = Import-PowerShellDataFile -LiteralPath $pluginsFile
-    } catch {
-        Write-Log "Warning: plugin file not readable, no plugins: $($_.Exception.Message)"
-        $result.Readable = $false
-        return $result
-    }
-    foreach ($section in @('Commands', 'Busy')) {
-        $entries = $p[$section]
-        if ($null -eq $entries) { continue }
-        if ($entries -isnot [System.Collections.IDictionary]) {
-            Write-Log "Warning: plugins.psd1: $section is not a table @{ ... }, left out."
-            continue
-        }
-        $kind = if ($section -eq 'Commands') { 'command' } else { 'busy' }
-        foreach ($key in @($entries.Keys)) {
-            $name = "$key"
-            $result.Declared += Get-SteamEnginePluginTopic $kind $name
-            # The name goes into topics, entity IDs and templates: no '-', ' ' or other characters
-            if ($name -cnotmatch '^[A-Za-z0-9_]+$') {
-                Write-Log "Warning: plugins.psd1: $section name '$name' may only contain A-Z, a-z, 0-9 and _, left out."
-                continue
-            }
-            $value = $entries[$key]
-            if ($kind -eq 'command') {
-                if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)) {
-                    Write-Log "Warning: plugins.psd1: command '$name' needs the path of a script, left out."
-                    continue
-                }
-                if (-not (Test-Path -LiteralPath $value)) { Write-Log "Warning: plugins.psd1: the script of command '$name' does not exist (yet): $value" }
-                $result.Commands[$name] = $value
-                continue
-            }
-            if ($value -isnot [System.Collections.IDictionary]) {
-                Write-Log "Warning: plugins.psd1: busy entry '$name' is not a table @{ Processes = @(...) }, left out."
-                continue
-            }
-            # Process names as Get-Process takes them: without '.exe'
-            $procs = @(@($value['Processes']) | Where-Object { $_ -is [string] -and $_.Trim() } | ForEach-Object { $_.Trim() -replace '\.exe$', '' })
-            if ($procs.Count -eq 0) {
-                Write-Log "Warning: plugins.psd1: busy entry '$name' has no Processes, left out."
-                continue
-            }
-            $after = 0
-            if ($null -ne $value['AfterSec'] -and -not [int]::TryParse("$($value['AfterSec'])", [ref]$after)) {
-                Write-Log "Warning: plugins.psd1: AfterSec of busy entry '$name' is no number, 0 used."
-                $after = 0
-            }
-            $result.Busy[$name] = @{ Processes = $procs; AfterSec = [math]::Max(0, $after) }
-        }
-    }
+    $result = Read-SteamEnginePlugins $pluginsFile
+    foreach ($line in $result.Problems) { Write-Log "Warning: $line" }
     return $result
 }
 
@@ -462,7 +404,7 @@ function Get-SteamState($scan, $reg) {
         steam_downloading  = if ($scan.Downloading.Count -gt 0) { 'ON' } else { 'OFF' }
         downloading_appids = @($scan.Downloading)
         # A move job runs (copying, Steam closed, deleting the source): the shutdown waits for it
-        steam_moving       = if ((Read-SteamInstallMarker $moveLockFile).Running) { 'ON' } else { 'OFF' }
+        steam_moving       = if ((Read-SteamJobMarker $moveLockFile).Running) { 'ON' } else { 'OFF' }
         game_running       = if ($runningAppId -ne 0) { 'ON' } else { 'OFF' }
         game_appid         = $runningAppId
         # Most free space of all drives with a library
@@ -632,10 +574,10 @@ function Start-Script([string]$path, [string]$arguments) {
         -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $path + '"' + $arguments)
 }
 
-# Stops a report that runs longer than $reportMaxSec (it hangs); called every round
+# Stops a report that runs longer than $SteamEngineReportMaxSec (it hangs); called every round
 function Stop-HungReport {
-    if ($script:reportProc -and -not $script:reportProc.HasExited -and ([datetime]::UtcNow - $script:reportStarted).TotalSeconds -ge $reportMaxSec) {
-        Write-Log "Library report still running after $reportMaxSec s, stopped."
+    if ($script:reportProc -and -not $script:reportProc.HasExited -and ([datetime]::UtcNow - $script:reportStarted).TotalSeconds -ge $SteamEngineReportMaxSec) {
+        Write-Log "Library report still running after $SteamEngineReportMaxSec s, stopped."
         try { $script:reportProc.Kill(); [void]$script:reportProc.WaitForExit(5000) } catch { }
     }
 }
@@ -647,15 +589,11 @@ function Start-Report {
     if ($script:reportProc -and -not $script:reportProc.HasExited) { return 'running' }
     $script:reportStarted = [datetime]::UtcNow
     $script:nextReport = $script:reportStarted.AddSeconds($reportEverySec)
-    if (-not (Test-Path -LiteralPath $reportScript)) {
-        # powershell.exe would start and end at once without a trace
-        $script:reportProc = $null
-        Write-Log "Warning: library report not started, $reportScript is missing."
-        return 'failed'
-    }
     try {
-        $script:reportProc = Start-Script $reportScript ''
-        return 'started'
+        $script:reportProc = Start-SteamEngineReport
+        if ($script:reportProc) { return 'started' }
+        Write-Log 'Warning: library report not started, library\report.ps1 is missing.'
+        return 'failed'
     } catch {
         $script:reportProc = $null
         Write-Log "Warning: library report not started: $($_.Exception.Message)"
@@ -966,9 +904,9 @@ function Wait-Commands([int]$seconds) {
 # --- Main loop -----------------------------------------------------------------------------------
 
 try {
-    $creds = Get-MqttCredentials $credFile
-    if ([string]::IsNullOrWhiteSpace($creds.Username) -or [string]::IsNullOrWhiteSpace($creds.Password)) {
-        Write-Log "Stopped: MQTT login not usable: $($creds.Problem) ($credFile)."
+    $creds = Get-MqttCredentials
+    if ($creds.Problem) {
+        Write-Log "Stopped: MQTT login not usable: $($creds.Problem)."
         exit 1
     }
     if ($seCfg.ConfigProblem) { Write-Log "Warning: $($seCfg.ConfigProblem)." }
@@ -1102,5 +1040,5 @@ try {
         try { Send-MqttText $statusTopic 'offline' $true; Write-MqttPacket 0xE0 ([byte[]]@()) } catch { }
         Close-Mqtt
     }
-    try { $mutex.ReleaseMutex() } catch { }
+    Exit-SteamEngineMutex $mutex
 }

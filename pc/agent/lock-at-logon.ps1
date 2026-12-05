@@ -57,7 +57,7 @@ $readNote = {
     while ($true) {
         try {
             $bytes = Get-MqttRetainedMessage -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort `
-                -ClientId ($env:COMPUTERNAME.ToLowerInvariant() + '-steam-lock') -Username $cred.Username `
+                -ClientId (Get-SteamEngineClientId 'lock') -Username $cred.Username `
                 -Password $cred.Password -Topic $SteamEngineTopic.LaunchPending -TimeoutMs ([int][math]::Max(500, $WaitMs - 200 - $clock.ElapsedMilliseconds))
             break
         } catch {
@@ -119,9 +119,9 @@ if ($noteAppId -match '^[0-9]+$') {
     try {
         . (Join-Path (Split-Path $PSScriptRoot -Parent) 'mqtt_publish.ps1')
         $cfg = Get-SteamEngineConfig
-        $cred = Get-MqttCredentials (Join-Path (Split-Path $PSScriptRoot -Parent) 'mqtt_credentials.txt')
+        $cred = Get-MqttCredentials
         Publish-MqttRetained -BrokerHost $cfg.MqttHost -Port $cfg.MqttPort `
-            -ClientId ($env:COMPUTERNAME.ToLowerInvariant() + '-steam-lock') -Username $cred.Username `
+            -ClientId (Get-SteamEngineClientId 'lock') -Username $cred.Username `
             -Password $cred.Password -Topic $SteamEngineTopic.LaunchPending -PayloadBytes ([byte[]]@()) -TimeoutMs 5000
     } catch {
         Write-Log "Game start note not cleared: $($_.Exception.Message)"

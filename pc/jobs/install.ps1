@@ -21,8 +21,7 @@ $logFile       = Join-Path $PSScriptRoot 'install.log'
 $lockFile      = Join-Path $PSScriptRoot 'install.lock'
 # The end state of a job that could not be sent (MQTT down); report.ps1 sends it later
 $finalFile     = Join-Path $PSScriptRoot 'install_final.json'
-$reportScript  = Join-Path $seRoot 'library\report.ps1'
-# Test switch: this file next to the script pretends free space in GB (Get-TestFreeGb, PROTOCOL.md)
+# Test switch: this file next to the script pretends free space in GB (Get-SteamTestFreeGb, PROTOCOL.md)
 $spaceTestFile = Join-Path $PSScriptRoot 'space_test_free_gb.txt'
 # Reserve for the space check: 10 % of the game size, at least 5 GB (Get-SteamSpaceReserve)
 # Manifests a job could not take back (see Add-PendingCleanup)
@@ -31,8 +30,6 @@ $pendingCleanupFile = Join-Path $PSScriptRoot 'pending_manifest_cleanup.txt'
 # the job lock: a copy of this script that waited sees by its time which games were handled meanwhile
 $lastJobFile = Join-Path $PSScriptRoot 'install_last.txt'
 
-$mqttClientId       = ($env:COMPUTERNAME.ToLower() + '-steam-job')
-$mqttCredFile       = Join-Path $seRoot 'mqtt_credentials.txt'
 $mqttRetainedStates = @('done', 'done_with_errors')
 
 # No sign of the game in the Steam log within this time = Steam will not install it (not owned,
@@ -54,8 +51,6 @@ $clientProgressBytes = 32MB
 # without this limit (see the main part). Looked at again every $jobLockStepSec seconds.
 $jobLockWaitSec = 600
 $jobLockStepSec = 5
-# The library report at the end of a job; one that runs longer hangs and is stopped
-$reportMaxSec = 300
 
 try {
     . (Join-Path $seRoot 'mqtt_publish.ps1')
@@ -69,6 +64,7 @@ function Write-Log([string]$message) { Write-SteamEngineLog $logFile $message }
 if ($SteamEngineNamesProblem) { Write-Log "Stopped: $SteamEngineNamesProblem"; exit 1 }
 
 $mqttJobTopic = $SteamEngineTopic.Job
+$mqttClientId = Get-SteamEngineClientId 'job'
 
 $seCfg              = Get-SteamEngineConfig
 $mqttHost           = $seCfg.MqttHost
@@ -79,8 +75,8 @@ $script:newGameLibrary = $null
 $script:newGameLibraryProblem = ''
 $steamClientConnLog = [System.IO.Path]::Combine($seCfg.SteamRoot, 'logs', 'connection_log.txt')
 $steamContentLog    = [System.IO.Path]::Combine($seCfg.SteamRoot, 'logs', 'content_log.txt')
-$mqttCreds = Get-MqttCredentials $mqttCredFile
-$mqttReady = -not ([string]::IsNullOrWhiteSpace($mqttCreds.Username) -or [string]::IsNullOrWhiteSpace($mqttCreds.Password))
+$mqttCreds = Get-MqttCredentials
+$mqttReady = -not $mqttCreds.Problem
 # StateFlags of a manifest written for a first install: Steam starts the download right away
 $newManifestFlags = $SteamAppState.UpdateRequired -bor $SteamAppState.UpdateStarted
 
@@ -111,19 +107,17 @@ function Send-JobState([string]$state, $attrs) {
     }
 }
 
-# The end of the job (done or done_with_errors), tried for about a minute. If MQTT stays down, the state
-# is kept in install_final.json and install.lock stays, so report.ps1 sends it later.
+# The end of the job (done or done_with_errors), tried for about a minute (Invoke-SteamEndRetry). If
+# MQTT stays down, the state is kept in install_final.json and install.lock stays, so report.ps1 sends
+# it later.
 $script:jobEnded = $false
 $script:endPending = $false
 function Send-JobEnd([string]$state, $result) {
     $script:jobEnded = $true
     if (-not $mqttReady) { return }
-    foreach ($pause in @(0, 5, 15, 30)) {
-        if ($pause) { Start-Sleep -Seconds $pause }
-        if (Send-JobState $state $result) { return }
-    }
+    if (Invoke-SteamEndRetry { Send-JobState $state $result }) { return }
     try {
-        [System.IO.File]::WriteAllText($finalFile, (ConvertTo-JobStateJson $state $result), (New-Object System.Text.UTF8Encoding $false))
+        Save-SteamPendingEnd $finalFile (ConvertTo-JobStateJson $state $result)
         $script:endPending = $true
         Write-Log "End state '$state' not sent, kept for report.ps1 ($finalFile)."
     } catch {
@@ -131,15 +125,16 @@ function Send-JobEnd([string]$state, $result) {
     }
 }
 
-# Sends the end state the last job could not send (install_final.json), then forgets it
+# Sends the end state the last job could not send (install_final.json), then forgets it even when it
+# cannot be sent now: this job's own states follow, and report.ps1 must not take that old end for
+# this job's
 function Send-PendingEnd {
-    $text = Read-SharedTextFile $finalFile
-    if ($text -and $mqttReady) {
+    if ($mqttReady) {
         try {
-            Publish-MqttRetained -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
-                -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $mqttJobTopic `
-                -PayloadBytes ([System.Text.Encoding]::UTF8.GetBytes($text.Trim())) -Qos 1 -Retain $true
-            Write-Log 'End state of the last job sent late.'
+            if (Send-SteamPendingEnd -Path $finalFile -BrokerHost $mqttHost -Port $mqttPort -ClientId $mqttClientId `
+                    -Username $mqttCreds.Username -Password $mqttCreds.Password -Topic $mqttJobTopic) {
+                Write-Log 'End state of the last job sent late.'
+            }
         } catch {
             Write-Log "Warning: end state of the last job not sent: $($_.Exception.Message)"
         }
@@ -226,10 +221,6 @@ function Get-AcfNumber($manifestPath, $key) {
     return $null
 }
 
-function Get-AppStateFlags($manifestPath) {
-    return (Get-AcfNumber $manifestPath 'StateFlags')
-}
-
 function Get-InstalledSize($manifestPath) {
     $v = Get-AcfNumber $manifestPath 'SizeOnDisk'
     if ($null -eq $v) { return [int64]0 }
@@ -300,16 +291,6 @@ function Get-InstalledDepots($manifestPath) {
     return @()
 }
 
-function Test-DriveReady($path) {
-    # A library on a drive that is not there (USB disk unplugged): DriveInfo would only give $null
-    try { return ([System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($path))).IsReady } catch { return $false }
-}
-
-# The test value of space_test_free_gb.txt for the drive of $root, or $null (Get-SteamTestFreeGb)
-function Get-TestFreeGb($root) { return (Get-SteamTestFreeGb $spaceTestFile $root) }
-
-function Get-FreeBytes($root) { return (Get-SteamFreeBytes $spaceTestFile $root) }
-
 function ConvertTo-Hashtable($o) {
     # JSON objects from Invoke-RestMethod to hashtables (Get-DepotSize expects the VDF shape)
     if ($null -eq $o) { return $null }
@@ -353,7 +334,7 @@ function Stop-SteamClientForJob {
     # $true when the client is not running (any more)
     if (-not (Test-SteamClientRunning)) { return $true }
     $script:steamStoppedByJob = $true
-    return (Stop-SteamClient 90)
+    return (Stop-SteamClient)
 }
 
 function Start-SteamClientForJob {
@@ -386,11 +367,6 @@ function Wait-SteamLoggedOn($since, $timeoutSec) {
         }
     }
     return $false
-}
-
-function Read-NewLogLines($path, [ref]$offset) {
-    # Complete lines appended to a Steam log since $offset (Read-SteamLogLines in mqtt_publish.ps1)
-    return (Read-SteamLogLines $path $offset)
 }
 
 function Get-SteamIo {
@@ -442,7 +418,7 @@ function Remove-ClientManifest($manifestPath, $appId) {
     # Steam keeps a known manifest in memory and writes it again on exit, so a running client is
     # closed first and started again; one that does not run stays closed.
     # Returns $true when removed; otherwise the next job removes it.
-    $flags = Get-AppStateFlags $manifestPath
+    $flags = Get-AcfNumber $manifestPath 'StateFlags'
     if ($null -eq $flags -or ($flags -band $SteamAppState.FullyInstalled) -ne 0) { return $true }
     if (-not (Test-SteamClientRunning)) {
         Remove-ManifestFiles $manifestPath $appId
@@ -474,11 +450,11 @@ function Clear-PendingManifests {
     if ($null -eq $text) { return }
     $entries = @($text -split "`r?`n" | Where-Object { $_ -match '^\d+\|' })
     # Entries on a drive that is not there now stay for a later job
-    $keep = @($entries | Where-Object { -not (Test-DriveReady ($_ -split '\|', 2)[1]) })
+    $keep = @($entries | Where-Object { -not (Test-SteamDriveReady ($_ -split '\|', 2)[1]) })
     $todo = @($entries | Where-Object {
         $parts = $_ -split '\|', 2
-        (Test-DriveReady $parts[1]) -and
-            (Get-AppStateFlags $parts[1]) -eq $newManifestFlags -and -not (Get-AcfNumber $parts[1] 'BytesToDownload') -and
+        (Test-SteamDriveReady $parts[1]) -and
+            (Get-AcfNumber $parts[1] 'StateFlags') -eq $newManifestFlags -and -not (Get-AcfNumber $parts[1] 'BytesToDownload') -and
             -not (Test-Path -LiteralPath ([System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($parts[1]), 'downloading', $parts[0])))
     })
     if ($todo.Count -eq 0) {
@@ -689,7 +665,7 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
     $sizeOnDisk = Get-InstalledSize $manifestPath
     $appPattern = '(?i)appid ' + $appId + '\b'
     # Steam is on it already (e.g. started the update by itself after the client start): no start timeout
-    $flagsNow = Get-AppStateFlags $manifestPath
+    $flagsNow = Get-AcfNumber $manifestPath 'StateFlags'
     if ($wasInstalled -and $null -ne $flagsNow -and ($flagsNow -band $SteamAppState.Active) -ne 0) { $activity = $true }
     $idleMinutes = [int]($clientIdleTimeout / 60)
 
@@ -705,7 +681,7 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
             if ($noSteamSinceUtc) { $noSteamSinceUtc += $gap }
             Write-Log ("appid={0}: no round for {1:N0} minutes (the PC slept?), the time limits leave that time out." -f $appId, $gap.TotalMinutes)
         }
-        foreach ($line in (Read-NewLogLines $steamContentLog ([ref]$logOffset))) {
+        foreach ($line in (Read-SteamLogLines $steamContentLog ([ref]$logOffset))) {
             if ($line -notmatch $appPattern) { continue }
             $activity = $true
             # No progress while an error waits for Steam's retry: its failing retries log lines too
@@ -786,7 +762,7 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
 
         # Backstop for a missed end line: the manifest says installed, nothing pending, and updated since the start
         if (-not $finished -and $activity) {
-            $f = Get-AppStateFlags $manifestPath
+            $f = Get-AcfNumber $manifestPath 'StateFlags'
             $updatedAt = Get-AcfNumber $manifestPath 'LastUpdated'
             if ($null -ne $f -and ($f -band $SteamAppState.FullyInstalled) -ne 0 -and ($f -band $SteamAppState.UpdateRequired) -eq 0 -and
                 ($f -band ($SteamAppState.Active -bor $SteamAppState.Queued)) -eq 0 -and $updatedAt -ge $triggerUnix) {
@@ -796,10 +772,10 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
         }
 
         if ($finished) {
-            $flags = Get-AppStateFlags $manifestPath
+            $flags = Get-AcfNumber $manifestPath 'StateFlags'
             for ($w = 0; $w -lt 6 -and ($null -eq $flags -or ($flags -band $SteamAppState.FullyInstalled) -eq 0); $w++) {
                 Start-Sleep -Seconds 5
-                $flags = Get-AppStateFlags $manifestPath
+                $flags = Get-AcfNumber $manifestPath 'StateFlags'
             }
             if ($null -ne $flags -and ($flags -band $SteamAppState.FullyInstalled) -ne 0 -and ($flags -band $SteamAppState.UpdateRequired) -eq 0) {
                 return @{ Result = 'ok'; Reason = ''; Code = '' }
@@ -931,7 +907,7 @@ function Install-Game([string]$appId) {
         if ($script:targets.ContainsKey($appId)) { Write-Log "appid=$appId is installed in $gameLibrary, the target drive $($script:targets[$appId]) is ignored." }
         # A first install Steam has not finished yet (held for a game, cut off, sent again) still
         # counts as new: Steam never had the game fully installed
-        $flagsBefore = Get-AppStateFlags $manifestPath
+        $flagsBefore = Get-AcfNumber $manifestPath 'StateFlags'
         if ($null -ne $flagsBefore -and ($flagsBefore -band $SteamAppState.FullyInstalled) -eq 0) { $script:gameIsNew = $true }
     } elseif ($script:targets.ContainsKey($appId)) {
         # A first install to the drive chosen in HA: the library there by the rule of the drives list
@@ -939,7 +915,7 @@ function Install-Game([string]$appId) {
         # new one, <letter>\SteamLibrary (Invoke-ClientInstall). The libraries are read again for
         # every game, so the next game of the job to that drive finds the library the first one added.
         $letter = $script:targets[$appId]
-        if (-not (Test-DriveReady ($letter + '\'))) {
+        if (-not (Test-SteamDriveReady ($letter + '\'))) {
             Complete-Game $appId 'failed' "the target drive $letter is not available" 'drive_unavailable'
             return
         }
@@ -979,7 +955,7 @@ function Install-Game([string]$appId) {
             return
         }
         $gameLibrary = $script:newGameLibrary
-        if (-not (Test-DriveReady $gameLibrary)) {
+        if (-not (Test-SteamDriveReady $gameLibrary)) {
             Complete-Game $appId 'failed' "the drive of the library $gameLibrary is not available" 'drive_unavailable'
             return
         }
@@ -994,7 +970,7 @@ function Install-Game([string]$appId) {
 
     # Steam works on the game right now: leave it to Steam. Paused or queued alone is no reason,
     # steam://validate starts it at once.
-    $flags = Get-AppStateFlags $manifestPath
+    $flags = Get-AcfNumber $manifestPath 'StateFlags'
     if ($null -ne $flags -and ($flags -band $SteamAppState.Active) -ne 0) {
         Complete-Game $appId 'skipped' 'the Steam client is handling this game already' 'steam_busy' -detail "StateFlags=$flags"
         return
@@ -1025,7 +1001,7 @@ function Install-Game([string]$appId) {
         Complete-Game $appId 'failed' 'install folder unknown' 'install_folder_unknown' -detail 'no app info from api.steamcmd.net'
         return
     }
-    if (-not (Test-DriveReady $gameLibrary)) {
+    if (-not (Test-SteamDriveReady $gameLibrary)) {
         Complete-Game $appId 'failed' "the drive of the library $gameLibrary is not available" 'drive_unavailable'
         return
     }
@@ -1048,8 +1024,8 @@ function Install-Game([string]$appId) {
             $missing = [math]::Max([int64]0, $total - (Get-InstalledSize $manifestPath))
             $reserve = Get-SteamSpaceReserve $total
             $neededBytes = $missing + $reserve
-            $freeBytes = Get-FreeBytes $gameLibrary
-            $test = if ($null -ne (Get-TestFreeGb $gameLibrary)) { ' (TEST VALUE from space_test_free_gb.txt)' } else { '' }
+            $freeBytes = Get-SteamFreeBytes $spaceTestFile $gameLibrary
+            $test = if ($null -ne (Get-SteamTestFreeGb $spaceTestFile $gameLibrary)) { ' (TEST VALUE from space_test_free_gb.txt)' } else { '' }
             # Upper case like the drives list and the games' drive (report.ps1), so HA can compare them
             $drive = Get-SteamDriveLetter $gameLibrary
             $neededGb = [math]::Round($neededBytes / 1GB, 1)
@@ -1078,15 +1054,12 @@ function Invoke-LibraryReport {
     # The library changed: HA sees the new builds with the end of the job, not only with the agent's
     # next report. Once per job, in its own process with a time limit (a hanging report would hold
     # this job and its lock).
-    if (-not (Test-Path -LiteralPath $reportScript)) { return }
     try {
-        $p = Start-Process powershell.exe -NoNewWindow -PassThru `
-            -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $reportScript + '"')
-        # keeps the exit code readable after the end (Windows PowerShell 5.1)
-        $null = $p.Handle
-        if (-not $p.WaitForExit($reportMaxSec * 1000)) {
+        $p = Start-SteamEngineReport
+        if (-not $p) { return }
+        if (-not $p.WaitForExit($SteamEngineReportMaxSec * 1000)) {
             try { $p.Kill() } catch { }
-            Write-Log "Warning: library report still running after $reportMaxSec s, stopped."
+            Write-Log "Warning: library report still running after $SteamEngineReportMaxSec s, stopped."
         } elseif ($p.ExitCode -ne 0) {
             Write-Log "Warning: library report ended with exit code $($p.ExitCode) (see report.log)."
         } else {
@@ -1105,7 +1078,7 @@ function Get-OpenAppIds($ids, $holder) {
     $last = $null
     try {
         if ([System.IO.File]::Exists($lastJobFile) -and [System.IO.File]::GetLastWriteTimeUtc($lastJobFile) -ge $script:processStartUtc) {
-            $last = Read-SteamInstallMarker $lastJobFile
+            $last = Read-SteamJobMarker $lastJobFile
         }
     } catch { }
     return @($ids | Where-Object {
@@ -1115,7 +1088,7 @@ function Get-OpenAppIds($ids, $holder) {
 
 # Records the games of a job that ended (also one that gave up waiting), see Get-OpenAppIds
 function Save-LastJob($ids) {
-    try { Write-SteamInstallMarker $lastJobFile $ids } catch { Write-Log "Warning: install_last.txt not written: $($_.Exception.Message)" }
+    try { Write-SteamJobMarker $lastJobFile $ids } catch { Write-Log "Warning: install_last.txt not written: $($_.Exception.Message)" }
 }
 
 # The games of the command text '<appid>[@<letter>],...': AppIds (in order, each once) and Targets
@@ -1150,7 +1123,7 @@ if ($JobId -cnotmatch '^[a-z0-9]{0,16}$') {
     $JobId = ''
 }
 if (-not $mqttReady) {
-    Write-Log "Warning: no state messages, MQTT login not usable: $($mqttCreds.Problem) ($mqttCredFile)."
+    Write-Log "Warning: no state messages, MQTT login not usable: $($mqttCreds.Problem)."
 }
 if ($seCfg.ConfigProblem) {
     Write-Log "Warning: $($seCfg.ConfigProblem)."
@@ -1168,7 +1141,7 @@ $jobLock = Enter-SteamEngineJobLock 0
 $waitedSec = 0
 $waitLogged = $false
 while (-not $jobLock) {
-    $holder = Read-SteamInstallMarker $lockFile
+    $holder = Read-SteamJobMarker $lockFile
     $open = @(Get-OpenAppIds $appIds $holder)
     if ($open.Count -eq 0) {
         # HA sent the command again (it did not see the job start): nothing to do
@@ -1195,11 +1168,11 @@ while (-not $jobLock) {
     $jobLock = Enter-SteamEngineJobLock ($jobLockStepSec * 1000)
 }
 # Also when the lock came at once: a job that ended just before may have had some of the games
-$holder = Read-SteamInstallMarker $lockFile
+$holder = Read-SteamJobMarker $lockFile
 $open = @(Get-OpenAppIds $appIds $holder)
 if ($open.Count -eq 0) {
     Write-Log "Skipped: the job that just ended had these games ($($appIds -join ', '))."
-    Exit-SteamEngineJobLock $jobLock
+    Exit-SteamEngineMutex $jobLock
     exit 0
 }
 if ($open.Count -lt $appIds.Count) {
@@ -1216,7 +1189,7 @@ try {
         Send-PendingEnd
     }
     # The job ID too: report.ps1 names the job in 'aborted' when this job is interrupted
-    Write-SteamInstallMarker $lockFile $appIds $JobId
+    Write-SteamJobMarker $lockFile $appIds $JobId
     Write-Log "Accepted: $($appIds.Count) game(s) ($(@($appIds | ForEach-Object { if ($script:targets.ContainsKey($_)) { "$_ to $($script:targets[$_])" } else { $_ } }) -join ', '))$(if ($JobId) { ", job $JobId" })."
     [void](Send-JobState 'started' ([ordered]@{ appids = $appIds; count = $appIds.Count }))
     Resolve-NewGameLibrary
@@ -1256,21 +1229,11 @@ try {
         Send-JobEnd 'done_with_errors' $result
     }
     # A client this job shut down is started again, also when it exits only now
-    if ($script:steamStoppedByJob) {
-        try {
-            if (Start-SteamClient -WaitExitSec 60) {
-                Write-Log 'Steam client started again (it was shut down by this job).'
-            } else {
-                Write-Log 'Warning: the Steam client this job shut down did not exit, it keeps running.'
-            }
-        } catch {
-            Write-Log "Warning: the Steam client could not be started again: $($_.Exception.Message)"
-        }
-    }
+    if ($script:steamStoppedByJob) { Write-Log (Restart-SteamClientAfterJob) }
     # Before the job lock is free: a copy of this script that waited for it leaves these games
     Save-LastJob $appIds
     # With an unsent end state the lock file stays: report.ps1 sends the state later
     if (-not $script:endPending) { Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue }
-    Exit-SteamEngineJobLock $jobLock
+    Exit-SteamEngineMutex $jobLock
 }
 exit $exitCode
