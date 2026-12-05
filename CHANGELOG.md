@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 – 2026-12-05
+
+### For PC sides (agents on other systems)
+
+What an agent that speaks [PROTOCOL.md](PROTOCOL.md) on its own (not the Windows PC side of this
+repository) has to follow for 1.1.1:
+
+- **Changed, needed:** the uninstall result on `steam/uninstall` is
+  `{appid, name, state, reason_code, reason, free_gb}` instead of
+  `{appid, name, result, reason, free_gb}`: `state` is `ok` or `error` (was `result`), `reason_code`
+  is the code (was `reason`), `reason` is now an English detail for the log (or `null`), and
+  `free_gb` is `null` on `error`. The integration reads only the new form: a result in the old one
+  counts as a failed uninstall (`unexpected_error`), also when the game is gone.
+- New, optional: `space_reserve` (`{share, min_gb}`) in `steam/agent/state`, the reserve of the
+  agent's space check. Without it the integration and the card make no space estimates.
+- New, optional: `mount` in each entry of `drives` for a PC without drive letters: the drive is then
+  shown and given by that path, its letter stays the ID in every message (see *Drives* in
+  PROTOCOL.md).
+- Documented, unchanged: the agent's timing Home Assistant relies on (a round of 20 s, `telemetry`
+  each round, `state` at the latest every 300 s; a silent agent is reported after 10 and 30
+  minutes), `steam/setup/test`, and the meaning of `source` `ha` in the update history (a game a
+  Steam Engine job finished within 20 minutes).
+- Recommended: an uninstall of the PC side clears the retained `steam/agent/config` and
+  `steam/launch_pending`.
 
 ### Changes
 
@@ -81,7 +104,7 @@
   letter works as before. The events `steam_engine_moved` and `steam_engine_job_done` (its `no_space`
   items) name such a drive in `from_name` / `drive_name` next to its ID. Two drives whose mount
   points end alike stay apart on push buttons (`…/a/games`, `…/b/games`). Nothing changes for a
-  Windows PC.
+  Windows PC. Contributed by [rc0923](https://github.com/rc0923) (#2).
 
 ## 1.1.0 – 2026-12-04
 

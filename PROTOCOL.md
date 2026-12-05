@@ -105,6 +105,11 @@ the agent is online: after a restart of HA that is all it knows until the next `
   over several disks too; such a volume gets a value only when all its disks agree, else `null`.
   They are read (CIM, read only) together with the drives without a library, and again as soon as
   a drive letter comes or goes. A failing query gives `null`.
+- `mount` (optional, only from a PC without drive letters, e.g. a Linux PC side): where the drive is
+  mounted (`"/mnt/games"`, an absolute path). Home Assistant then names the drive by it wherever a
+  person reads or gives one (the card, the pushes, the settings, the field `drive` of the actions
+  `install` and `move`, `from_name`/`drive_name` in the move's attributes and events); `drive`
+  stays the drive's ID in every message and command. The Windows agent never sends it.
 
 The sensor `library_free` has `drives` and `space_reserve` as its attributes (`drives` an empty list
 when a state has none).
