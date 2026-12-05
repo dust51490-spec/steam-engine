@@ -22,6 +22,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later
 
 from .issues import ISSUE_AGENT_MISSING, set_issue
+from . import protocol
 from .pc import AGENT_ENTITIES, UNNAMED, PcNames
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,11 +32,10 @@ RELOAD_DELAY = timedelta(seconds=10)
 
 PLATFORM = "mqtt"
 
-# field: (unique_id, default entity ID) of the unnamed PC (pc.py). The domain is the one of the default entity ID. The default entity ID is the
+# Unique ID and default entity ID of each agent entity: PcNames.agent_entity (pc.py). The domain is the one of the default entity ID. The default entity ID is the
 # default_entity_id of the discovery config; it only applies to a newly created entity, an existing
 # one keeps its entity ID. The agent's other discovery entities (free space, restart and lock buttons,
 # plugin buttons and busy sensors) follow the same rules; the integration does not read them.
-UNIQUE_IDS: dict[str, tuple[str, str]] = {field: UNNAMED.agent_entity(field) for field in AGENT_ENTITIES}
 
 
 def _unique_ids(names: PcNames) -> dict[str, tuple[str, str]]:
@@ -90,8 +90,8 @@ def resolve_agent_entities(hass: HomeAssistant, names: PcNames = UNNAMED) -> tup
 
 @callback
 def optional_agent_entity(hass: HomeAssistant, field: str, names: PcNames = UNNAMED) -> str:
-    """Entity ID of an optional agent entity (OPTIONAL_AGENT_ENTITIES): the registry's, else the
-    default one."""
+    """Entity ID of an optional agent entity (OPTIONAL_AGENT_ENTITIES or CARD_AGENT_ENTITIES): the
+    registry's, else the default one."""
     unique_id, default_entity_id = names.agent_entity(field)
     domain = default_entity_id.split(".", 1)[0]
     return er.async_get(hass).async_get_entity_id(domain, PLATFORM, unique_id) or default_entity_id
@@ -163,7 +163,7 @@ def library_games(hass: HomeAssistant, agent: AgentEntities) -> list[dict[str, A
     games = state.attributes.get("games") if state is not None else None
     if not isinstance(games, list):
         return None
-    return [g for g in games if isinstance(g, dict) and str(g.get("appid") or "").isdigit()]
+    return [g for g in games if isinstance(g, dict) and protocol.valid_appid(str(g.get("appid") or ""))]
 
 
 async def async_send_agent_command(hass: HomeAssistant, payload: str, names: PcNames = UNNAMED) -> None:

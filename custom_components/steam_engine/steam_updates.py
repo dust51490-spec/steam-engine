@@ -106,7 +106,7 @@ class SteamUpdates(Part):
         self.outdated: list[dict[str, Any]] = []
         self.last_answer: datetime | None = None
         self.running: bool = False
-        # Installed depots per game from the PC (DEPOTS_TOPIC); empty until the PC sent its first
+        # Installed depots per game from the PC (depots_topic); empty until the PC sent its first
         # list, then only the build IDs are compared
         self._depots: dict[str, dict[str, str]] = {}
         # Set once the retained depot list had its chance to arrive (or there is none)
@@ -343,7 +343,7 @@ class SteamUpdates(Part):
                 answered += 1
                 self.last_answer = dt_util.utcnow()
                 build, manifests = public
-                # depots the PC reports as installed (report.ps1, DEPOTS_TOPIC), each with its manifest
+                # depots the PC reports as installed (report.ps1, depots_topic), each with its manifest
                 # ID; only depots with a public manifest count
                 depots = self._depots.get(appid, {})
                 changed = [d for d, gid in depots.items() if manifests.get(d) and manifests[d] != gid]

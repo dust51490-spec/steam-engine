@@ -46,7 +46,6 @@ from custom_components.steam_engine.const import (
     ENTITY_STREAM_START,
     ENTITY_STREAM_STOP,
     ENTITY_WOKEN_BY_AUTOMATION,
-    LAUNCH_PENDING_TOPIC,
     SECTION_NOTIFY,
     SECTION_PC,
     SECTION_STREAMING,
@@ -54,6 +53,7 @@ from custom_components.steam_engine.const import (
     STOP_SHUTDOWN,
     STOP_TV,
 )
+from custom_components.steam_engine.pc import UNNAMED
 
 from .test_launch_note import (  # noqa: F401 (short_waits and setup_entry are fixtures)
     GAME_RUNNING,
@@ -119,7 +119,7 @@ class TvRecorder(Recorder):
         result = []
         for kind, data in self.events:
             if kind == "mqtt":
-                if data["topic"] == LAUNCH_PENDING_TOPIC:
+                if data["topic"] == UNNAMED.launch_pending_topic:
                     result.append("note" if data["payload"] else "clear")
                 elif str(data["payload"]).startswith("launch:"):
                     result.append(str(data["payload"]))

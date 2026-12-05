@@ -60,7 +60,6 @@ export const TEXTS = {
   en: {
     card_name: 'Steam Engine',
     card_description: 'Steam games on your PC: running game, job, updates, installed and owned games.',
-    section_status: 'Status',
     section_pc: 'PC',
     section_updates: 'Updates',
     section_installed: 'Installed',
@@ -72,8 +71,6 @@ export const TEXTS = {
     pc_shutting_down: 'PC is shutting down …',
     pc_restarting: 'PC is restarting …',
     pc_off: 'PC off',
-    state_on: 'on',
-    state_off: 'off',
     agent_online: 'agent online',
     agent_offline: 'agent offline',
     pc_wake: 'Switch the PC on',
@@ -354,7 +351,6 @@ export const TEXTS = {
   de: {
     card_name: 'Steam Engine',
     card_description: 'Steam-Spiele auf dem PC: laufendes Spiel, Auftrag, Updates, installierte und gekaufte Spiele.',
-    section_status: 'Status',
     section_pc: 'PC',
     section_updates: 'Updates',
     section_installed: 'Installiert',
@@ -366,8 +362,6 @@ export const TEXTS = {
     pc_shutting_down: 'PC fährt herunter …',
     pc_restarting: 'PC startet neu …',
     pc_off: 'PC aus',
-    state_on: 'an',
-    state_off: 'aus',
     agent_online: 'Agent online',
     agent_offline: 'Agent offline',
     pc_wake: 'PC einschalten',
@@ -742,15 +736,15 @@ export function formatSize(mb, locale) {
   return `${numberFormat(locale, 1).format(value / 1024)} GB`;
 }
 
-/** The answer of steam_engine/game_size as the card keeps it: { size_mb, download_mb }, each a
- * positive number or null (unknown). */
+/** The answer of steam_engine/game_size as the card keeps it: { size_mb }, a positive number or
+ * null (unknown). */
 export function gameSizeEntry(result) {
   const mb = (value) => {
     const n = Number(value);
     return value !== null && value !== undefined && Number.isFinite(n) && n > 0 ? n : null;
   };
   const r = result && typeof result === 'object' ? result : {};
-  return { size_mb: mb(r.size_mb), download_mb: mb(r.download_mb) };
+  return { size_mb: mb(r.size_mb) };
 }
 
 /** The install size right of a game's name: an ellipsis while it is asked (entry
@@ -1161,16 +1155,14 @@ function hasState(state) {
   return !!state && !NOT_A_STATE.includes(String(state.state));
 }
 
-/** A drive letter as the PC sends it ("F:", "f"), written "F:"; '' when there is none (an older
- * PC sends no drive per game). */
+/** A drive letter as the PC sends it ("F:", "f"), written "F:"; '' when there is none. */
 export function driveOf(value) {
   const text = typeof value === 'string' ? value.trim() : '';
   return /^[A-Za-z]:?$/.test(text) ? `${text[0].toUpperCase()}:` : '';
 }
 
 /** Installed games from the agent's library sensor, sorted by name; null while the PC never reported.
- * workshop_mb: the size of the game's workshop content (0 without, or from an older PC); a move
- * copies it along. */
+ * workshop_mb: the size of the game's workshop content (0 without); a move copies it along. */
 export function libraryGames(state) {
   const games = attrs(state).games;
   if (!Array.isArray(games)) return null;
@@ -1452,7 +1444,7 @@ export function freeSpace(state) {
 }
 
 /** The used space of an installed game with its drive, e.g. "31 GB on F:"; the size alone while
- * the drive is unknown (an older PC), the drive alone without a size. */
+ * the drive is unknown, the drive alone without a size. */
 export function sizeOnDrive(lang, locale, game) {
   const size = formatSize(game && game.size_mb, locale);
   const drive = game ? driveOf(game.drive) : '';
@@ -1461,8 +1453,8 @@ export function sizeOnDrive(lang, locale, game) {
 }
 
 /** The installed games per drive letter (lower case, as freeSpace's letter), each list sorted by
- * size, the largest first. null while the library is unknown or no game names its drive (an older
- * PC): then the tab Space lists no games. */
+ * size, the largest first. null while the library is unknown or no game names its drive: then the
+ * tab Space lists no games. */
 export function gamesByDrive(library) {
   if (!Array.isArray(library) || !library.some((g) => g && driveOf(g.drive))) return null;
   const map = new Map();
@@ -1536,7 +1528,7 @@ function allDrives(m) {
 }
 
 /** The drives an installed game may be moved to: those of driveChoices but its own (also a single
- * one); [] when its drive is not known (an older PC) or not there. */
+ * one); [] when its drive is not known or not there. */
 export function moveChoices(m, game) {
   const own = game ? driveOf(game.drive) : '';
   if (!own || game.unavailable) return [];
@@ -1898,17 +1890,13 @@ export function pcConfirm(lang, action, m) {
   };
 }
 
-/** The status lines of the PC section as [label, value], in this order: Steam running, Steam
- * busy, last input, network, safe to shut down, planned auto off, active hours, busy plugin. A line whose data
- * is not known (sensor missing, unknown or unavailable, e.g. while the agent is offline) is left
- * out. Whether the agent is online stays in the section's first line. */
-export function pcFacts(lang, m, locale, now = new Date()) {
-  return pcFactItems(lang, m, locale, now).map((f) => [f.label, f.value]);
-}
-
-/** The same status lines as pcFacts, each as { key, label, value, warn }: key names the line
- * (steam, steam_busy, last_input, network, safe, off_at, active_hours, plugin) for a style that shows an icon
- * per line; warn marks what keeps the PC from shutting down (not safe, a busy plugin). */
+/** The status lines of the PC section, in this order: Steam running, Steam busy, last input, network,
+ * safe to shut down, planned auto off, active hours, busy plugin. A line whose data is not known
+ * (sensor missing, unknown or unavailable, e.g. while the agent is offline) is left out. Whether the
+ * agent is online stays in the section's first line. Each line is { key, label, value, warn }: key
+ * names the line (steam, steam_busy, last_input, network, safe, off_at, active_hours, plugin) for a
+ * style that shows an icon per line; warn marks what keeps the PC from shutting down (not safe, a
+ * busy plugin). */
 export function pcFactItems(lang, m, locale, now = new Date()) {
   const facts = [];
   const add = (key, labelKey, value, warn = false) => facts.push({ key, label: t(lang, labelKey), value, warn });
@@ -2890,7 +2878,6 @@ dialog {
   box-shadow: 0 8px 16px -2px rgba(0, 0, 0, 0.25), 0 3px 6px -1px rgba(0, 0, 0, 0.15);
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
-dialog.fallback[open] { position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 10; }
 .dimg { position: relative; aspect-ratio: 460 / 215; background: var(--se-surface-2); }
 .dimg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .dimg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, var(--se-card) 100%); }
@@ -3431,10 +3418,7 @@ const TILES = {
     // the agent's first message)
     if (!m.free) return hint(t(lang, m.pcOn ? 'free_unknown' : 'free_pc_off'));
     const note = m.pcOn ? '' : hint(t(lang, 'free_last_known'));
-    // Without a drive with a library (an old agent): the most free space alone, then any other drives
-    const total = m.free.drives.length ? '' : `<div class="tile drive"><div class="trow">${bubble('neutral', 'mdi:harddisk')}
-        <div class="info"><div class="p">${escapeHtml(t(lang, 'free_most', { free: formatGb(m.free.free, locale) }))}</div></div></div></div>`;
-    return note + total + driveRows(lang, locale, m.free, m.library).map((row) => {
+    return note + driveRows(lang, locale, m.free, m.library).map((row) => {
       const title = row.path && row.path !== row.label ? ` title="${escapeHtml(row.path)}"` : '';
       const label = `${escapeHtml(row.label)}${row.usb ? usbBadge(lang) : ''}${row.default ? defaultStar(lang) : ''}`;
       // A drive without a library: muted, the hint instead of the use (it holds no games)
@@ -3606,11 +3590,9 @@ dialog.sheet {
   border-radius: 28px 28px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 dialog.sheet[open] { animation: sheet-in 220ms ease-out; }
-dialog.sheet.fallback[open] { position: fixed; inset: auto 0 0 0; margin: 0; z-index: 9; }
 @keyframes sheet-in { from { transform: translateY(32px); opacity: 0; } }
 @media (min-width: 600px) {
   dialog.sheet { width: min(480px, calc(100vw - 32px)); margin: auto; border-radius: 28px; }
-  dialog.sheet.fallback[open] { inset: 0; margin: auto; height: fit-content; }
   .grab { display: none; }
 }
 .sh { position: relative; padding: 0 16px 18px; display: flex; flex-direction: column; }
@@ -4155,7 +4137,7 @@ function defineElements() {
       if (!conn || !this._ids || !this.isConnected || conn === this._imagesConn) return;
       this._disconnectImages();
       this._imagesConn = conn;
-      if (typeof conn.addEventListener === 'function') conn.addEventListener('ready', this._onReady);
+      conn.addEventListener('ready', this._onReady);
       this._subscribeImages();
     }
 
@@ -4208,7 +4190,7 @@ function defineElements() {
 
     _disconnectImages() {
       const conn = this._imagesConn;
-      if (conn && typeof conn.removeEventListener === 'function') conn.removeEventListener('ready', this._onReady);
+      if (conn) conn.removeEventListener('ready', this._onReady);
       if (this._imagesSub) dropSubscription(this._imagesSub.unsub);
       this._imagesSub = null;
       this._imagesConn = null;
@@ -4566,14 +4548,9 @@ function defineElements() {
       this._lastSheet = '';
       this._renderSheet();
       if (!this._sheet) return; // the game is gone already
-      if (typeof sheet.showModal === 'function') {
-        if (sheet.open) sheet.close();
-        this._sheet = request; // close() above may have cleared it
-        sheet.showModal();
-      } else {
-        sheet.classList.add('fallback');
-        sheet.setAttribute('open', '');
-      }
+      if (sheet.open) sheet.close();
+      this._sheet = request; // close() above may have cleared it
+      sheet.showModal();
       // The close button first: Enter right after the tap must not start or uninstall anything
       const close = sheet.querySelector('[data-action="sheet_close"]');
       if (close) close.focus();
@@ -4612,14 +4589,7 @@ function defineElements() {
 
     _closeSheet() {
       const sheet = this._sheetDialog();
-      if (sheet && sheet.hasAttribute('open')) {
-        if (typeof sheet.close === 'function' && sheet.open) {
-          sheet.close();
-        } else {
-          sheet.removeAttribute('open');
-          sheet.dispatchEvent(new Event('close'));
-        }
-      }
+      if (sheet && sheet.open) sheet.close();
       this._sheetClosed();
     }
 
@@ -4903,14 +4873,9 @@ function defineElements() {
       const content = this._confirmContent(request);
       request.warnings = dialogWarnings(content);
       dialog.innerHTML = this._renderer.dialog(this._view(), content);
-      if (typeof dialog.showModal === 'function') {
-        // A dialog left open without being modal (its card was detached meanwhile) is reopened modal
-        if (dialog.open) dialog.close();
-        dialog.showModal();
-      } else {
-        dialog.classList.add('fallback');
-        dialog.setAttribute('open', '');
-      }
+      // A dialog left open without being modal (its card was detached meanwhile) is reopened modal
+      if (dialog.open) dialog.close();
+      dialog.showModal();
       const cancel = dialog.querySelector('[data-dialog="cancel"]');
       if (cancel) cancel.focus();
     }
@@ -4927,8 +4892,7 @@ function defineElements() {
       // The drive picked in an install dialog that offered a choice ('' without one)
       const picked = dialog.querySelector('input[name="drive"]:checked');
       const drive = picked ? picked.value : '';
-      if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-      else dialog.removeAttribute('open');
+      if (dialog.open) dialog.close();
       this._confirm = null;
       if (!confirmed || !request) return;
       if (request.fromSheet) {
@@ -5101,8 +5065,8 @@ function defineElements() {
   }
 
   // The editor: title, style, game images, actions while the PC is off and, with several PCs, the
-  // card's PC. sections stays a YAML option. Uses ha-form when
-  // the frontend has it, plain inputs otherwise.
+  // card's PC. sections stays a YAML option. Uses Home
+  // Assistant's ha-form.
   const EDITOR_FIELDS = ['title', 'style', 'show_images', 'actions_when_pc_off', 'pc'];
 
   class SteamEngineCardEditor extends HTMLElement {
@@ -5170,63 +5134,37 @@ function defineElements() {
       const lang = languageOf(this._hass);
       const data = this._data();
       const choices = this._pcChoices();
-      if (typeof customElements !== 'undefined' && customElements.get('ha-form')) {
-        if (!this._form) {
-          this.shadowRoot.innerHTML = '';
-          this._form = document.createElement('ha-form');
-          this._form.addEventListener('value-changed', (ev) => this._changed(ev.detail && ev.detail.value));
-          this.shadowRoot.appendChild(this._form);
+      // The editor waits for Home Assistant's form element (it is loaded with the first card editor)
+      if (!customElements.get('ha-form')) {
+        if (!this._waiting) {
+          this._waiting = true;
+          customElements.whenDefined('ha-form').then(() => this._render());
         }
-        this._form.hass = this._hass;
-        this._form.schema = [
-          { name: 'title', selector: { text: {} } },
-          {
-            name: 'style',
-            selector: {
-              select: { mode: 'dropdown', options: STYLES.map((value) => ({ value, label: t(lang, `style_${value}`) })) },
-            },
-          },
-          { name: 'show_images', selector: { boolean: {} } },
-          { name: 'actions_when_pc_off', selector: { boolean: {} } },
-          ...(choices.length
-            ? [{ name: 'pc', selector: { select: { mode: 'dropdown', options: choices.map((value) => ({ value, label: value })) } } }]
-            : []),
-        ];
-        this._form.computeLabel = (field) => t(languageOf(this._hass), `editor_${field.name}`);
-        this._form.data = data;
         return;
       }
-      if (!this._waiting && typeof customElements !== 'undefined') {
-        this._waiting = true;
-        customElements.whenDefined('ha-form').then(() => this._render());
+      if (!this._form) {
+        this.shadowRoot.innerHTML = '';
+        this._form = document.createElement('ha-form');
+        this._form.addEventListener('value-changed', (ev) => this._changed(ev.detail && ev.detail.value));
+        this.shadowRoot.appendChild(this._form);
       }
-      this.shadowRoot.innerHTML = `
-        <style>
-          label { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--primary-text-color); }
-          input[type="text"], select { flex: 1; min-height: 36px; font: inherit; padding: 4px 8px; }
-          input[type="checkbox"] { width: 20px; height: 20px; }
-        </style>
-        <label>${escapeHtml(t(lang, 'editor_title'))}
-          <input type="text" name="title" value="${escapeHtml(data.title)}"></label>
-        <label>${escapeHtml(t(lang, 'editor_style'))}
-          <select name="style">${STYLES.map((value) => `<option value="${value}"${value === data.style ? ' selected' : ''}>
-            ${escapeHtml(t(lang, `style_${value}`))}</option>`).join('')}</select></label>
-        <label><input type="checkbox" name="show_images"${data.show_images ? ' checked' : ''}>
-          ${escapeHtml(t(lang, 'editor_show_images'))}</label>
-        <label><input type="checkbox" name="actions_when_pc_off"${data.actions_when_pc_off ? ' checked' : ''}>
-          ${escapeHtml(t(lang, 'editor_actions_when_pc_off'))}</label>${choices.length ? `
-        <label>${escapeHtml(t(lang, 'editor_pc'))}
-          <select name="pc">${choices.map((value) => `<option value="${escapeHtml(value)}"${value === data.pc ? ' selected' : ''}>
-            ${escapeHtml(value)}</option>`).join('')}</select></label>` : ''}`;
-      this.shadowRoot.querySelectorAll('input, select').forEach((input) => {
-        input.addEventListener('change', () => {
-          const value = {};
-          this.shadowRoot.querySelectorAll('input, select').forEach((i) => {
-            value[i.name] = i.type === 'checkbox' ? i.checked : i.value;
-          });
-          this._changed(value);
-        });
-      });
+      this._form.hass = this._hass;
+      this._form.schema = [
+        { name: 'title', selector: { text: {} } },
+        {
+          name: 'style',
+          selector: {
+            select: { mode: 'dropdown', options: STYLES.map((value) => ({ value, label: t(lang, `style_${value}`) })) },
+          },
+        },
+        { name: 'show_images', selector: { boolean: {} } },
+        { name: 'actions_when_pc_off', selector: { boolean: {} } },
+        ...(choices.length
+          ? [{ name: 'pc', selector: { select: { mode: 'dropdown', options: choices.map((value) => ({ value, label: value })) } } }]
+          : []),
+      ];
+      this._form.computeLabel = (field) => t(languageOf(this._hass), `editor_${field.name}`);
+      this._form.data = data;
     }
 
     _changed(value) {

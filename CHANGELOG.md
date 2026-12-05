@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- The event `steam_engine_images_updated` now has `pc`, like every other event.
+- The PC's uninstall also clears the retained `steam/agent/config` and `steam/launch_pending`.
+- `settings.psd1` is read for `MqttHost`, `MqttPort` and `PcName` only; other keys are ignored.
+- Clean-up without a change in behaviour: constants only the tests used, app ID checks all through
+  `protocol.valid_appid`, fallbacks for older agents and setups, the card's fallbacks for browsers
+  without `<dialog>` and for a frontend without `ha-form`, unused card texts. PROTOCOL.md now
+  documents the agent's timing and `steam/setup/test`.
+
 ## 1.1.0 – 2026-12-04
 
 ### Changes (integration)

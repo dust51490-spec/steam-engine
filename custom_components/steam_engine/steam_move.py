@@ -34,6 +34,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, Home
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from . import protocol
 from .parts import Part, start_task
 from .pc import UNNAMED, PcNames
 from .space import drive_letter
@@ -232,7 +233,7 @@ class SteamMove(Part):
         except (TypeError, ValueError):
             _LOGGER.warning("Move message is no JSON: %s", msg.payload)
             return
-        if not isinstance(data, dict) or not str(data.get("appid") or "").isdigit():
+        if not isinstance(data, dict) or not protocol.valid_appid(str(data.get("appid") or "")):
             return
         data = _clean(data)
         state = data.get("state")

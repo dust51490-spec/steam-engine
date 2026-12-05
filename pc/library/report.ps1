@@ -185,7 +185,7 @@ try {
     # data from this cache and not reported as removed, so they do not look uninstalled in HA
     $cacheFile = Join-Path $PSScriptRoot 'library_cache.json'
     $unavailableIds = New-Object System.Collections.ArrayList
-    # Drive of each unavailable game's library (its cache entry may predate the drive field)
+    # Drive of each unavailable game's library, as libraryfolders.vdf lists it now
     $unavailableDrive = @{}
     $depotsByApp = [ordered]@{}
 
@@ -291,7 +291,7 @@ try {
             foreach ($g in @($raw)) {
                 $cache[[string]$g.appid] = [ordered]@{
                     appid = [string]$g.appid; name = [string]$g.name; buildid = [string]$g.buildid
-                    size_mb = $g.size_mb; workshop_mb = $(if ($null -ne $g.workshop_mb) { $g.workshop_mb } else { 0 })
+                    size_mb = $g.size_mb; workshop_mb = $g.workshop_mb
                     drive = $null; last_played = [string]$g.last_played
                 }
             }

@@ -27,6 +27,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.steam_engine import steam_images
 from custom_components.steam_engine.const import DOMAIN, ENTITY_CURRENT_GAME, merged_options
+from custom_components.steam_engine.pc import UNNAMED
 from custom_components.steam_engine.sensor import GAME_PICTURE_URL
 from custom_components.steam_engine.steam_images import (
     APPDETAILS_URL,
@@ -34,7 +35,6 @@ from custom_components.steam_engine.steam_images import (
     FLUSH_EVERY,
     NEW_GAME_DELAY,
     START_DELAY,
-    STORAGE_KEY,
     STORAGE_VERSION,
     StoreUnavailable,
     parse_appdetails,
@@ -85,10 +85,10 @@ def _asked(store_offline: AsyncMock) -> list[str]:
 
 
 def _stored(hass_storage: dict[str, Any], apps: dict[str, dict[str, Any]]) -> None:
-    hass_storage[STORAGE_KEY] = {
+    hass_storage[UNNAMED.images_store_key] = {
         "version": STORAGE_VERSION,
         "minor_version": 1,
-        "key": STORAGE_KEY,
+        "key": UNNAMED.images_store_key,
         "data": {"apps": apps},
     }
 
@@ -163,7 +163,8 @@ async def test_resolves_the_known_games(
     assert images.get("20") is None
     assert images.resolved() == {"10": _images("10")}
     assert len(events) == 1
-    apps = hass_storage[STORAGE_KEY]["data"]["apps"]
+    assert events[0].data == {"pc": ""}
+    apps = hass_storage[UNNAMED.images_store_key]["data"]["apps"]
     assert apps["10"]["header"] == _images("10")["header"]
     assert apps["20"]["failed"] is True
 
@@ -218,7 +219,7 @@ async def test_stored_answers(hass: HomeAssistant, hass_storage: dict[str, Any],
     await _later(hass, START_DELAY + 1)
     # The old answer and the old failure are asked again, the others not
     assert sorted(_asked(store_offline)) == ["30", "40"]
-    apps = hass_storage[STORAGE_KEY]["data"]["apps"]
+    apps = hass_storage[UNNAMED.images_store_key]["data"]["apps"]
     assert dt_util.parse_datetime(apps["30"]["fetched"]) > now - timedelta(minutes=1)
     assert apps["40"]["failed"] is True
     assert set(images.resolved()) == {"10", "30"}
@@ -268,13 +269,13 @@ async def test_round_stopped_by_unload_keeps_its_answers(
         await asking_last.wait()
     await hass.async_block_till_done()
     assert _asked(store_offline) == appids
-    apps = hass_storage[STORAGE_KEY]["data"]["apps"]
+    apps = hass_storage[UNNAMED.images_store_key]["data"]["apps"]
     assert set(apps) == without_images
     assert all(item["failed"] is True for item in apps.values())
     assert events == []  # nothing to show yet
 
     await _unload(hass, entry)
-    apps = hass_storage[STORAGE_KEY]["data"]["apps"]
+    apps = hass_storage[UNNAMED.images_store_key]["data"]["apps"]
     assert set(apps) == {*without_images, "100"}
     assert apps["100"]["header"] == _images("100")["header"]
     assert events == []

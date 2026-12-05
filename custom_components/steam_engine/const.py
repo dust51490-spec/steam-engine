@@ -75,32 +75,13 @@ def unique_id(entry_id: str, key: str) -> str:
     return f"{entry_id}_{key}"
 
 
-# The agent's MQTT device "Steam PC" (identifiers in steam-agent.ps1), parent of the device "Steam Engine"
-AGENT_DEVICE = UNNAMED.agent_device
-
-# Label that plugins give their entities while they need the PC: "PC busy" (label ID pc_busy)
-LABEL_PC_BUSY = UNNAMED.busy_label
 # Buttons of the PC pushes (mobile_app_notification_action)
 ACTION_PC_SHUTDOWN = UNNAMED.action("STEAM_ENGINE_PC_SHUTDOWN")
 ACTION_AUTO_OFF_ON = UNNAMED.action("STEAM_ENGINE_AUTO_OFF_ON")
 
-# Steam jobs and the integration's store
-STORAGE_KEY = UNNAMED.store_key
+# Version of the integration's store (steam_engine.lists, pc.py store_key)
 STORAGE_VERSION = 1
-AGENT_COMMAND_TOPIC = UNNAMED.agent_command_topic
-UNINSTALL_RESULT_TOPIC = UNNAMED.uninstall_result_topic
-# Progress and result of moving a game to another drive (move.ps1; end states retained, steam_move.py)
-MOVE_TOPIC = UNNAMED.move_topic
-# Installed depots per game with their manifest IDs (report.ps1, retained): {"<appid>": {"<depot>": "<id>"}}.
-# Not in the library sensor, so its attributes stay small for the recorder.
-DEPOTS_TOPIC = UNNAMED.depots_topic
-# The installed games (report.ps1, retained); the agent's library sensor reads it
-LIBRARY_TOPIC = UNNAMED.library_topic
-# Note for the lock script on the PC (retained, QoS 1): a game start from Home Assistant woke the PC,
-# so the lock at logon is left out once. {"appid": "<appid>", "until": "<UTC ISO 8601>"}; empty clears.
-LAUNCH_PENDING_TOPIC = UNNAMED.launch_pending_topic
-AGENT_CONFIG_TOPIC = UNNAMED.agent_config_topic
-# How long the note is valid (its "until"); the integration clears it after this time at the latest
+# How long the lock script's launch note is valid (its "until", pc.py launch_pending_topic); the integration clears it after this time at the latest
 LAUNCH_PENDING_VALID = timedelta(minutes=10)
 # A second uninstall of the same game within this time is ignored (the list in the dashboard lags behind);
 # the same for a second move of a game

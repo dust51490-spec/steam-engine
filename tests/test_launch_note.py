@@ -28,17 +28,16 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.steam_engine.const import (
-    AGENT_CONFIG_TOPIC,
     CONF_LAUNCH_UNLOCKED,
     CONF_LOCK_WAIT,
     CONF_WAKE_ENTITY,
     DEFAULT_OPTIONS,
     DOMAIN,
-    LAUNCH_PENDING_TOPIC,
     SECTION_PC,
     lock_wait,
     merged_options,
 )
+from custom_components.steam_engine.pc import UNNAMED
 
 # Default entity IDs of the agent
 AGENT_ONLINE = "binary_sensor.steam_pc_agent_online"
@@ -85,7 +84,7 @@ class Recorder:
         hass.services.async_register("input_button", "press", self._wake)
 
     async def _publish(self, call: ServiceCall) -> None:
-        if call.data["topic"] == LAUNCH_PENDING_TOPIC and not call.data["payload"] and self.failing_clears:
+        if call.data["topic"] == UNNAMED.launch_pending_topic and not call.data["payload"] and self.failing_clears:
             self.failing_clears -= 1
             self.failed_clears += 1
             raise HomeAssistantError("broker away")
@@ -98,7 +97,7 @@ class Recorder:
 
     def notes(self) -> list[dict[str, Any]]:
         """What was sent on the note topic."""
-        return [data for kind, data in self.events if kind == "mqtt" and data["topic"] == LAUNCH_PENDING_TOPIC]
+        return [data for kind, data in self.events if kind == "mqtt" and data["topic"] == UNNAMED.launch_pending_topic]
 
     def order(self) -> list[str]:
         """The events in short: note, clear, wake, launch:<appid> (other commands are left out)."""
@@ -106,7 +105,7 @@ class Recorder:
         for kind, data in self.events:
             if kind == "wake":
                 result.append("wake")
-            elif data["topic"] == LAUNCH_PENDING_TOPIC:
+            elif data["topic"] == UNNAMED.launch_pending_topic:
                 result.append("note" if data["payload"] else "clear")
             elif str(data["payload"]).startswith("launch:"):
                 result.append(str(data["payload"]))
@@ -167,7 +166,7 @@ async def test_agent_config_sent_at_start(
     if stored is not None:
         options[SECTION_PC][CONF_LOCK_WAIT] = stored
     await setup_entry(options)
-    configs = [data for kind, data in rec.events if kind == "mqtt" and data["topic"] == AGENT_CONFIG_TOPIC]
+    configs = [data for kind, data in rec.events if kind == "mqtt" and data["topic"] == UNNAMED.agent_config_topic]
     assert len(configs) == 1
     assert configs[0]["retain"] is True
     assert configs[0]["qos"] == 1
@@ -193,7 +192,7 @@ async def test_note_before_the_wake_and_cleared_after_the_launch(hass: HomeAssis
     assert payload["until"].endswith("Z")
     until = datetime.fromisoformat(payload["until"].replace("Z", "+00:00"))
     assert timedelta(minutes=9) < until - before <= timedelta(minutes=10, seconds=1)
-    assert rec.notes()[1] == {"topic": LAUNCH_PENDING_TOPIC, "payload": "", "qos": 1, "retain": True}
+    assert rec.notes()[1] == {"topic": UNNAMED.launch_pending_topic, "payload": "", "qos": 1, "retain": True}
 
     # The timer went with the clear: no further note after 10 minutes
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=11))

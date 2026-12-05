@@ -22,10 +22,10 @@ from custom_components.steam_engine.const import (
     UPDATES_SENSOR_ENTITY_ID,
     merged_options,
 )
+from custom_components.steam_engine.pc import UNNAMED
 from custom_components.steam_engine.steam_images import (
     NEW_GAME_DELAY,
     START_DELAY,
-    STORAGE_KEY as IMAGES_STORAGE_KEY,
     STORAGE_VERSION as IMAGES_STORAGE_VERSION,
 )
 
@@ -155,10 +155,10 @@ async def test_images(hass: HomeAssistant, hass_ws_client: WebSocketGenerator, h
     header = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/10/abc/header.jpg"
     capsule = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/10/abc/capsule_231x87.jpg"
     fetched = dt_util.utcnow().isoformat()
-    hass_storage[IMAGES_STORAGE_KEY] = {
+    hass_storage[UNNAMED.images_store_key] = {
         "version": IMAGES_STORAGE_VERSION,
         "minor_version": 1,
-        "key": IMAGES_STORAGE_KEY,
+        "key": UNNAMED.images_store_key,
         "data": {
             "apps": {
                 "10": {"header": header, "capsule": capsule, "fetched": fetched},
@@ -194,10 +194,10 @@ async def test_images_error_without_entry(hass: HomeAssistant, hass_ws_client: W
 async def test_subscribe_images(
     hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_storage: dict, store_offline: AsyncMock
 ) -> None:
-    hass_storage[IMAGES_STORAGE_KEY] = {
+    hass_storage[UNNAMED.images_store_key] = {
         "version": IMAGES_STORAGE_VERSION,
         "minor_version": 1,
-        "key": IMAGES_STORAGE_KEY,
+        "key": UNNAMED.images_store_key,
         "data": {"apps": {"10": {**_store_images("10"), "fetched": dt_util.utcnow().isoformat()}}},
     }
 

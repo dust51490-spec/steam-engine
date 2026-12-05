@@ -23,6 +23,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 
+from . import protocol
 from .agent_entities import AgentEntities, library_games
 from .const import (
     ENTITY_GAME_TO_INSTALL,
@@ -71,7 +72,7 @@ class _GameSelect(SteamEngineEntity, SelectEntity):
 
     @callback
     def _refresh(self) -> None:
-        games = [g for g in self._games() if isinstance(g, dict) and str(g.get("appid") or "").isdigit()]
+        games = [g for g in self._games() if isinstance(g, dict) and protocol.valid_appid(str(g.get("appid") or ""))]
         games.sort(key=lambda g: str(g.get("name") or "").casefold())
         names = [str(g.get("name") or g["appid"]) for g in games]
         counts = Counter(names)

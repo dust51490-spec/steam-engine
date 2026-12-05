@@ -1218,7 +1218,7 @@ class SteamJobs(Part):
         starts itself if it does not run yet. Not while a game runs.
 
         With the option "start games without the lock" a PC that has to be woken for it gets a note
-        first (LAUNCH_PENDING_TOPIC, retained): the lock script reads it at logon and leaves the lock
+        first (launch_pending_topic, retained): the lock script reads it at logon and leaves the lock
         out once. The note goes again once the command was sent, when the agent does not come, and
         after LAUNCH_PENDING_VALID at the latest. A PC that is on never gets it.
 

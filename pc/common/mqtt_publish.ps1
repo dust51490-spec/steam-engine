@@ -41,8 +41,8 @@ $SteamAppState.Queued = 512 -bor 1024
 # @{ MqttHost = 'homeassistant.local'; MqttPort = 1883 }
 # Without the file or a value the default applies. SteamRoot comes from the registry of the Steam client.
 # ConfigProblem says why the file could not be used (fully or in part); empty when it is fine or
-# missing. Keys no script knows (e.g. InstallLibrary of older versions) are ignored. First installs
-# go to Steam's default library (Get-SteamDefaultLibrary), not to a setting.
+# missing. Only MqttHost, MqttPort and PcName are read from the file, other keys are ignored. First
+# installs go to Steam's default library (Get-SteamDefaultLibrary), not to a setting.
 function Get-SteamEngineConfig {
     $cfg = [ordered]@{
         MqttHost      = 'homeassistant.local'
@@ -58,8 +58,7 @@ function Get-SteamEngineConfig {
     if (Test-Path -LiteralPath $f) {
         try {
             $d = Import-PowerShellDataFile -LiteralPath $f -ErrorAction Stop
-            foreach ($k in @($d.Keys)) {
-                if ($k -eq 'ConfigProblem') { continue }
+            foreach ($k in @('MqttHost', 'MqttPort', 'PcName')) {
                 if ($null -ne $d[$k] -and "$($d[$k])" -ne '') { $cfg[$k] = $d[$k] }
             }
         } catch {
@@ -1958,7 +1957,8 @@ $SteamEngineTopic = if ($SteamEngineNames) { $SteamEngineNames.Topic } else { $n
 # The retained state topics (cleared by the uninstall)
 function Get-SteamEngineRetainedTopics($Names = $SteamEngineNames) {
     $t = $Names.Topic
-    return @($t.AgentState, $t.AgentStatus, $t.AgentInfo, $t.Job, $t.Library, $t.Depots, $t.History, $t.Move)
+    # AgentConfig and LaunchPending are written by Home Assistant, the rest by the PC
+    return @($t.AgentState, $t.AgentStatus, $t.AgentInfo, $t.AgentConfig, $t.Job, $t.Library, $t.Depots, $t.History, $t.Move, $t.LaunchPending)
 }
 
 # What the agent says about itself on steam/.../agent/info (retained): the computer it runs on, so
@@ -1996,7 +1996,7 @@ function Get-SteamEngineDiscovery($Names = $SteamEngineNames) {
     }
     # key: the state field, also the end of the entity ID (binary_sensor.steam_pc_<key>)
     $sensors = @(
-        @{ key = 'steam_downloading'; name = 'Steam downloading'; icon = 'mdi:download';        attrs = '{{ {"appids": value_json.downloading_appids, "moving": value_json.steam_moving | default(''OFF'')} | tojson }}' },
+        @{ key = 'steam_downloading'; name = 'Steam downloading'; icon = 'mdi:download';        attrs = '{{ {"appids": value_json.downloading_appids, "moving": value_json.steam_moving} | tojson }}' },
         @{ key = 'steam_running';     name = 'Steam running';     icon = 'mdi:steam';           attrs = $null },
         @{ key = 'game_running';      name = 'Game running';      icon = 'mdi:gamepad-variant'; attrs = '{{ {"appid": value_json.game_appid} | tojson }}' }
     )
@@ -2019,8 +2019,8 @@ function Get-SteamEngineDiscovery($Names = $SteamEngineNames) {
         & $add 'binary_sensor' $s.key $cfg
     }
     # Free space: the state is the largest value of the drives with a library, the drives to install
-    # to are an attribute (default([]): a state sent by an older agent has no drives). It does not
-    # expire: while the PC is off it keeps the last known values (agent/state is retained)
+    # to are an attribute. It does not expire: while the PC is off it keeps the last known values
+    # (agent/state is retained)
     & $add 'sensor' 'library_free' ([ordered]@{
         name                     = 'Steam library free space'
         state_topic              = $t.AgentState
@@ -2030,7 +2030,7 @@ function Get-SteamEngineDiscovery($Names = $SteamEngineNames) {
         state_class              = 'measurement'
         icon                     = 'mdi:harddisk'
         json_attributes_topic    = $t.AgentState
-        json_attributes_template = '{{ {"drives": value_json.drives | default([])} | tojson }}'
+        json_attributes_template = '{{ {"drives": value_json.drives} | tojson }}'
         device                   = $device
     })
     & $add 'sensor' 'last_input' ([ordered]@{

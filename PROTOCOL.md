@@ -22,6 +22,13 @@ Retained topics keep their last message, so Home Assistant has the state again a
 | `steam/move` | end states only, QoS 1 | `move.ps1`, `report.ps1` (an end state `move.ps1` could not send) | progress and result of moving a game to another drive, see below |
 | `steam/launch_pending` | yes, QoS 1 | HA (set and clear), lock script (clear) | note that a game start from Home Assistant woke the PC, so the lock at logon is left out once, see below |
 | `steam/agent/config` | yes, QoS 1 | HA (at each start or reload of the integration) | settings for the PC, `{"lock_wait": <seconds>}`: how long the lock script looks for the note above (option *Lock wait at sign-in*, 5 to 60). The agent keeps the value in `lock-at-logon.wait` next to it, as the lock script runs before the network is up; an empty message removes the file (5 s) |
+| `steam/setup/test` | yes (empty message) | setup | only a login test of the setup: it sends an empty retained message, which stores nothing |
+
+The agent works in rounds of 20 s: it sends `telemetry` every round and `state` when something
+changed, at the latest every 300 s. Home Assistant relies on that: the agent's discovery entities
+expire after 900 s without a message, the integration waits 30 s for a game it started to show as
+running (one round and some), and it reports a silent agent after 10 minutes (push) and 30
+minutes (repair issue).
 
 ## Commands (`steam/agent/command`)
 

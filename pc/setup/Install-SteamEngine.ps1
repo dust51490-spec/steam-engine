@@ -462,12 +462,9 @@ if (-not $Update -and $loginOk) {
 }
 
 # --- 4. Scheduled tasks and autologon -------------------------------------------------------
-# The agent starts right at logon (a stream to a woken PC waits for it); a task of an older setup
-# that still starts it later is set up again by -Update
+# The agent starts right at logon (a stream to a woken PC waits for it)
 $agentTask = Get-ScheduledTask -TaskName $taskAgent -ErrorAction SilentlyContinue
-# (Windows keeps no delay as an empty one)
-$agentDelayed = $agentTask -and @($agentTask.Triggers | Where-Object { $_.Delay -and $_.Delay -ne 'PT0S' }).Count -gt 0
-if (-not $Update -or -not $agentTask -or $agentDelayed) {
+if (-not $Update -or -not $agentTask) {
     Step 'Scheduled task'
     Register-Task $taskAgent (Join-Path $dirAgent 'steam-agent.ps1') 'PT0S' 'PT0S'
 }

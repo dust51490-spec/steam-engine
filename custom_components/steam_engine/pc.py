@@ -90,22 +90,29 @@ class PcNames:
 
     @property
     def move_topic(self) -> str:
+        """Progress and result of moving a game to another drive (move.ps1; end states retained)."""
         return self.topic("move")
 
     @property
     def depots_topic(self) -> str:
+        """Installed depots per game with their manifest IDs (report.ps1, retained):
+        {"<appid>": {"<depot>": "<id>"}}. Not in the library sensor, so its attributes stay small."""
         return self.topic("depots")
 
     @property
     def library_topic(self) -> str:
+        """The installed games (report.ps1, retained); the agent's library sensor reads it."""
         return self.topic("library")
 
     @property
     def launch_pending_topic(self) -> str:
+        """Note for the lock script (retained, QoS 1): a game start from Home Assistant woke the PC,
+        so the lock at logon is left out once. {"appid": "<appid>", "until": "<UTC ISO 8601>"}; empty clears."""
         return self.topic("launch_pending")
 
     @property
     def agent_config_topic(self) -> str:
+        """Settings for the agent from the options page (retained), e.g. {"lock_wait": 5}."""
         return self.topic("agent/config")
 
     # --- the agent's entities and device ---------------------------------------------------

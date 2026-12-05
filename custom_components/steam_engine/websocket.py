@@ -44,7 +44,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .agent_entities import PLATFORM as AGENT_PLATFORM
+from .agent_entities import optional_agent_entity
 from .const import DOMAIN, STREAM_ENTITY_KEYS
 from .game_size import async_game_sizes
 from .pc import CARD_AGENT_ENTITIES, entry_pc_names, pick_entry
@@ -103,9 +103,7 @@ def ws_entities(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         own.setdefault(key, entry.runtime_data.names.own_entity_id(domain, key))
     agent = asdict(entry.runtime_data.agent)
     for key in CARD_AGENT_ENTITIES:
-        unique_id, default_entity_id = entry.runtime_data.names.agent_entity(key)
-        domain = default_entity_id.split(".", 1)[0]
-        agent[key] = registry.async_get_entity_id(domain, AGENT_PLATFORM, unique_id) or default_entity_id
+        agent[key] = optional_agent_entity(hass, key, entry.runtime_data.names)
     connection.send_result(msg["id"], {"entities": own, "agent": agent})
 
 

@@ -617,7 +617,7 @@ The subscription `steam_engine/subscribe_images` sends the same map as an event 
 its result and again whenever answers were added or changed (and after a reload of the integration);
 like any subscription it ends with `unsubscribe_events` or when the connection closes, and while
 the integration is not loaded it answers `not_loaded`. Unlike the event below it is open to users
-who are not administrators. The event `steam_engine_images_updated` (no data) says that answers
+who are not administrators. The event `steam_engine_images_updated` (only `pc`) says that answers
 were added or changed; Home Assistant lets only administrators subscribe to it, so it is meant for
 automations.
 
@@ -1066,7 +1066,7 @@ pushes are set up or not. Every game is `{appid, name}`, and every event has `pc
 | `steam_engine_stream_connected` | `clients` (a stream connected: the agent's sensor *Streaming* or your own stream sensor) |
 | `steam_engine_stream_disconnected` | `clients` (`0`: the last stream ended) |
 | `steam_engine_check_done` | none (an update check ended) |
-| `steam_engine_images_updated` | none (new game images) |
+| `steam_engine_images_updated` | only `pc` (new game images) |
 
 A job end that Home Assistant reads again after a restart or an MQTT reconnect is not fired again,
 nor is a restart of Home Assistant a game end or a stream connecting; a stream sensor going to or

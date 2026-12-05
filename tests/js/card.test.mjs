@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 
 import * as card from '../../custom_components/steam_engine/frontend/steam-engine-card.js';
 
+/** The PC section's status lines as [label, value] */
+const pcFacts = (...args) => card.pcFactItems(...args).map((f) => [f.label, f.value]);
+
 const state = (value, attributes = {}, extra = {}) => ({ state: value, attributes, ...extra });
 
 test('the module imports without a browser and defines nothing', () => {
@@ -611,14 +614,14 @@ test('the status lines of the PC section', () => {
     lastInput: '2026-11-06T11:58:00+00:00', network: { value: '2048', unit: 'B/s' }, safe: false, offAt: '',
     pluginBusy: false, pluginBusyBy: [],
   };
-  assert.deepEqual(card.pcFacts('en', online, 'en', now), [
+  assert.deepEqual(pcFacts('en', online, 'en', now), [
     ['Steam', 'running'],
     ['Steam busy', 'no'],
     ['Last input', '2 minutes ago'],
     ['Network', '2 kB/s'],
     ['Safe to shut down', 'no'],
   ]);
-  const busy = card.pcFacts('de', {
+  const busy = pcFacts('de', {
     ...online, steamBusy: true, jobRunning: true, safe: true, offAt: '2026-11-06T12:12:00+00:00',
     pluginBusy: true, pluginBusyBy: ['Backup'],
   }, 'de', now);
@@ -629,9 +632,9 @@ test('the status lines of the PC section', () => {
   assert.equal(busy[4][1], 'ja');
   assert.match(busy[5][1], /\(in 12 Minuten\)$/);
   assert.equal(busy[6][1], 'Backup');
-  assert.equal(card.pcFacts('en', { ...online, jobRunning: false, steamDownloading: true, steamBusy: true }, 'en', now)[1][1], 'downloading');
+  assert.equal(pcFacts('en', { ...online, jobRunning: false, steamDownloading: true, steamBusy: true }, 'en', now)[1][1], 'downloading');
   // Agent offline: the agent's lines are left out, the integration's stay
-  assert.deepEqual(card.pcFacts('en', {
+  assert.deepEqual(pcFacts('en', {
     agentOnline: false, steamRunning: null, steamBusy: false, lastInput: '', network: null, safe: false, offAt: '', pluginBusy: false,
   }, 'en', now), [['Safe to shut down', 'no']]);
 });
@@ -768,7 +771,6 @@ test('the status lines carry a key and mark what keeps the PC on', () => {
   const items = card.pcFactItems('en', m, 'en');
   assert.deepEqual(items.map((f) => f.key), ['steam', 'steam_busy', 'safe', 'plugin']);
   assert.deepEqual(items.map((f) => f.warn), [false, false, true, true]);
-  assert.deepEqual(card.pcFacts('en', m, 'en'), items.map((f) => [f.label, f.value]));
   assert.equal(card.pcFactItems('en', { ...m, safe: true, pluginBusy: false }, 'en').some((f) => f.warn), false);
 });
 
@@ -1011,17 +1013,17 @@ test('the flags and info line of a game sheet', () => {
 });
 
 test('the install size of steam_engine/game_size: kept, written and known', () => {
-  assert.deepEqual(card.gameSizeEntry({ appid: '286160', size_mb: 2743, download_mb: 1177 }), { size_mb: 2743, download_mb: 1177 });
-  assert.deepEqual(card.gameSizeEntry({ appid: '331970', size_mb: 749, download_mb: null }), { size_mb: 749, download_mb: null });
+  assert.deepEqual(card.gameSizeEntry({ appid: '286160', size_mb: 2743 }), { size_mb: 2743 });
+  assert.deepEqual(card.gameSizeEntry({ appid: '331970', size_mb: 749, download_mb: null }), { size_mb: 749 });
   for (const unknown of [null, undefined, {}, { size_mb: null }, { size_mb: 0 }, { size_mb: 'x' }, { size_mb: -1 }]) {
-    assert.deepEqual(card.gameSizeEntry(unknown), { size_mb: null, download_mb: null });
+    assert.deepEqual(card.gameSizeEntry(unknown), { size_mb: null });
   }
   assert.equal(card.gameSizeText(undefined, 'en'), '');
   assert.equal(card.gameSizeText({ loading: true }, 'en'), '…');
   assert.equal(card.gameSizeText({ size_mb: 2743 }, 'en'), '2.7 GB');
   assert.equal(card.gameSizeText({ size_mb: 2743 }, 'de'), '2,7 GB');
   assert.equal(card.gameSizeText({ size_mb: 749 }, 'en'), '749 MB');
-  assert.equal(card.gameSizeText({ size_mb: null, download_mb: null }, 'en'), '');
+  assert.equal(card.gameSizeText({ size_mb: null }, 'en'), '');
   assert.equal(card.knownGameSize({ size_mb: 2743 }), 2743);
   assert.equal(card.knownGameSize({ loading: true }), 0);
   assert.equal(card.knownGameSize({ size_mb: null }), 0);
@@ -1035,14 +1037,14 @@ test('an unknown install size is asked again after a while, a known one or a run
   assert.equal(card.needsGameSize({ loading: true }, now), false);
   assert.equal(card.needsGameSize({ size_mb: 2743, download_mb: 1177, at: now - 10 * retry }, now), false);
   // An error or no size from the integration: kept for a while, then asked again
-  assert.equal(card.needsGameSize({ size_mb: null, download_mb: null, at: now - 1000 }, now), false);
-  assert.equal(card.needsGameSize({ size_mb: null, download_mb: null, at: now - retry }, now), true);
-  assert.equal(card.needsGameSize({ size_mb: null, download_mb: null }, now), true);
+  assert.equal(card.needsGameSize({ size_mb: null, at: now - 1000 }, now), false);
+  assert.equal(card.needsGameSize({ size_mb: null, at: now - retry }, now), true);
+  assert.equal(card.needsGameSize({ size_mb: null }, now), true);
 });
 
 test('the sheet shows the install size right of the name for a game that is not installed only', () => {
   const m = libModel();
-  const sizes = new Map([['8', { size_mb: 2743, download_mb: 1177 }], ['9', { loading: true }], ['5', { size_mb: 99 }]]);
+  const sizes = new Map([['8', { size_mb: 2743 }], ['9', { loading: true }], ['5', { size_mb: 99 }]]);
   const view = {
     lang: 'en', locale: 'en', m, config: card.normalizeConfig({ style: 'library', show_images: false }),
     busy: () => false, failed: () => false, gameSize: (appid) => sizes.get(String(appid)),
@@ -1063,7 +1065,7 @@ test('the sheet shows the install size right of the name for a game that is not 
   // Asked: an ellipsis
   assert.match(title(sheet('9')), /<h2 id="sheet-title">Iota<\/h2><span class="gsize"[^>]*>…<\/span>$/);
   // Unknown or not asked: the name alone
-  assert.equal(title(sheet('8', { ...view, gameSize: () => ({ size_mb: null, download_mb: null }) })), '<h2 id="sheet-title">Theta</h2>');
+  assert.equal(title(sheet('8', { ...view, gameSize: () => ({ size_mb: null }) })), '<h2 id="sheet-title">Theta</h2>');
   assert.equal(title(sheet('8', { ...view, gameSize: () => undefined })), '<h2 id="sheet-title">Theta</h2>');
   // Installed games keep their info line, no size after the name (also when one is known)
   const installed = sheet('5');
@@ -1199,7 +1201,7 @@ test('the model: waiting games leave the queue, manual actions stay', () => {
   // A waiting time without games (e.g. the automatic retry) shows the time alone
   assert.equal(card.deferredHint('en', { ...m, deferred: new Set() }, 'en', new Date(2026, 10, 7, 1, 0)).names, '');
   // The configured window is a line of the PC details
-  const facts = card.pcFacts('de', { ...m, steamRunning: null, safe: null, network: null }, 'de');
+  const facts = pcFacts('de', { ...m, steamRunning: null, safe: null, network: null }, 'de');
   assert.deepEqual(facts, [['Aktivitätszeit', '08:00 – 20:00']]);
 });
 

@@ -21,7 +21,7 @@ What it does (with -Yes):
      run from %LOCALAPPDATA%\SteamEngine (e.g. a library report).
   4. Cleans up Home Assistant: clears the retained MQTT discovery of the agent and of its plugin
      entities (the entities disappear) and the retained states (steam/agent/..., steam/job,
-     steam/library, steam/depots, steam/history). After step 3, so the agent cannot send them again.
+     steam/library, steam/depots, steam/history, steam/move, steam/launch_pending). After step 3, so the agent cannot send them again.
      After three failures with none cleared it stops trying (Home Assistant or its broker not
      reachable).
   5. Deletes %LOCALAPPDATA%\SteamEngine (with the credentials), unless not one topic of step 4 could

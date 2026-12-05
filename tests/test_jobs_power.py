@@ -70,11 +70,11 @@ from custom_components.steam_engine.const import (
     SECTION_IDLE_PROMPT,
     SECTION_NOTIFY,
     SECTION_PC,
-    STORAGE_KEY,
     STORAGE_VERSION,
     UPDATES_SENSOR_ENTITY_ID,
     merged_options,
 )
+from custom_components.steam_engine.pc import UNNAMED
 from custom_components.steam_engine.push import (
     TAG_NO_SPACE,
     TAG_PC_IDLE,
@@ -123,7 +123,7 @@ def _pc_on(hass: HomeAssistant) -> None:
 
 def _store(hass_storage: dict[str, Any], **lists: Any) -> None:
     """The lists of steam_jobs.py as left by an earlier run."""
-    hass_storage[STORAGE_KEY] = {"version": STORAGE_VERSION, "minor_version": 1, "key": STORAGE_KEY, "data": lists}
+    hass_storage[UNNAMED.store_key] = {"version": STORAGE_VERSION, "minor_version": 1, "key": UNNAMED.store_key, "data": lists}
 
 
 def _installs(calls: list[ServiceCall]) -> list[str]:
@@ -827,7 +827,7 @@ async def test_end_of_the_job_seen_running(
     hass.states.async_set(STATUS, "downloading", downloading)
     await _settle(hass)
     assert progress.job_id == "0000000b"
-    assert hass_storage[STORAGE_KEY]["data"]["job_id"] == "0000000b"
+    assert hass_storage[UNNAMED.store_key]["data"]["job_id"] == "0000000b"
 
     # The connection drops and the job ends meanwhile: HA writes the state it had, then gets the end
     hass.states.async_set(STATUS, "unavailable")
@@ -1569,7 +1569,7 @@ async def test_target_drive(hass: HomeAssistant, hass_storage: dict[str, Any], s
     await hass.services.async_call(DOMAIN, "install", {"appid": "10", "drive": "E:"}, blocking=True)
     await _settle(hass)
     assert _installs(publishes) == ["install:10@e,"]
-    assert hass_storage[STORAGE_KEY]["data"]["targets"] == {"10": "e"}
+    assert hass_storage[UNNAMED.store_key]["data"]["targets"] == {"10": "e"}
     hass.states.async_set(STATUS, "started", {"appids": ["10"], "count": 1})
     await _settle(hass, 3)
 
@@ -1584,7 +1584,7 @@ async def test_target_drive(hass: HomeAssistant, hass_storage: dict[str, Any], s
     assert (await jobs.async_install(["20"]))["reason"] == "already_queued"
     assert (await jobs.async_install(["20"], drive="f"))["reason"] == "already_queued"
     assert jobs.targets == {"10": "e", "20": "f"}
-    assert hass_storage[STORAGE_KEY]["data"]["targets"] == {"10": "e", "20": "f"}
+    assert hass_storage[UNNAMED.store_key]["data"]["targets"] == {"10": "e", "20": "f"}
 
     # Interrupted: the job goes out again with the queue, each game with its drive
     hass.states.async_set(STATUS, "aborted", {"reason": "The job was interrupted"})
@@ -1599,7 +1599,7 @@ async def test_target_drive(hass: HomeAssistant, hass_storage: dict[str, Any], s
     await _settle(hass, 3)
     assert jobs.job == []
     assert jobs.targets == {}
-    assert hass_storage[STORAGE_KEY]["data"]["targets"] == {}
+    assert hass_storage[UNNAMED.store_key]["data"]["targets"] == {}
 
 
 async def test_target_drive_while_the_pc_waits(hass: HomeAssistant, setup_entry: Setup) -> None:

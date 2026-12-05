@@ -10,7 +10,7 @@ from homeassistant.config_entries import SOURCE_IGNORE
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
-from custom_components.steam_engine import agent_entities, const, no_space, push, steam_images, steam_notify
+from custom_components.steam_engine import const, no_space, push, steam_notify
 from custom_components.steam_engine.push import for_pc, send_push
 from custom_components.steam_engine.pc import AGENT_ENTITIES, UNNAMED, pc_id_of, pc_names
 
@@ -78,23 +78,23 @@ def test_unnamed_pc_keeps_every_name() -> None:
         assert getattr(const, name) == entity_id, name
     # Every entity ID constant of const.py is in the list above
     assert {n for n in vars(const) if n.startswith("ENTITY_") or n.endswith("_ENTITY_ID")} == set(OWN_ENTITY_IDS)
-    assert agent_entities.UNIQUE_IDS == AGENT_UNIQUE_IDS
+    assert {field: UNNAMED.agent_entity(field) for field in AGENT_ENTITIES} == AGENT_UNIQUE_IDS
     # Optional: only on PCs where the agent found Sunshine or Apollo
     assert UNNAMED.agent_entity("streaming") == ("steam_pc_streaming", "binary_sensor.steam_pc_streaming")
     for name, tag in TAGS.items():
         assert getattr(push, name) == tag, name
     assert {n for n in vars(push) if n.startswith("TAG_")} == set(TAGS)
-    assert const.AGENT_COMMAND_TOPIC == "steam/agent/command"
-    assert const.UNINSTALL_RESULT_TOPIC == "steam/uninstall"
-    assert const.MOVE_TOPIC == "steam/move"
-    assert const.DEPOTS_TOPIC == "steam/depots"
-    assert const.LIBRARY_TOPIC == "steam/library"
-    assert const.LAUNCH_PENDING_TOPIC == "steam/launch_pending"
-    assert const.AGENT_CONFIG_TOPIC == "steam/agent/config"
-    assert const.AGENT_DEVICE == ("mqtt", "steam_pc")
-    assert const.LABEL_PC_BUSY == "pc_busy"
-    assert const.STORAGE_KEY == "steam_engine.lists"
-    assert steam_images.STORAGE_KEY == "steam_engine.images"
+    assert UNNAMED.agent_command_topic == "steam/agent/command"
+    assert UNNAMED.uninstall_result_topic == "steam/uninstall"
+    assert UNNAMED.move_topic == "steam/move"
+    assert UNNAMED.depots_topic == "steam/depots"
+    assert UNNAMED.library_topic == "steam/library"
+    assert UNNAMED.launch_pending_topic == "steam/launch_pending"
+    assert UNNAMED.agent_config_topic == "steam/agent/config"
+    assert UNNAMED.agent_device == ("mqtt", "steam_pc")
+    assert UNNAMED.busy_label == "pc_busy"
+    assert UNNAMED.store_key == "steam_engine.lists"
+    assert UNNAMED.images_store_key == "steam_engine.images"
     assert const.ACTION_PC_SHUTDOWN == "STEAM_ENGINE_PC_SHUTDOWN"
     assert const.ACTION_AUTO_OFF_ON == "STEAM_ENGINE_AUTO_OFF_ON"
     assert no_space.ACTION_UNINSTALL == "STEAM_ENGINE_UNINSTALL_"

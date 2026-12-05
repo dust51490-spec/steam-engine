@@ -33,9 +33,11 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import protocol
 from .agent_entities import AgentEntities, library_games
 from .parts import Part, start_task
 from .pc import UNNAMED, PcNames
+from .steam_events import fire
 from .steam_owned import SteamOwned
 from .steam_updates import SteamUpdates
 
@@ -60,7 +62,6 @@ EVENT_IMAGES_UPDATED = "steam_engine_images_updated"
 # reload its answers replace those of the one before); steam_engine/subscribe_images listens to it.
 # Not bound to an instance, so a subscription outlives a reload of the integration.
 SIGNAL_IMAGES_UPDATED = "steam_engine_images_signal"
-STORAGE_KEY = UNNAMED.images_store_key  # of the unnamed PC (pc.py)
 
 
 def images_signal(names: PcNames) -> str:
@@ -118,7 +119,7 @@ async def async_get_images(hass: HomeAssistant, appid: str) -> dict[str, str] | 
 
 def _appid(value: Any) -> str | None:
     appid = str(value or "").strip()
-    return appid if appid.isdigit() and appid != "0" else None
+    return appid if protocol.valid_appid(appid) and appid != "0" else None
 
 
 def _valid(item: Any) -> bool:
@@ -333,7 +334,7 @@ class SteamImages(Part):
         if tell:
             self._notify_listeners()
             async_dispatcher_send(self.hass, images_signal(self.names), self.resolved())
-            self.hass.bus.async_fire(EVENT_IMAGES_UPDATED)
+            fire(self.hass, EVENT_IMAGES_UPDATED, {}, self.names)
 
 
 async def async_remove_store(hass: HomeAssistant, names: PcNames = UNNAMED) -> None:
