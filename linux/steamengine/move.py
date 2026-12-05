@@ -276,11 +276,11 @@ class MoveJob:
             pass
 
     def end(self, body: dict[str, Any]) -> None:
-        """An end state (retained), tried for about 20 s; kept in move_final.json when the broker
+        """An end state (retained), tried for about a minute like an install's; kept in move_final.json when the broker
         does not take it, for the next move or report to send."""
         text = json.dumps(body)
         problem = ""
-        for pause in (0, 5, 10):
+        for pause in (0, 5, 15, 30):
             if pause:
                 self.sleep(pause)
             try:

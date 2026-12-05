@@ -357,12 +357,16 @@ class InstallJob:
     # --- Steam client -----------------------------------------------------------------------------
 
     def stop_client(self) -> bool:
-        """True when the client is not running (any more)."""
+        """True when the client is not running (any more). As every job: 90 s, then 60 s more, then
+        a short pause for it to let go of its files."""
         if not self.ctx.client.running():
             return True
         self.steam_stopped = True
         # A client asked to exit right after its start can take well over a minute
-        return self.ctx.client.stop(90) or self.ctx.client.wait_exit(60)
+        if self.ctx.client.stop(90) or self.ctx.client.wait_exit(60):
+            self.sleep(3)
+            return True
+        return False
 
     def start_client(self) -> None:
         if self.ctx.client.start():
@@ -938,7 +942,6 @@ class InstallJob:
         if not self.stop_client():
             newlib.set_restore_pending(added, reason + "; the Steam client did not exit")
             return "error", f"{reason}; the Steam client did not exit, libraryfolders.vdf NOT restored, see {newlib.restore_pending_file(added.steam_root)}", code
-        self.sleep(3)
         # With lost libraries the new folder stays (with its libraryfolder.vdf it is no longer offered)
         self.remove_manifest_files(manifest, app_id)
         left = self.take_library_back(added, remove_folder=not lost)

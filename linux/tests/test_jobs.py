@@ -662,3 +662,14 @@ def test_uninstall_refused(prepare: str, code: str, fake_steam: FakeSteam, ctx: 
     assert ctx.client.calls == []  # type: ignore[attr-defined]
     if prepare not in ("nothing", "link", "offline", "odd_folder"):
         assert (game_dir / "game.bin").exists()
+
+
+def test_a_pause_after_the_client_was_stopped(fake_steam: FakeSteam, ctx: context.Context, clock: Clock, tmp_path: Path) -> None:
+    """As every job (and install.ps1): the client gets 3 s to let go of its files once it has
+    exited, and no pause when it did not run."""
+    job = make_job(ctx, clock, "440", tmp_path)
+    pauses: list[float] = []
+    job.sleep = pauses.append  # type: ignore[assignment]
+    assert job.stop_client() and pauses == [3]
+    assert ctx.client.calls == ["stop"]  # type: ignore[attr-defined]
+    assert job.stop_client() and pauses == [3]

@@ -350,13 +350,22 @@ def test_end_state_kept_when_the_broker_is_down(fake_steam: FakeSteam, ctx: cont
     sent_later: list[tuple[str, bool]] = []
     down = {"is": True}
 
+    tries: list[bool] = []
+
     def publish(self: context.Context, kind: str, topic: str, payload: str, retain: bool = False) -> None:
         if down["is"]:
+            tries.append(retain)
             raise mqtt.MqttError("no broker")
         sent_later.append((payload, retain))
 
     monkeypatch.setattr(context.Context, "publish", publish)
-    assert make_move(ctx, tmp_path, "440", "d").run() == 1
+    job = make_move(ctx, tmp_path, "440", "d")
+    pauses: list[float] = []
+    sleep = job.sleep
+    monkeypatch.setattr(job, "sleep", lambda seconds: (pauses.append(seconds), sleep(seconds))[1])
+    assert job.run() == 1
+    # The end is tried as long as an install's (and as move.ps1): at once, then after 5, 15 and 30 s
+    assert tries.count(True) == 4 and pauses[-3:] == [5, 15, 30]
     kept = json.loads(ctx.file("move_final.json").read_text())
     assert kept["reason_code"] == "not_installed" and kept["late"] is True
     down["is"] = False
