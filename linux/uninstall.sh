@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Takes the PC side of Steam Engine away again: stops and removes the service, clears the PC's
 # entities and states at the MQTT broker (so they disappear in Home Assistant), and deletes the
-# installed copy. Your settings and logs stay; the script names them at the end.
+# installed copy and the stored MQTT login. Your settings and logs stay; the script names them at
+# the end. Nothing is removed while a Steam job runs or a move of a game is not finished.
 set -euo pipefail
 
 target="${XDG_DATA_HOME:-$HOME/.local/share}/steam-engine"
@@ -14,7 +15,13 @@ python=/usr/bin/python3
 [ -x "$python" ] || python="$(command -v python3)"
 
 cd "$target"
-"$python" -m steamengine remove || echo "(the installed copy is removed all the same)"
+status=0
+"$python" -m steamengine remove || status=$?
+if [ "$status" -eq 2 ]; then
+    # A job still runs, or a move waits to be finished: all stays as it is
+    exit 2
+fi
+[ "$status" -eq 0 ] || echo "(the installed copy is removed all the same)"
 cd /
 if [ "$(readlink "$HOME/.local/bin/steam-engine" 2>/dev/null)" = "$target/steam-engine" ]; then
     rm -f "$HOME/.local/bin/steam-engine"

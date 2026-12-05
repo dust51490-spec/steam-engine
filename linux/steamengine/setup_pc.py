@@ -261,9 +261,45 @@ def status() -> int:
     return 0
 
 
+# remove: nothing was taken away, a job still works or a move is not finished (uninstall.sh keeps
+# the installed copy then)
+EXIT_BUSY = 2
+
+
 def remove() -> int:
     """Stops the agent and clears what it left at the broker (an empty retained message removes an
-    entity in Home Assistant). The settings stay; the files are named at the end."""
+    entity in Home Assistant), then deletes the stored MQTT login. The settings stay; the files
+    are named at the end. Not while a Steam job runs or a move waits to be finished or taken back
+    (as Uninstall-SteamEngine.ps1): the job would send its states after they were cleared, and
+    nothing would be left to deal with the move's journal."""
+    try:
+        ctx: context.Context | None = context.Context.load()
+    except (ValueError, OSError):
+        ctx = None  # said below, where the entities cannot be cleared
+    lock = ctx.job_lock() if ctx else None
+    if ctx and lock:
+        from . import move
+
+        if not lock.acquire(0):
+            print("A Steam job (install, uninstall or move) still runs. Nothing was removed: try again when it has ended.")
+            return EXIT_BUSY
+        waiting = move.journals(ctx.state)
+        if waiting:
+            lock.release()
+            print(
+                "A move of a game was cut off and is not dealt with yet "
+                f"({', '.join(p.name for p in waiting)}). Nothing was removed.\n"
+                "Finish it first with: steam-engine move --recover (with the game's drive plugged in), then try again."
+            )
+            return EXIT_BUSY
+    try:
+        return _remove(ctx)
+    finally:
+        if lock:
+            lock.release()
+
+
+def _remove(ctx: context.Context | None) -> int:
     if shutil.which("systemctl") and unit_file().exists():
         systemctl("disable", "--now", SERVICE)
         try:
@@ -272,14 +308,20 @@ def remove() -> int:
             pass
         systemctl("daemon-reload")
         print(f"Service {SERVICE} stopped and removed.")
-    try:
-        ctx = context.Context.load()
-    except (ValueError, OSError) as err:
-        print(f"The entities in Home Assistant were not cleared: {err}")
-        return 1
-    topics = [topic for topic, _config in discovery.entities(ctx.names)]
+    if ctx is None:
+        try:
+            ctx = context.Context.load()
+        except (ValueError, OSError) as err:
+            print(f"The entities in Home Assistant were not cleared: {err}")
+            return 1
+    # The sensor "Streaming" too (clearing one that was never announced does no harm), and the
+    # plugin entities: those in the plugin file and those the agent announced (also of plugins
+    # taken out of the file since)
+    topics = [topic for topic, _config in discovery.entities(ctx.names)] + [discovery.stream_topic(ctx.names)]
+    topics += plugins.load(plugins_file(), ctx.names, lambda _text: None).declared
     topics += [line for line in (read_text(ctx.file("announced_plugins.txt")) or "").splitlines() if line.startswith("homeassistant/")]
     topics += ctx.names.retained_topics()
+    topics = list(dict.fromkeys(topics))
     if not ctx.creds.usable:
         print(f"The entities in Home Assistant were not cleared: MQTT login not usable ({ctx.creds.problem}).")
         return 1
@@ -289,5 +331,14 @@ def remove() -> int:
     except mqtt.MqttError as err:
         print(f"The entities in Home Assistant were not cleared: {err}")
         return 1
+    # The login is of no use without the PC side and should not lie around (kept above, where the
+    # entities could not be cleared, for another try)
+    try:
+        credentials_file().unlink()
+        print("Stored MQTT login deleted.")
+    except FileNotFoundError:
+        pass
+    except OSError as err:
+        print(f"The stored MQTT login could not be deleted: {err}")
     print(f"\nLeft on this PC (delete them if you do not set it up again):\n  {config_dir()}\n  {state_dir()}")
     return 0
