@@ -93,14 +93,14 @@ class LaunchButton(GameButton):
     def __init__(self, entry: ConfigEntry) -> None:
         super().__init__(
             entry, KEY_LAUNCH_GAME, PICK_INSTALLED, ENTITY_LAUNCH_GAME, "mdi:play",
-            lambda jobs, appid: jobs.async_launch(appid),
+            lambda _jobs, appid: entry.runtime_data.launch.async_launch(appid),
         )
+        self._launch = entry.runtime_data.launch
 
     def _check(self) -> None:
-        if self._jobs.game_running():
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="game_running")
-        if self._jobs.move.active:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="moving")
+        reason = self._launch.blocked()
+        if reason:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=reason)
 
 
 class StreamStartButton(SteamEngineEntity, ButtonEntity):
@@ -112,23 +112,24 @@ class StreamStartButton(SteamEngineEntity, ButtonEntity):
     def __init__(self, entry: ConfigEntry) -> None:
         super().__init__(entry, KEY_STREAM_START, ENTITY_STREAM_START)
         self._entry = entry
-        self._jobs = entry.runtime_data.jobs
+        self._launch = entry.runtime_data.launch
 
     async def async_press(self) -> None:
-        if self._jobs.move.active:
-            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="moving")
-        start_task(self.hass, self._entry, self._jobs.async_stream_start(), KEY_STREAM_START)
+        reason = self._launch.blocked(game=False)
+        if reason:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key=reason)
+        start_task(self.hass, self._entry, self._launch.async_stream_start(), KEY_STREAM_START)
 
 
 class StreamStopButton(SteamEngineEntity, ButtonEntity):
     """stream_stop: the stop action, else turns off the TV of the last stream start; then what the
-    option stop_mode says (steam_jobs.py async_stream_stop)."""
+    option stop_mode says (steam_launch.py async_stream_stop)."""
 
     _attr_icon = "mdi:television-off"
 
     def __init__(self, entry: ConfigEntry) -> None:
         super().__init__(entry, KEY_STREAM_STOP, ENTITY_STREAM_STOP)
-        self._jobs = entry.runtime_data.jobs
+        self._launch = entry.runtime_data.launch
 
     async def async_press(self) -> None:
-        await self._jobs.async_stream_stop()
+        await self._launch.async_stream_stop()

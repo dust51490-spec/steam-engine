@@ -1857,7 +1857,7 @@ async def test_only_ascii_app_ids(hass: HomeAssistant, hass_storage: dict[str, A
     assert jobs.job == ["10"]
     assert jobs.queue == []
     assert await jobs.async_uninstall(superscript) == {"sent": False, "reason": "invalid_appid"}
-    assert await jobs.async_launch(arabic) == {"sent": False, "reason": "invalid_appid"}
+    assert await entry.runtime_data.launch.async_launch(arabic) == {"sent": False, "reason": "invalid_appid"}
 
 
 def test_install_command() -> None:

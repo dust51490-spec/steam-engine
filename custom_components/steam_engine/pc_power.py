@@ -824,7 +824,7 @@ class PcPower(Part):
         """Wake the PC if it is off (and mark it as woken, which allows auto off), then wait
         until the Steam agent and optionally another entity are ready. before_wake runs right
         before the PC is woken, only when it really has to be woken (a game start leaves a note
-        for the lock script there, steam_jobs.py). A woken PC gets BOOT_PAUSE more before the
+        for the lock script there, steam_launch.py). A woken PC gets BOOT_PAUSE more before the
         answer, unless settle is False (a stream: the streaming host runs as a service, and a game
         waits for the stream anyway)."""
         woken = False

@@ -172,7 +172,7 @@ CONF_STREAMING_ENABLED = "enabled"
 # the agent does not detect); "" = the agent's detection only
 CONF_STREAM_ENTITY = "stream_entity"
 # A game start that has to wake the PC waits for a stream to connect before the game starts, so it
-# shows in the stream (steam_jobs.py async_launch); only with the switch on
+# shows in the stream (steam_launch.py async_launch); only with the switch on
 CONF_LAUNCH_WAITS = "launch_waits"
 CONF_WAIT_MINUTES = "wait_minutes"  # how long it waits
 # TVs (media_player entities) a stream can be started on (stream_tv.py); only with the switch on
@@ -183,7 +183,7 @@ CONF_APP_SOURCE = "app_source"
 # scripts get the variables media_player, pc, appid and host_id. "" = none (stop: the TV is turned off)
 CONF_START_ACTION = "start_action"
 CONF_STOP_ACTION = "stop_action"
-# What the button "End stream" (stream_stop) does besides the TV or the stop action (steam_jobs.py
+# What the button "End stream" (stream_stop) does besides the TV or the stop action (steam_launch.py
 # async_stream_stop): nothing more, close the running games, or close them and shut the PC down when
 # an automation woke it (the wake flag, as for auto off)
 CONF_STOP_MODE = "stop_mode"

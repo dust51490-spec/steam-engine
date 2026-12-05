@@ -181,7 +181,7 @@ async def test_note_before_the_wake_and_cleared_after_the_launch(hass: HomeAssis
     rec.events.clear()
 
     before = dt_util.utcnow()
-    result = await entry.runtime_data.jobs.async_launch("1234")
+    result = await entry.runtime_data.launch.async_launch("1234")
     assert result == {"sent": True}
     assert rec.order() == ["note", "wake", "launch:1234", "clear"]
     note = rec.notes()[0]
@@ -205,7 +205,7 @@ async def test_no_note_without_the_option(hass: HomeAssistant, setup_entry: Setu
     rec = Recorder(hass)
     entry = await setup_entry(_options(False))
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["wake", "launch:1234"]
 
 
@@ -214,7 +214,7 @@ async def test_no_note_while_the_pc_is_on(hass: HomeAssistant, setup_entry: Setu
     rec = Recorder(hass)
     entry = await setup_entry(_options(True))
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["launch:1234"]
 
 
@@ -242,7 +242,7 @@ async def test_note_cleared_when_the_agent_does_not_come(hass: HomeAssistant, se
     entry = await setup_entry(_options(True))
     rec.events.clear()
     with patch("custom_components.steam_engine.steam_jobs.WAKE_TIMEOUT", timedelta(seconds=0.2)):
-        result = await entry.runtime_data.jobs.async_launch("1234")
+        result = await entry.runtime_data.launch.async_launch("1234")
     assert result == {"sent": False, "reason": "agent_offline"}
     assert rec.order() == ["note", "wake", "clear"]
 
@@ -255,7 +255,7 @@ async def test_note_cleared_after_ten_minutes(hass: HomeAssistant, setup_entry: 
     entry = await setup_entry(_options(True))
     rec.events.clear()
     with patch("custom_components.steam_engine.steam_jobs.WAKE_TIMEOUT", timedelta(hours=1)):
-        launch = asyncio.create_task(entry.runtime_data.jobs.async_launch("1234"))
+        launch = asyncio.create_task(entry.runtime_data.launch.async_launch("1234"))
         for _ in range(20):
             await asyncio.sleep(0.01)
         assert rec.order() == ["note", "wake"]
@@ -284,7 +284,7 @@ async def test_failed_clear_is_tried_again(hass: HomeAssistant, setup_entry: Set
     entry = await setup_entry(_options(True))
     rec.events.clear()
     rec.failing_clears = 1
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["note", "wake", "launch:1234"]
     assert rec.failed_clears == 1
 
@@ -307,7 +307,7 @@ async def test_failed_clears_stop_when_the_note_ends(
     entry = await setup_entry(_options(True))
     rec.events.clear()
     rec.failing_clears = 1000
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.failed_clears == 1
 
     for _ in range(12):

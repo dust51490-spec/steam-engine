@@ -286,7 +286,7 @@ async def test_installs_and_game_starts_wait_for_a_move(
     await _settle(hass)
     response = await hass.services.async_call(DOMAIN, "install", {"appid": "30"}, blocking=True, return_response=True)
     assert response == {"queued": True, "sent": False}
-    assert await entry.runtime_data.jobs.async_launch("10") == {"sent": False, "reason": "moving"}
+    assert await entry.runtime_data.launch.async_launch("10") == {"sent": False, "reason": "moving"}
     with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(DOMAIN, "launch", {"appid": "10"}, blocking=True)
     assert err.value.translation_key == "moving"

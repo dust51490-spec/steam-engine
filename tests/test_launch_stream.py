@@ -79,12 +79,12 @@ async def test_waits_for_the_stream_then_launches(hass: HomeAssistant, setup_ent
     hass.states.async_set(STREAMING, "off", {"clients": 0})
     rec = Recorder(hass)
     entry = await setup_entry(_options(unlocked=True))
-    jobs = entry.runtime_data.jobs
-    assert jobs.stream_wait == timedelta(minutes=5)
+    launcher = entry.runtime_data.launch
+    assert launcher.stream_wait == timedelta(minutes=5)
     rec.events.clear()
 
     with patch("custom_components.steam_engine.stream.SETTLE", timedelta(seconds=0.3)):
-        launch = asyncio.create_task(jobs.async_launch("1234"))
+        launch = asyncio.create_task(launcher.async_launch("1234"))
         await _turns()
         assert rec.order() == ["note", "wake"]
         assert _waiting(hass) == "1234"
@@ -106,7 +106,7 @@ async def test_launches_at_once_when_the_stream_is_settled(hass: HomeAssistant, 
     entry = await setup_entry(_options())
     rec.events.clear()
     with patch("custom_components.steam_engine.stream.SETTLE", timedelta(hours=1)):
-        assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+        assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["wake", "launch:1234"]
 
 
@@ -117,11 +117,11 @@ async def test_no_stream_in_time(hass: HomeAssistant, setup_entry: Setup) -> Non
     rec = Recorder(hass)
     entry = await setup_entry(_options(unlocked=True))
     pushes = async_mock_service(hass, "notify", PHONE)
-    jobs = entry.runtime_data.jobs
-    jobs.stream_wait = timedelta(seconds=0.2)
+    launcher = entry.runtime_data.launch
+    launcher.stream_wait = timedelta(seconds=0.2)
     rec.events.clear()
 
-    assert await jobs.async_launch("1234") == {"sent": False, "reason": "stream_not_connected"}
+    assert await launcher.async_launch("1234") == {"sent": False, "reason": "stream_not_connected"}
     assert rec.order() == ["note", "wake", "clear"]
     await hass.async_block_till_done()
     assert len(pushes) == 1
@@ -139,7 +139,7 @@ async def test_own_stream_entity_counts(hass: HomeAssistant, setup_entry: Setup)
     entry = await setup_entry(_options(entity=OWN_STREAM))
     rec.events.clear()
     with patch("custom_components.steam_engine.stream.SETTLE", timedelta(0)):
-        launch = asyncio.create_task(entry.runtime_data.jobs.async_launch("1234"))
+        launch = asyncio.create_task(entry.runtime_data.launch.async_launch("1234"))
         await _turns()
         assert rec.order() == ["wake"]
         hass.states.async_set(OWN_STREAM, "on")
@@ -155,7 +155,7 @@ async def test_game_started_meanwhile(hass: HomeAssistant, setup_entry: Setup) -
     entry = await setup_entry(_options())
     rec.events.clear()
     with patch("custom_components.steam_engine.stream.SETTLE", timedelta(0)):
-        launch = asyncio.create_task(entry.runtime_data.jobs.async_launch("1234"))
+        launch = asyncio.create_task(entry.runtime_data.launch.async_launch("1234"))
         await _turns()
         hass.states.async_set(GAME_RUNNING, "on", {"appid": 99})
         hass.states.async_set(STREAMING, "on", {"clients": 1})
@@ -169,7 +169,7 @@ async def test_without_detection_launches_as_today(hass: HomeAssistant, setup_en
     rec = Recorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["wake", "launch:1234"]
 
 
@@ -181,9 +181,9 @@ async def test_switch_or_option_off_is_unchanged(
     hass.states.async_set(STREAMING, "off", {"clients": 0})
     rec = Recorder(hass)
     entry = await setup_entry(_options(enabled=enabled, waits=waits))
-    assert entry.runtime_data.jobs.stream_wait is None
+    assert entry.runtime_data.launch.stream_wait is None
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["wake", "launch:1234"]
 
 
@@ -193,9 +193,9 @@ async def test_target_pc_never_waits(hass: HomeAssistant, setup_entry: Setup) ->
     hass.states.async_set(STREAMING, "off", {"clients": 0})
     rec = Recorder(hass)
     entry = await setup_entry(_options())
-    assert entry.runtime_data.jobs.stream_wait is not None
+    assert entry.runtime_data.launch.stream_wait is not None
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234", "pc") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234", "pc") == {"sent": True}
     assert rec.order() == ["wake", "launch:1234"]
 
 
@@ -206,7 +206,7 @@ async def test_pc_on_is_unchanged(hass: HomeAssistant, setup_entry: Setup) -> No
     rec = Recorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234") == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234") == {"sent": True}
     assert rec.order() == ["launch:1234"]
 
 
@@ -219,7 +219,7 @@ async def test_reload_during_the_wait_ends_it_quietly(hass: HomeAssistant, setup
     pushes = async_mock_service(hass, "notify", PHONE)
     rec.events.clear()
 
-    launch = asyncio.create_task(entry.runtime_data.jobs.async_launch("1234"))
+    launch = asyncio.create_task(entry.runtime_data.launch.async_launch("1234"))
     await _turns()
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert await launch == {"sent": False, "reason": "cancelled"}

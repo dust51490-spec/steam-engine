@@ -25,6 +25,9 @@
 - Internal: the reason each game of a job failed and the game names for pushes, events and sensors
   are kept in one place each; the integration's parts learn of a finished update check through a
   listener instead of the event bus (the event `steam_engine_check_done` stays).
+- Internal: game starts and streams are a part of their own (`steam_launch.py`, was in
+  `steam_jobs.py`); the actions, the buttons and the start itself share one check whether a start
+  can go out (a game running, a move).
 - Internal (card): both styles share the job, queue and updates parts; the service calls share one
   busy and error helper; the editor takes its defaults from the card's own configuration.
 - PC: every job closes the Steam client the same way (90 s, then 60 s more, then a short pause);

@@ -4,8 +4,8 @@ The integration talks to a small agent on the PC over MQTT (see PROTOCOL.md). It
 presence.py (whether the PC is on), pc_power.py (wake, auto off, idle prompt, reminder, the PC
 switch), steam_progress.py (download state, Steam busy), plugin_busy.py (plugins that keep the PC
 busy), stream.py (a connected stream keeps the PC on), stream_tv.py (the TVs a stream starts
-on), steam_updates.py (update check), steam_jobs.py (install, uninstall, move and launch jobs with a
-queue, automatic updates), steam_move.py (what a move to another drive reports), active_hours.py (the time of day for automatic work), steam_owned.py
+on), steam_updates.py (update check), steam_jobs.py (install, uninstall and move jobs with a
+queue, automatic updates), steam_launch.py (game starts and streams), steam_move.py (what a move to another drive reports), active_hours.py (the time of day for automatic work), steam_owned.py
 (owned games and new purchases), steam_images.py (the games' image URLs from the Steam store),
 steam_notify.py (pushes), steam_events.py (events for automations), game_choice.py with select.py, button.py
 and switch.py (pick a game to install, uninstall, start or update automatically) and issues.py
@@ -60,6 +60,7 @@ from .plugin_busy import PluginBusy
 from .presence import PcPresence
 from .steam_images import SteamImages, async_remove_store as async_remove_images
 from .steam_jobs import SteamJobs, parse_appids
+from .steam_launch import SteamLaunch
 from .steam_move import SteamMove
 from .steam_events import SteamEvents
 from .steam_notify import SteamNotify
@@ -151,6 +152,7 @@ class SteamEngineData:
     stream: PcStream
     updates: SteamUpdates
     jobs: SteamJobs
+    launch: SteamLaunch
     owned: SteamOwned
     device: DeviceInfo
     choice: GameChoice
@@ -211,6 +213,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
         remove_stream_entities(hass, entry.entry_id)
     jobs = SteamJobs(hass, entry, options, power, progress, updates, agent, hours, move, tvs, names)
     await jobs.async_load()
+    launch = SteamLaunch(hass, entry, options, jobs)
     owned = SteamOwned(hass, entry, options, agent, own, jobs, names)
     images = SteamImages(hass, entry, agent, updates, owned, names)
     await images.async_load()
@@ -226,6 +229,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
         stream,
         updates,
         jobs,
+        launch,
         owned,
         steam_engine_device(hass, entry, names),
         choice,
@@ -238,7 +242,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
 
     # In this order: each part reads the ones before it
     parts: tuple[Part, ...] = (
-        presence, progress, plugin_busy, stream, power, updates, hours, move, jobs, owned, images, notify, events, issues
+        presence, progress, plugin_busy, stream, power, updates, hours, move, jobs, launch, owned, images, notify, events, issues
     )
 
     # Start only when HA is running, so the watched entities have their states.
@@ -371,11 +375,9 @@ async def _move(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: Servic
 
 def _check_launch(entry: SteamEngineConfigEntry, call: ServiceCall, game: bool = True) -> None:
     """Said here when nobody waits for the answer: the answer of a job running on its own would be lost."""
-    jobs = entry.runtime_data.jobs
-    if not call.return_response and game and jobs.game_running():
-        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="game_running")
-    if not call.return_response and jobs.move.active:
-        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="moving")
+    reason = entry.runtime_data.launch.blocked(game)
+    if reason and not call.return_response:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key=reason)
 
 
 def _check_tv(entry: SteamEngineConfigEntry, tv: str | None) -> None:
@@ -394,20 +396,20 @@ async def _launch(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: Serv
     if target != TARGET_PC:
         _check_tv(entry, target)
     _check_launch(entry, call)
-    job = entry.runtime_data.jobs.async_launch(call.data["appid"], target)
+    job = entry.runtime_data.launch.async_launch(call.data["appid"], target)
     return await _respond_or_start(hass, entry, call, job, SERVICE_LAUNCH)
 
 
 async def _stream_start(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: ServiceCall) -> ServiceResponse:
     _check_tv(entry, call.data.get("media_player"))
     _check_launch(entry, call, game=False)  # the stream starts while a game runs, without the game
-    target = entry.runtime_data.jobs.async_stream_start(call.data.get("media_player"), call.data.get("appid"))
+    target = entry.runtime_data.launch.async_stream_start(call.data.get("media_player"), call.data.get("appid"))
     return await _respond_or_start(hass, entry, call, target, SERVICE_STREAM_START)
 
 
 async def _stream_stop(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: ServiceCall) -> ServiceResponse:
     _check_tv(entry, call.data.get("media_player"))
-    result = await entry.runtime_data.jobs.async_stream_stop(call.data.get("media_player"))
+    result = await entry.runtime_data.launch.async_stream_stop(call.data.get("media_player"))
     return result if call.return_response else None
 
 

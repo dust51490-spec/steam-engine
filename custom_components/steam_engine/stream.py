@@ -8,7 +8,7 @@ this protection is always on. The agent's sensor may be created only after the s
 start after Sunshine was installed) and may get another entity ID: it is looked up again whenever the
 entity registry changes, without a reload.
 
-A game start that wakes the PC can wait for a stream (option launch_waits, steam_jobs.py): it starts
+A game start that wakes the PC can wait for a stream (option launch_waits, steam_launch.py): it starts
 the game once a stream is connected and SETTLE old (settled).
 """
 

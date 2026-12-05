@@ -230,7 +230,7 @@ async def test_stream_start_wakes_turns_the_tv_on_and_waits(hass: HomeAssistant,
     entry = await setup_entry(_options(source="Moonlight"))
     rec.events.clear()
 
-    start = asyncio.create_task(entry.runtime_data.jobs.async_stream_start())
+    start = asyncio.create_task(entry.runtime_data.launch.async_stream_start())
     await _turns()
     assert rec.pc_side() == ["note", "wake"]
     assert f"turn_on:{TV}" in rec.order()
@@ -253,9 +253,9 @@ async def test_stream_start_runs_the_start_action(hass: HomeAssistant, setup_ent
     rec = TvRecorder(hass)
     entry = await setup_entry(_options(tvs=(TV, TV2), start=START_SCRIPT))
     rec.events.clear()
-    jobs = entry.runtime_data.jobs
-    jobs.stream_timeout = timedelta(seconds=0.2)
-    assert await jobs.async_stream_start(TV2) == {"connected": False, "reason": "stream_not_connected"}
+    launcher = entry.runtime_data.launch
+    launcher.stream_timeout = timedelta(seconds=0.2)
+    assert await launcher.async_stream_start(TV2) == {"connected": False, "reason": "stream_not_connected"}
     await hass.async_block_till_done()
     assert rec.order() == [f"turn_on:{TV2}", f"script:{START_SCRIPT}"]
     assert rec.scripts[0]["variables"] == {"media_player": TV2, "pc": "", "appid": "", "host_id": ""}
@@ -272,7 +272,7 @@ async def test_stream_start_runs_the_start_action_right_after_the_wake(
     entry = await setup_entry(_options(start=START_SCRIPT))
     rec.events.clear()
     with patch("custom_components.steam_engine.pc_power.BOOT_PAUSE", 3600):
-        start = asyncio.create_task(entry.runtime_data.jobs.async_stream_start())
+        start = asyncio.create_task(entry.runtime_data.launch.async_stream_start())
         await _turns()
         assert rec.pc_side() == ["note", "wake"]
         assert f"script:{START_SCRIPT}" in rec.order()
@@ -292,7 +292,7 @@ async def test_start_action_waits_for_the_host_id_after_the_wake(
     entry = await setup_entry(_options(start=START_SCRIPT))
     rec.events.clear()
     host_id = "6D5A841D-6D8D-870B-FC97-A5DE28A56DD7"
-    start = asyncio.create_task(entry.runtime_data.jobs.async_stream_start())
+    start = asyncio.create_task(entry.runtime_data.launch.async_stream_start())
     await _turns()
     assert rec.pc_side() == ["note", "wake"]
     assert f"script:{START_SCRIPT}" not in rec.order()
@@ -312,9 +312,9 @@ async def test_start_action_gets_the_host_id(hass: HomeAssistant, setup_entry: S
     hass.states.async_set(STREAMING, "off", {"clients": 0, "host": "sunshine", "host_id": host_id})
     rec = TvRecorder(hass)
     entry = await setup_entry(_options(tvs=(TV,), start=START_SCRIPT))
-    jobs = entry.runtime_data.jobs
-    jobs.stream_timeout = timedelta(seconds=0.2)
-    await jobs.async_stream_start(TV)
+    launcher = entry.runtime_data.launch
+    launcher.stream_timeout = timedelta(seconds=0.2)
+    await launcher.async_stream_start(TV)
     await hass.async_block_till_done()
     assert rec.scripts[0]["variables"]["host_id"] == host_id
     # A value that is no text counts as none
@@ -330,10 +330,10 @@ async def test_stream_start_without_stream_in_time(hass: HomeAssistant, setup_en
     entry = await setup_entry(_options())
     pushes = async_mock_service(hass, "notify", PHONE)
     rec.events.clear()
-    jobs = entry.runtime_data.jobs
-    jobs.stream_timeout = timedelta(seconds=0.2)
+    launcher = entry.runtime_data.launch
+    launcher.stream_timeout = timedelta(seconds=0.2)
 
-    assert await jobs.async_stream_start() == {"connected": False, "reason": "stream_not_connected"}
+    assert await launcher.async_stream_start() == {"connected": False, "reason": "stream_not_connected"}
     assert rec.pc_side() == ["note", "wake", "clear"]
     await hass.async_block_till_done()
     assert len(pushes) == 1
@@ -353,7 +353,7 @@ async def test_tv_that_does_not_come(hass: HomeAssistant, setup_entry: Setup) ->
     rec.events.clear()
 
     with patch("custom_components.steam_engine.stream_tv.TV_WAIT", timedelta(seconds=0.1)):
-        start = asyncio.create_task(entry.runtime_data.jobs.async_stream_start())
+        start = asyncio.create_task(entry.runtime_data.launch.async_stream_start())
         await _turns(30)
         await hass.async_block_till_done()
         assert len(pushes) == 1
@@ -391,7 +391,7 @@ async def test_stream_connected_already_needs_no_wake(hass: HomeAssistant, setup
     rec = TvRecorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_stream_start() == {"connected": True}
+    assert await entry.runtime_data.launch.async_stream_start() == {"connected": True}
     assert rec.order() == [f"turn_on:{TV}"]
 
 
@@ -404,7 +404,7 @@ async def test_stream_start_while_a_game_runs(hass: HomeAssistant, setup_entry: 
     rec = TvRecorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_stream_start(appid="1234") == {
+    assert await entry.runtime_data.launch.async_stream_start(appid="1234") == {
         "connected": True,
         "sent": False,
         "reason": "game_running",
@@ -412,7 +412,7 @@ async def test_stream_start_while_a_game_runs(hass: HomeAssistant, setup_entry: 
     assert rec.order() == [f"turn_on:{TV}"]
     # launch on a TV is refused as on the PC
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234", TV) == {"sent": False, "reason": "game_running"}
+    assert await entry.runtime_data.launch.async_launch("1234", TV) == {"sent": False, "reason": "game_running"}
     assert rec.order() == []
 
 
@@ -423,10 +423,10 @@ async def test_one_stream_start_at_a_time(hass: HomeAssistant, setup_entry: Setu
     rec = TvRecorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    jobs = entry.runtime_data.jobs
-    first = asyncio.create_task(jobs.async_launch("1234", TV))
+    launcher = entry.runtime_data.launch
+    first = asyncio.create_task(launcher.async_launch("1234", TV))
     await _turns()
-    assert await jobs.async_launch("1234", TV) == {"connected": False, "sent": False, "reason": "stream_starting"}
+    assert await launcher.async_launch("1234", TV) == {"connected": False, "sent": False, "reason": "stream_starting"}
     with patch("custom_components.steam_engine.stream.SETTLE", timedelta(0)):
         hass.states.async_set(STREAMING, "on", {"clients": 1})
         assert await first == {"connected": True, "sent": True}
@@ -442,7 +442,7 @@ async def test_stop_ends_a_waiting_start(hass: HomeAssistant, setup_entry: Setup
     entry = await setup_entry(_options(start=START_SCRIPT))
     pushes = async_mock_service(hass, "notify", PHONE)
     rec.events.clear()
-    start = asyncio.create_task(entry.runtime_data.jobs.async_launch("1234", TV))
+    start = asyncio.create_task(entry.runtime_data.launch.async_launch("1234", TV))
     await _turns()
     assert not start.done()
     await hass.services.async_call(DOMAIN, "stream_stop", {}, blocking=True)
@@ -460,7 +460,7 @@ async def test_no_stream_detection(hass: HomeAssistant, setup_entry: Setup) -> N
     rec = TvRecorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_stream_start() == {
+    assert await entry.runtime_data.launch.async_stream_start() == {
         "connected": False,
         "reason": "no_stream_detection",
     }
@@ -480,7 +480,7 @@ async def test_launch_on_a_tv_waits_for_the_stream(hass: HomeAssistant, setup_en
     rec.events.clear()
 
     with patch("custom_components.steam_engine.stream.SETTLE", timedelta(0)):
-        launch = asyncio.create_task(entry.runtime_data.jobs.async_launch("1234", TV2))
+        launch = asyncio.create_task(entry.runtime_data.launch.async_launch("1234", TV2))
         await _turns()
         assert rec.pc_side() == ["note", "wake"]
         assert json.loads(rec.notes()[0]["payload"])["appid"] == "1234"
@@ -498,7 +498,7 @@ async def test_launch_into_a_settled_stream_at_once(hass: HomeAssistant, setup_e
     rec = TvRecorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234", TV) == {"connected": True, "sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234", TV) == {"connected": True, "sent": True}
     assert rec.order() == ["launch:1234"]
 
 
@@ -512,7 +512,7 @@ async def test_launch_without_a_tv_is_unchanged(
     rec = TvRecorder(hass)
     entry = await setup_entry(_options())
     rec.events.clear()
-    assert await entry.runtime_data.jobs.async_launch("1234", target) == {"sent": True}
+    assert await entry.runtime_data.launch.async_launch("1234", target) == {"sent": True}
     assert rec.order() == ["wake", "launch:1234"]
 
 
@@ -544,7 +544,7 @@ async def test_stream_stop_turns_off_the_last_tv(hass: HomeAssistant, setup_entr
     hass.states.async_set(STREAMING, "on", {"clients": 1})
     rec = TvRecorder(hass)
     entry = await setup_entry(_options(tvs=(TV, TV2)))
-    await entry.runtime_data.jobs.async_stream_start(TV2)
+    await entry.runtime_data.launch.async_stream_start(TV2)
     rec.events.clear()
     result = await hass.services.async_call(DOMAIN, "stream_stop", {}, blocking=True, return_response=True)
     assert result == {"stopped": True}
@@ -598,7 +598,7 @@ async def test_last_tv_kept_over_a_reload(hass: HomeAssistant, setup_entry: Setu
     hass.states.async_set(STREAMING, "on", {"clients": 1})
     rec = TvRecorder(hass)
     entry = await setup_entry(_options(tvs=(TV, TV2)))
-    await entry.runtime_data.jobs.async_stream_start(TV2)
+    await entry.runtime_data.launch.async_stream_start(TV2)
     streaming = {**entry.options[SECTION_STREAMING], CONF_STOP_MODE: STOP_TV}
     hass.config_entries.async_update_entry(entry, options={**entry.options, SECTION_STREAMING: streaming})
     await hass.async_block_till_done(wait_background_tasks=True)

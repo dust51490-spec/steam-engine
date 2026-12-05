@@ -10,7 +10,7 @@ turning the TV off; they are triggered like the wake entity (WAKE_ACTIONS; a swi
 turned off), without waiting, and
 only scripts get the variables media_player, pc, appid and host_id (the streaming host's ID the
 agent reports, '' without one). The flows that wake the PC and wait for
-the stream are in steam_jobs.py (async_stream_start).
+the stream are in steam_launch.py (async_stream_start).
 
 The stream entities exist only with streaming switched on and at least one TV; otherwise the setup
 removes them from the entity registry by their unique IDs (remove_stream_entities).
@@ -68,7 +68,7 @@ class StreamTvs:
         self.app_source = str(streaming[CONF_APP_SOURCE] or "").strip()
         self.start_action = str(streaming[CONF_START_ACTION] or "")
         self.stop_action = str(streaming[CONF_STOP_ACTION] or "")
-        # What "End stream" does besides (steam_jobs.py async_stream_stop)
+        # What "End stream" does besides (steam_launch.py async_stream_stop)
         mode = str(streaming[CONF_STOP_MODE] or "")
         self.stop_mode = mode if mode in STOP_MODES else STOP_SHUTDOWN
         # The TV of the button "Start stream" and of stream_start without a TV (select stream_on)

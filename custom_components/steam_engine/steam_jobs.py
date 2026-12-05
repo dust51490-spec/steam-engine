@@ -1,5 +1,5 @@
-"""Steam jobs: install/update, uninstall, move and launch through the Steam agent, with a queue, and
-the automatic updates.
+"""Steam jobs: install/update, uninstall and move through the Steam agent, with a queue, and the
+automatic updates. Game starts and streams: steam_launch.py, which wakes the PC through agent_ready.
 
 The lists live in the integration's store (.storage/steam_engine.lists): job (games handed to the
 PC whose end was not seen yet), queue (games waiting for the running job), after_game (games not
@@ -75,7 +75,6 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-import json
 import logging
 import secrets
 from typing import Any
@@ -90,35 +89,24 @@ from . import protocol
 from .active_hours import ActiveHours
 from .agent_entities import AgentEntities, async_send_agent_command, library_games
 from .const import (
-    CONF_LAUNCH_UNLOCKED,
-    CONF_LAUNCH_WAITS,
     CONF_LINK,
     CONF_OVERFLOW_DRIVE,
-    CONF_STREAMING_ENABLED,
-    CONF_WAIT_MINUTES,
-    LAUNCH_PENDING_VALID,
     PUSH_PROBLEMS,
     REPEAT_GUARD,
     SECTION_NOTIFY,
-    SECTION_PC,
     SECTION_STEAM,
-    SECTION_STREAMING,
-    STOP_SHUTDOWN,
-    STOP_TV,
     STORAGE_VERSION,
-    lock_wait,
 )
 from .game_size import known_game_bytes
 from .parts import Part, start_task, wait_until
 from .pc_power import PcPower
 from .pc import UNNAMED, PcNames
-from .push import TAG_LAUNCH, TAG_MOVE, TAG_PROGRESS, TAG_STREAM, TAG_UNINSTALL, send_push
+from .push import TAG_MOVE, TAG_PROGRESS, TAG_UNINSTALL, send_push
 from .space import drive_letter, drives_of, find_drive, needed_gb, reserve_of
 from .steam_move import SteamMove
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
-from .stream import REPORT_WAIT
-from .stream_tv import TARGET_PC, StreamTvs
+from .stream_tv import StreamTvs
 from .texts import Texts
 from .values import number
 
@@ -127,10 +115,6 @@ _LOGGER = logging.getLogger(__name__)
 WAKE_TIMEOUT = timedelta(minutes=6)
 SEND_TRIES = 3
 SEND_WAIT = timedelta(seconds=60)  # per try: the agent must report a state of the job
-# A clear of the launch note the broker did not take is sent again after this time
-LAUNCH_NOTE_RETRY = timedelta(minutes=1)
-# The app ID of the note for the lock script when a stream starts without a game
-NO_GAME = "0"
 QUEUE_DELAY = 20  # seconds after the end of a job before the queue moves on (unless a job starts)
 # Seconds after an end naming a running game the agent does not show yet: it reads the running game
 # once a round (20 s), so it shows it by then; one closed before that it never shows
@@ -138,9 +122,6 @@ GAME_SEEN_WAIT = 30
 AUTO_TRIES = 2  # automatic jobs per game and public state (a second try after a failed one)
 # After a successful move: the library is asked for if it does not show the game on its new drive by then
 MOVE_LIBRARY_CHECK = timedelta(seconds=90)
-# After "End stream" the PC is shut down once it is free (games closed, the stream's grace over);
-# not later than this, so a game that does not close keeps it on (auto off decides then)
-STREAM_STOP_WAIT = timedelta(minutes=10)
 # Lists in the store
 JOB = "job"
 QUEUE = "queue"
@@ -184,7 +165,7 @@ def parse_appids(value: Any) -> list[str]:
 
 
 class SteamJobs(Part):
-    """Hands install, uninstall and launch jobs to the Steam agent, waking the PC when needed."""
+    """Hands install, uninstall and move jobs to the Steam agent, waking the PC when needed."""
 
     def __init__(
         self,
@@ -213,23 +194,8 @@ class SteamJobs(Part):
         self.updates = updates
         self.notify: dict[str, Any] = options[SECTION_NOTIFY]
         self.link: str = options[SECTION_NOTIFY][CONF_LINK]
-        # Start a game on a switched-off PC without the lock at logon (see async_launch)
-        self.launch_unlocked = bool(options[SECTION_PC][CONF_LAUNCH_UNLOCKED])
-        # How long the lock script looks for that note (sent to the PC in async_start)
-        self.lock_wait = lock_wait(options[SECTION_PC])
-        # How long a start waits for a stream; a start that has to wake the PC waits only with the
-        # option launch_waits (stream_wait None: it starts at once)
-        streaming = options[SECTION_STREAMING]
-        self.stream_timeout = timedelta(minutes=int(streaming[CONF_WAIT_MINUTES]))
-        self.stream_wait: timedelta | None = (
-            self.stream_timeout if streaming[CONF_STREAMING_ENABLED] and streaming[CONF_LAUNCH_WAITS] else None
-        )
-        self.launch_wait = ""  # the game whose start waits for a stream right now (for the card)
-        self._stream_starting = False  # a stream start runs (async_stream_start)
         overflow = str(options[SECTION_STEAM].get(CONF_OVERFLOW_DRIVE) or "")
         self.overflow_drive = overflow if protocol.valid_drive(overflow) else ""
-        self._note_timer: CALLBACK_TYPE | None = None
-        self._note_until: datetime | None = None  # end of a note that may still be on the broker
         self._lock = asyncio.Lock()  # one job hand-over at a time; later calls wait their turn
         self._queue_timer: CALLBACK_TYPE | None = None
         self._game_timer: CALLBACK_TYPE | None = None  # see _wait_or_queue
@@ -302,15 +268,10 @@ class SteamJobs(Part):
         self._unsubs.append(self.hours.async_add_listener(self._on_hours))
         self._unsubs.append(self._cancel_queue_timer)
         self._unsubs.append(self._cancel_game_timer)
-        self._unsubs.append(self._cancel_note_timer)
         self._unsubs.append(self.move.async_add_listener(self._on_move_change))
         self._unsubs.append(self.move.async_add_move_listener(self._on_move))
         self._unsubs.append(self._cancel_library_timer)
         self._move_was_active = self.move.active
-        # A note for the lock script left by an earlier run (restart or reload during a game start,
-        # or the option switched off since): nothing of this run set it
-        start_task(self.hass, self._entry, self._clear_launch_note(at_start=True), "launch note")
-        start_task(self.hass, self._entry, self._send_agent_config(), "agent config")
         self._was_running = self.progress.job_running
         # The end found after a restart or reload is told by steam_progress.async_found_end once every
         # part listens, when it is news. What is open goes out once no job runs (also a hand-over a
@@ -496,7 +457,7 @@ class SteamJobs(Part):
         await self._set_list(MUTED, [i for i in current if i != appid] + ([appid] if on else []))
         return {"appid": appid, "muted": on}
 
-    async def _try_publish(self, payload: str) -> bool:
+    async def try_publish(self, payload: str) -> bool:
         try:
             await async_send_agent_command(self.hass, payload, self.names)
         except Exception:  # noqa: BLE001 - MQTT down must not end the caller with an exception
@@ -505,9 +466,9 @@ class SteamJobs(Part):
         return True
 
     def _push_unreachable(self, title_key: str, tag: str, icon: str, extra: str = "") -> None:
-        self._push_failed(title_key, self.tx("agent_unreachable") + extra, tag, icon)
+        self.push_failed(title_key, self.tx("agent_unreachable") + extra, tag, icon)
 
-    def _push_failed(self, title_key: str, message: str, tag: str, icon: str) -> None:
+    def push_failed(self, title_key: str, message: str, tag: str, icon: str) -> None:
         send_push(
             self.hass,
             self.notify,
@@ -525,7 +486,7 @@ class SteamJobs(Part):
             PUSH_PROBLEMS,
         )
 
-    async def _agent_ready(
+    async def agent_ready(
         self,
         title_key: str,
         tag: str,
@@ -922,7 +883,7 @@ class SteamJobs(Part):
                 job = self._list(JOB)
                 if not job:
                     return True  # ended meanwhile
-                await self._try_publish(protocol.install_command(job, self._targets, job_id))
+                await self.try_publish(protocol.install_command(job, self._targets, job_id))
                 if await wait_until(lambda sent=job: self._accepted(sent), SEND_WAIT):
                     _LOGGER.info("Steam job %s accepted (try %s)", job, attempt)
                     return True
@@ -1098,10 +1059,10 @@ class SteamJobs(Part):
         if changed:
             await self._save()
             self._notify_listeners()
-        if not await self._agent_ready("uninstall_failed_title", TAG_UNINSTALL, "mdi:delete-alert-outline"):
+        if not await self.agent_ready("uninstall_failed_title", TAG_UNINSTALL, "mdi:delete-alert-outline"):
             self._uninstall_sent.pop(appid, None)  # a retry once the PC is on goes through
             return {"sent": False, "reason": "agent_offline"}
-        if not await self._try_publish(f"uninstall:{appid}"):
+        if not await self.try_publish(f"uninstall:{appid}"):
             self._uninstall_sent.pop(appid, None)
             return {"sent": False, "reason": "publish_failed"}
         return {"sent": True}
@@ -1153,7 +1114,7 @@ class SteamJobs(Part):
             _LOGGER.info("Move of %s ignored, sent %s s ago", appid, int((now - last).total_seconds()))
             return {"sent": False, "reason": "already_sent"}
         self._move_sent[appid] = now
-        if not await self._agent_ready("move_failed_title", TAG_MOVE, "mdi:folder-alert-outline"):
+        if not await self.agent_ready("move_failed_title", TAG_MOVE, "mdi:folder-alert-outline"):
             self._move_sent.pop(appid, None)  # a retry once the PC is on goes through
             return {"sent": False, "reason": "agent_offline"}
         # After a wake the library and the state of the PC are fresh only now
@@ -1161,7 +1122,7 @@ class SteamJobs(Part):
             self._move_sent.pop(appid, None)
             return {"sent": False, "reason": reason}
         self.move.expect(appid, letter)
-        if not await self._try_publish(f"move:{appid}@{letter}"):
+        if not await self.try_publish(f"move:{appid}@{letter}"):
             self.move.not_sent()
             self._move_sent.pop(appid, None)
             return {"sent": False, "reason": "publish_failed"}
@@ -1203,303 +1164,3 @@ class SteamJobs(Part):
         if self._library_timer is not None:
             self._library_timer()
             self._library_timer = None
-
-    # --- launch ----------------------------------------------------------------------------
-
-    async def async_launch(self, appid: str, target: str | None = None) -> dict[str, Any]:
-        """Start a game on the PC (steam://rungameid through the agent), waking the PC first. Steam
-        starts itself if it does not run yet. Not while a game runs.
-
-        With the option "start games without the lock" a PC that has to be woken for it gets a note
-        first (launch_pending_topic, retained): the lock script reads it at logon and leaves the lock
-        out once. The note goes again once the command was sent, when the agent does not come, and
-        after LAUNCH_PENDING_VALID at the latest. A PC that is on never gets it.
-
-        With the option "game start waits for the stream" (streaming switched on) a start that has
-        to wake the PC sends the command only once a stream is connected and SETTLE old (stream.py),
-        within wait_minutes; without one in time nothing starts (stream_not_connected, a push). An
-        unload during the wait ends it quietly (cancelled). Without any stream detection, with the PC
-        already on, or with the target "pc" chosen (play on the PC itself), it starts as usual.
-
-        With a TV as target (steam_engine.launch with target, the card) the game starts in a stream to
-        that TV (async_stream_start). Without a target, or with "pc", no stream is started."""
-        appid = str(appid).strip()
-        if not protocol.valid_appid(appid):
-            return {"sent": False, "reason": "invalid_appid"}
-        if self.game_running():
-            return {"sent": False, "reason": "game_running"}
-        if self.move.active:
-            return {"sent": False, "reason": "moving"}  # Steam is closed for a moment during a move
-        if target and target != TARGET_PC:
-            return await self.async_stream_start(target, appid)
-        noted = woken = False
-
-        async def before_wake() -> None:
-            nonlocal noted, woken
-            woken = True
-            if self.launch_unlocked and not noted:
-                noted = await self._set_launch_note(appid)
-
-        try:
-            if not await self._agent_ready(
-                "launch_failed_title", TAG_LAUNCH, "mdi:gamepad-variant-outline", before_wake
-            ):
-                return {"sent": False, "reason": "agent_offline"}
-            if woken and target != TARGET_PC and self.stream_wait is not None and self.power.stream.detects:
-                settled = await self._wait_for_stream(appid, self.stream_wait)
-                if self.power.stream.stopped:
-                    # Unloaded during the wait (a reload): the stream is no longer seen, end quietly
-                    return {"sent": False, "reason": "cancelled"}
-                if not settled:
-                    self._push_failed(
-                        "launch_failed_title",
-                        self.tx("stream_not_connected"),
-                        TAG_LAUNCH,
-                        "mdi:gamepad-variant-outline",
-                    )
-                    return {"sent": False, "reason": "stream_not_connected"}
-                # Checked again: the wait may have taken minutes
-                if self.game_running():
-                    return {"sent": False, "reason": "game_running"}
-                if self.move.active:
-                    return {"sent": False, "reason": "moving"}
-            if not await self._try_publish(f"launch:{appid}"):
-                return {"sent": False, "reason": "publish_failed"}
-            _LOGGER.info("Game %s started on the PC", appid)
-            return {"sent": True}
-        finally:
-            if noted:
-                await self._clear_launch_note()
-
-    async def _wait_for_stream(
-        self, appid: str, timeout: timedelta, cancelled: Callable[[], bool] = lambda: False
-    ) -> bool:
-        """Wait until a stream is connected, and settled for a game; the card shows the wait of a
-        game (launch_wait). True at once after an unload (stream.stopped) or when cancelled."""
-        stream = self.power.stream
-        if not appid:
-            return await wait_until(lambda: stream.stopped or cancelled() or stream.connected, timeout)
-        self.launch_wait = appid
-        self._notify_listeners()
-        try:
-            return await wait_until(lambda: stream.stopped or cancelled() or stream.settled(), timeout)
-        finally:
-            if self.launch_wait == appid:
-                self.launch_wait = ""
-                self._notify_listeners()
-
-    async def async_stream_start(self, media_player: str | None = None, appid: str | None = None) -> dict[str, Any]:
-        """Start a stream to a TV (the one asked for, else the one chosen in stream_on; none without
-        TVs) and, with appid, the game in it. Answer: connected (a stream is connected), with appid
-        sent (the game was started), and reason when something did not happen.
-
-        A game goes into a stream that is connected already once that is SETTLE old. Otherwise the
-        TV is switched on (stream_tv.py) while the PC is woken if it is off: with the note for the
-        lock script whatever the option launch_unlocked says, as the stream was asked for and a locked
-        PC cannot open Big Picture in it, and with the wake flag (pc_power.py). Once the agent and the
-        TV are ready (a push when the TV does not come, the rest goes on) and the agent has reported its
-        streaming host (stream.py, REPORT_WAIT) the start action runs, then
-        it waits up to wait_minutes for the stream (a push when none comes) and starts the game;
-        without a stream nothing starts. Without any stream detection it does not wait: a game
-        starts at once (Steam Link and others show it in the stream), without one the answer is
-        no_stream_detection. A move stops it (Steam is closed for a moment). While a game runs the
-        stream still starts, without the game (game_running). One start at a time (stream_starting);
-        a stop meanwhile (stream_tv.py) ends it quietly (cancelled)."""
-        game = str(appid).strip() if appid is not None else ""
-        stream = self.power.stream
-
-        def answer(reason: str = "", sent: bool = False) -> dict[str, Any]:
-            result: dict[str, Any] = {"connected": stream.connected}
-            if appid is not None:
-                result["sent"] = sent
-            if reason:
-                result["reason"] = reason
-            return result
-
-        if appid is not None and not protocol.valid_appid(game):
-            return answer("invalid_appid")
-        if self.move.active:
-            return answer("moving")
-        if self._stream_starting:
-            return answer("stream_starting")
-        # The stream starts anyway; the game that runs shows in it
-        skipped = "game_running" if game and self.game_running() else ""
-        if skipped:
-            game = ""
-        tv = media_player or self.tvs.stream_on
-        stops = self.tvs.stops
-
-        def stopped() -> bool:
-            return self.tvs.stops != stops
-
-        title, tag, icon = (
-            ("launch_failed_title", TAG_LAUNCH, "mdi:gamepad-variant-outline")
-            if game
-            else ("stream_failed_title", TAG_STREAM, "mdi:television-off")
-        )
-        noted = False
-
-        async def before_wake() -> None:
-            nonlocal noted
-            if not noted:
-                noted = await self._set_launch_note(game or NO_GAME)
-
-        tv_on: asyncio.Task[bool] | None = None
-        self._stream_starting = True
-        try:
-            if not (game and stream.connected):
-                if tv:
-                    tv_on = asyncio.create_task(self.tvs.async_turn_on(tv))
-                # No pause after the wake: the start action runs as soon as the agent is there
-                if not stream.connected and not await self._agent_ready(title, tag, icon, before_wake, settle=False):
-                    return answer("agent_offline")
-                tv_ready = tv_on is None or await tv_on
-                if stopped():
-                    return answer("cancelled")
-                if not tv_ready:
-                    self._push_failed(
-                        "stream_tv_title",
-                        self.tx("stream_tv_unavailable", tv=self.tvs.name(tv)),
-                        TAG_STREAM,
-                        "mdi:television-off",
-                    )
-                if self.tvs.start_action:
-                    # The streaming host's ID comes with the agent's first state, just after it is online
-                    await wait_until(lambda: stream.reported() or stream.stopped or stopped(), REPORT_WAIT)
-                    if stream.stopped or stopped():
-                        return answer("cancelled")
-                    await self.tvs.async_run(self.tvs.start_action, tv, game)
-            if not stream.detects:
-                if not game:
-                    return answer(skipped or "no_stream_detection")
-            else:
-                connected = await self._wait_for_stream(game, self.stream_timeout, stopped)
-                if stream.stopped or stopped():
-                    return answer("cancelled")  # unloaded (a reload) or stopped during the wait
-                if not connected:
-                    self._push_failed(title, self.tx("stream_not_connected"), tag, icon)
-                    return answer("stream_not_connected")
-            if not game:
-                _LOGGER.info("Stream connected (%s)", tv or "no TV")
-                return answer(skipped)
-            # Checked again: the wait may have taken minutes
-            if self.game_running():
-                return answer("game_running")
-            if self.move.active:
-                return answer("moving")
-            if not await self._try_publish(f"launch:{game}"):
-                return answer("publish_failed")
-            _LOGGER.info("Game %s started in the stream (%s)", game, tv or "no TV")
-            return answer(sent=True)
-        finally:
-            self._stream_starting = False
-            if tv_on is not None and not tv_on.done():
-                tv_on.cancel()
-            if noted:
-                await self._clear_launch_note()
-
-    async def async_stream_stop(self, media_player: str | None = None) -> dict[str, Any]:
-        """The button "End stream" and the action stream_stop: the stop action, else the TV off
-        (stream_tv.py), then by the option stop_mode: close_game and shutdown close the running games,
-        shutdown also shuts the PC down when an automation woke it (the wake flag, as auto off). That
-        runs in the background through pc_power's shutdown when idle with all its checks (Steam,
-        plugins, someone at the PC, the stream's grace) and ends without a shutdown when a stream
-        connects again. A stream that ends by itself never comes here. Nothing stopped (no_tv): no game
-        is closed and the PC stays on, the stream may still run. Answer: as stream_tv, plus closing
-        (the games are being closed) and shutdown (the PC goes off once it is free)."""
-        result = await self.tvs.async_stop_stream(media_player)
-        mode = self.tvs.stop_mode
-        if not result.get("stopped") or mode == STOP_TV or not self.power.presence.on:
-            return result
-        if self.game_running():
-            try:
-                await async_send_agent_command(self.hass, "close_games", self.names)
-            except Exception:  # noqa: BLE001 - the PC stays on, as with mode tv
-                _LOGGER.warning("Stream stop: could not send close_games", exc_info=True)
-                return result
-            result["closing"] = True
-        if mode == STOP_SHUTDOWN and self.power.woken():
-            start_task(self.hass, self._entry, self._shutdown_after_stream(dt_util.utcnow()), "stream stop")
-            result["shutdown"] = True
-        return result
-
-    async def _shutdown_after_stream(self, since: datetime) -> None:
-        stream = self.power.stream
-
-        def reconnected() -> bool:
-            # A stream that connected after the stop: someone plays on (connected_since None is from
-            # before the start of the integration)
-            return stream.connected and stream.connected_since is not None and stream.connected_since > since
-
-        result = await self.power.async_shutdown_when_idle(STREAM_STOP_WAIT, reconnected)
-        _LOGGER.info("Stream stop: %s", result)
-
-    async def _send_agent_config(self) -> None:
-        """The PC's settings from the options, retained on agent/config: the agent gets them at its
-        next connect and keeps lock_wait for the lock script, which runs before the network is up."""
-        payload = json.dumps({"lock_wait": self.lock_wait})
-        try:
-            await self.hass.services.async_call(
-                "mqtt",
-                "publish",
-                {"topic": self.names.agent_config_topic, "payload": payload, "qos": 1, "retain": True},
-                blocking=True,
-            )
-        except Exception:  # noqa: BLE001 - the PC keeps the value it has (or 5 s)
-            _LOGGER.warning("Could not send %s to %s", payload, self.names.agent_config_topic, exc_info=True)
-
-    async def _publish_launch_note(self, payload: str) -> bool:
-        try:
-            await self.hass.services.async_call(
-                "mqtt",
-                "publish",
-                {"topic": self.names.launch_pending_topic, "payload": payload, "qos": 1, "retain": True},
-                blocking=True,
-            )
-        except Exception:  # noqa: BLE001 - without the note the PC locks as usual
-            _LOGGER.warning(
-                "Could not send %s to %s", payload or "an empty note", self.names.launch_pending_topic, exc_info=True
-            )
-            return False
-        return True
-
-    async def _set_launch_note(self, appid: str) -> bool:
-        """Leave the note for the lock script, valid for LAUNCH_PENDING_VALID; a timer clears it then."""
-        until_time = dt_util.utcnow() + LAUNCH_PENDING_VALID
-        until = until_time.strftime("%Y-%m-%dT%H:%M:%SZ")
-        if not await self._publish_launch_note(json.dumps({"appid": appid, "until": until})):
-            return False
-        self._note_until = until_time
-        self._cancel_note_timer()
-        self._note_timer = async_call_later(self.hass, LAUNCH_PENDING_VALID, self._on_note_timer)
-        _LOGGER.info("Game %s: the PC is woken and not locked at logon (valid until %s)", appid, until)
-        return True
-
-    async def _clear_launch_note(self, at_start: bool = False) -> None:
-        """Clear the note (empty retained message). At the start only when MQTT is set up: there is
-        no note to clear otherwise, and a missing MQTT is not worth a warning there. A clear the
-        broker did not take is tried again every LAUNCH_NOTE_RETRY while the note may still be valid
-        (the lock script ignores it after its "until"; one an earlier run left is valid for
-        LAUNCH_PENDING_VALID from now at the most)."""
-        self._cancel_note_timer()
-        if at_start:
-            if not self.hass.services.has_service("mqtt", "publish"):
-                return
-            self._note_until = dt_util.utcnow() + LAUNCH_PENDING_VALID
-        if await self._publish_launch_note(""):
-            self._note_until = None
-            return
-        # Not when a new note was set meanwhile: it has its own timer
-        if self._note_timer is None and self._note_until is not None and dt_util.utcnow() < self._note_until:
-            self._note_timer = async_call_later(self.hass, LAUNCH_NOTE_RETRY, self._on_note_timer)
-
-    @callback
-    def _cancel_note_timer(self) -> None:
-        if self._note_timer is not None:
-            self._note_timer()
-            self._note_timer = None
-
-    @callback
-    def _on_note_timer(self, _now: datetime) -> None:
-        self._note_timer = None
-        start_task(self.hass, self._entry, self._clear_launch_note(), "launch note")

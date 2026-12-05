@@ -35,6 +35,7 @@ from .parts import Part
 from .pc_power import PC_PHASES, PcPower
 from .steam_images import SteamImages
 from .steam_jobs import SteamJobs
+from .steam_launch import SteamLaunch
 from .steam_owned import SteamOwned
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
@@ -52,7 +53,7 @@ async def async_setup_entry(
             SteamLastAnswerSensor(entry, updates),
             SteamQuerySensor(entry, updates),
             SteamNotInstalledSensor(entry, entry.runtime_data.owned),
-            SteamDownloadProgressSensor(entry, entry.runtime_data.progress, entry.runtime_data.jobs),
+            SteamDownloadProgressSensor(entry, entry.runtime_data.progress, entry.runtime_data.jobs, entry.runtime_data.launch),
             SteamCurrentGameSensor(
                 entry, entry.runtime_data.agent, entry.runtime_data.owned, entry.runtime_data.images
             ),
@@ -235,19 +236,21 @@ class SteamNotInstalledSensor(_SourceSensor[SteamOwned], RestoreEntity):
 class SteamDownloadProgressSensor(_SourceSensor[SteamProgress]):
     """Percentage of the running Steam job (0 when none runs), attributes job and queue, and for the
     card move (the move to another drive that runs) and move_result (the last one's end), see
-    SteamMove.attributes, and launch_wait (the game whose start waits for a stream, steam_jobs.py)."""
+    SteamMove.attributes, and launch_wait (the game whose start waits for a stream, steam_launch.py)."""
 
     _attr_icon = "mdi:progress-download"
     _attr_native_unit_of_measurement = "%"
     # The move changes every few seconds while it runs; the card reads it live, the history needs it not
     _unrecorded_attributes = frozenset({"move", "move_result", "launch_wait"})
 
-    def __init__(self, entry: ConfigEntry, progress: SteamProgress, jobs: SteamJobs) -> None:
+    def __init__(self, entry: ConfigEntry, progress: SteamProgress, jobs: SteamJobs, launch: SteamLaunch) -> None:
         super().__init__(entry, progress, KEY_DOWNLOAD_PROGRESS, ENTITY_DOWNLOAD_PROGRESS)
         self._jobs = jobs
+        self._launch = launch
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._jobs.async_add_listener(self._on_update))
+        self.async_on_remove(self._launch.async_add_listener(self._on_update))
         self.async_on_remove(self._jobs.move.async_add_listener(self._on_update))
         await super().async_added_to_hass()
 
@@ -261,7 +264,7 @@ class SteamDownloadProgressSensor(_SourceSensor[SteamProgress]):
             "job": self._jobs.job,
             "queue": self._jobs.queue,
             **self._jobs.move.attributes,
-            "launch_wait": self._jobs.launch_wait or None,
+            "launch_wait": self._launch.launch_wait or None,
         }
 
 
