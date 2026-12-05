@@ -59,6 +59,7 @@ from .pc import ATTR_PC, UNNAMED, PcNames, entry_pc_names, pick_entry
 from .pc_power import PcPower
 from .plugin_busy import PluginBusy
 from .presence import PcPresence
+from .space import drive_id, drives_of
 from .steam_images import SteamImages, async_remove_store as async_remove_images
 from .steam_jobs import SteamJobs, parse_appids
 from .steam_launch import SteamLaunch
@@ -104,12 +105,14 @@ PC_WAKE_SCHEMA = vol.Schema(
 )
 NO_FIELDS_SCHEMA = vol.Schema(PC_FIELD)
 # The drive for a first install: its letter, with or without the colon ("E", "e:"), sent in lower case;
-# empty means none (Steam's default library)
+# empty means none (Steam's default library). A drive of a Linux PC is given by the place it is
+# mounted at ("/mnt/games"): that stays as it is here, _drive_of() makes the drive's letter of it
+DRIVE_MSG = "drive must be a drive letter, or for a Linux PC the place the drive is mounted at"
 DRIVE = vol.All(
     cv.string,
     str.strip,
-    vol.Match(r"^(?:[A-Za-z]:?)?$", msg="drive must be a drive letter"),
-    lambda v: v[:1].lower() or None,
+    vol.Match(r"^(?:[A-Za-z]:?|/.*)?$", msg=DRIVE_MSG),
+    lambda v: (v if v.startswith("/") else v[:1].lower()) or None,
 )
 # install takes several games (a comma separated text or a list), the others exactly one
 INSTALL_SCHEMA = vol.Schema(
@@ -117,13 +120,17 @@ INSTALL_SCHEMA = vol.Schema(
 )
 ONE_APPID = vol.All(cv.string, vol.Match(r"^\s*[0-9]+\s*$", msg="appid must be one app ID"))
 ONE_APPID_SCHEMA = vol.Schema({**PC_FIELD, vol.Required("appid"): ONE_APPID})
-# move: one game and the drive to move it to (a letter, with or without the colon), sent in lower case
+# move: one game and the drive to move it to (a letter, with or without the colon, sent in lower case;
+# for a Linux PC the place the drive is mounted at, see DRIVE)
 MOVE_SCHEMA = vol.Schema(
     {
         **PC_FIELD,
         vol.Required("appid"): ONE_APPID,
         vol.Required("drive"): vol.All(
-            cv.string, str.strip, vol.Match(r"^[A-Za-z]:?$", msg="drive must be a drive letter"), lambda v: v[:1].lower()
+            cv.string,
+            str.strip,
+            vol.Match(r"^(?:[A-Za-z]:?|/.*)$", msg=DRIVE_MSG),
+            lambda v: v if v.startswith("/") else v[:1].lower(),
         ),
     }
 )
@@ -360,8 +367,23 @@ async def _refresh(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: Ser
     return await _respond_or_start(hass, entry, call, refresh(), SERVICE_REFRESH)
 
 
+def _drive_of(hass: HomeAssistant, entry: SteamEngineConfigEntry, drive: str | None) -> str | None:
+    """The drive of an action as the jobs take it, a lower-case letter. A Linux PC has no drive
+    letters: its drive is given by the place it is mounted at ("/mnt/games") and looked up in the
+    drives the PC reports (space.py)."""
+    if not drive or not drive.startswith("/"):
+        return drive
+    found = drive_id(drive, drives_of(hass, entry_pc_names(entry.data)))
+    if not found:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="unknown_drive", translation_placeholders={"drive": drive}
+        )
+    return found
+
+
 async def _install(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: ServiceCall) -> ServiceResponse:
-    target = entry.runtime_data.jobs.async_install(parse_appids(call.data["appid"]), drive=call.data.get("drive"))
+    drive = _drive_of(hass, entry, call.data.get("drive"))
+    target = entry.runtime_data.jobs.async_install(parse_appids(call.data["appid"]), drive=drive)
     return await _respond_or_start(hass, entry, call, target, SERVICE_INSTALL)
 
 
@@ -371,7 +393,7 @@ async def _uninstall(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: S
 
 
 async def _move(hass: HomeAssistant, entry: SteamEngineConfigEntry, call: ServiceCall) -> ServiceResponse:
-    target = entry.runtime_data.jobs.async_move(call.data["appid"], call.data["drive"])
+    target = entry.runtime_data.jobs.async_move(call.data["appid"], _drive_of(hass, entry, call.data["drive"]) or "")
     return await _respond_or_start(hass, entry, call, target, SERVICE_MOVE)
 
 

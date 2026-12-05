@@ -498,7 +498,7 @@
         },
         "drive": {
           "name": "Drive",
-          "description": "Only for a first install: the letter of the drive to install to (e.g. E): its Steam library, or a new one the install creates on a drive without one. Empty: a drive stored for the game before (still queued) stays, otherwise Steam's default library (the star in Steam's storage settings); to go back to the default library, give its letter. An installed game stays where it is."
+          "description": "Only for a first install: the drive to install to, by its letter (e.g. E), for a Linux PC by the place it is mounted at (e.g. /mnt/games): its Steam library, or a new one the install creates on a drive without one. Empty: a drive stored for the game before (still queued) stays, otherwise Steam's default library (the star in Steam's storage settings); to go back to the default library, give its drive. An installed game stays where it is."
         },
         "pc": {
           "name": "PC",
@@ -530,7 +530,7 @@
         },
         "drive": {
           "name": "Drive",
-          "description": "The letter of the drive to move the game to (e.g. E)."
+          "description": "The drive to move the game to, by its letter (e.g. E), for a Linux PC by the place it is mounted at (e.g. /mnt/games)."
         },
         "pc": {
           "name": "PC",
@@ -749,6 +749,9 @@
     },
     "game_running": {
       "message": "A game is already running on the PC."
+    },
+    "unknown_drive": {
+      "message": "The PC reports no drive mounted at {drive}."
     },
     "moving": {
       "message": "A game is being moved to another drive on the PC; Steam is closed for a moment then. Try again when it is done."

@@ -1286,9 +1286,10 @@ export function moveMark(result) {
 }
 
 /** The phase of a running move and where it goes, as texts ("F: → E:", "copying"). */
-export function moveDetails(lang, move) {
+export function moveDetails(lang, move, free = null) {
   const details = [];
-  if (move.from && move.drive) details.push(t(lang, 'move_route', { from: move.from, to: move.drive }));
+  const [from, to] = [driveName(move.from, free), driveName(move.drive, free)];
+  if (from && to) details.push(t(lang, 'move_route', { from, to }));
   if (move.phase && `move_phase_${move.phase}` in TEXTS.en) details.push(t(lang, `move_phase_${move.phase}`));
   return details;
 }
@@ -1347,11 +1348,34 @@ export function driveIcon(media) {
  * from the attribute drives: { label ("F:"), letter ("f", '' when the entry has no drive letter),
  * path (its library), free_gb, total_gb, default (Steam's default library for new games, the star
  * in Steam), bus (how the disk is attached, lower case: 'usb', 'nvme', 'sata', ...; '' unknown),
- * media ('ssd' | 'hdd' | '' unknown) }. noLibrary: the drives without a library (the tab Space
+ * media ('ssd' | 'hdd' | '' unknown), mount (only from a Linux PC, which has no drive letters: where
+ * the drive is mounted, shown as its name in place of the letter) }. noLibrary: the drives without a library (the tab Space
  * shows them muted, the install dialog offers them for a first install: the PC creates a Steam
  * library there), same shape with path '' and default false; only those with a drive letter.
  * reserve: the rule of the PC's space check from the attribute space_reserve, { share, min_gb }
  * (spaceReserve), null without it. null without data. */
+/** { mount } for a drive of a Linux PC (its agent sends where the drive is mounted), {} otherwise:
+ * a drive of a Windows PC has no such field and stays as it is. */
+function mountOf(mount) {
+  const text = typeof mount === 'string' ? mount.trim() : '';
+  return text.startsWith('/') ? { mount: text } : {};
+}
+
+/** A drive as the card names it: its letter, a drive of a Linux PC by where it is mounted
+ * ("/mnt/games": Linux has no drive letters, the letter its agent sends is only the ID the actions
+ * use, and it is never shown). drive: a row or choice ({ label, mount }), or a letter ("D:") looked
+ * up in free (freeSpace); every drive of a Windows PC stays as it is, also one not found there. */
+export function driveName(drive, free = null) {
+  if (drive && typeof drive === 'object') return drive.mount || String(drive.label || '');
+  const label = String(drive || '');
+  const all = free ? [...(free.drives || []), ...(free.noLibrary || [])] : [];
+  const found = label ? all.find((d) => String(d.label).toLowerCase() === label.toLowerCase()) : null;
+  if (found) return found.mount || label;
+  // A drive the PC does not report right now (a USB disk unplugged): on a Linux PC its letter says
+  // nothing and where it was mounted is not known here, so it has no name ('')
+  return all.some((d) => d.mount) ? '' : label;
+}
+
 export function freeSpace(state) {
   if (!hasState(state)) return null;
   const raw = Array.isArray(attrs(state).drives) ? attrs(state).drives : [];
@@ -1366,6 +1390,7 @@ export function freeSpace(state) {
       default: !!d.library && d.default === true,
       bus: typeof d.bus === 'string' ? d.bus.trim().toLowerCase() : '',
       media: DRIVE_MEDIA.has(String(d.media || '').toLowerCase()) ? String(d.media).toLowerCase() : '',
+      ...mountOf(d.mount),
     };
   };
   const drives = raw.filter((d) => d && typeof d === 'object');
@@ -1379,9 +1404,9 @@ export function freeSpace(state) {
 
 /** The used space of an installed game with its drive, e.g. "31 GB on F:"; the size alone while
  * the drive is unknown, the drive alone without a size. */
-export function sizeOnDrive(lang, locale, game) {
+export function sizeOnDrive(lang, locale, game, free = null) {
   const size = formatSize(game && game.size_mb, locale);
-  const drive = game ? driveOf(game.drive) : '';
+  const drive = driveName(game ? driveOf(game.drive) : '', free);
   if (!drive) return size;
   return size ? t(lang, 'size_on_drive', { size, drive }) : t(lang, 'on_drive', { drive });
 }
@@ -1420,7 +1445,7 @@ export function driveRows(lang, locale, free, installed) {
       ? t(lang, 'free_of', { free: formatGb(d.free_gb, locale), total: formatGb(d.total_gb, locale) })
       : t(lang, 'free_most', { free: formatGb(d.free_gb, locale) });
     return {
-      label: d.label,
+      label: driveName(d),
       path: d.path,
       text,
       hasTotal,
@@ -1432,6 +1457,7 @@ export function driveRows(lang, locale, free, installed) {
       icon: driveIcon(d.media),
       letter: d.letter,
       games: library && perDrive && d.letter ? perDrive.get(d.letter) || [] : null,
+      ...mountOf(d.mount),
     };
   };
   return [...drives.map((d) => row(d, true)), ...others.map((d) => row(d, false))];
@@ -1529,7 +1555,7 @@ function noSpaceWarning(lang, locale, reserve, drive, sizeMb, extraMb = 0) {
   const fit = drive ? driveFit(reserve, sizeMb, drive.free_gb, extraMb) : null;
   if (!fit || fit.fits) return '';
   return t(lang, 'warn_no_space', {
-    drive: drive.label,
+    drive: driveName(drive),
     missing: formatGb(Math.ceil(fit.missing), locale),
     needed: formatGb(Math.ceil(fit.needed), locale),
     free: formatGb(drive.free_gb, locale),
@@ -2045,7 +2071,7 @@ export function confirmContent(lang, request, m, config, locale) {
   const better = starFit && !starFit.fits ? firstFittingDrive(reserve, choices, sizeMb) : null;
   const preselected = better || star;
   const picked = choices.find((d) => request.drive && d.letter === request.drive) || preselected;
-  const driveHint = better && picked === better ? t(lang, 'drive_preselected', { full: star.label, drive: better.label }) : '';
+  const driveHint = better && picked === better ? t(lang, 'drive_preselected', { full: driveName(star), drive: driveName(better) }) : '';
   const drives = choices.map((d) => driveOption(lang, locale, reserve, d, d === picked, sizeMb));
   const warning = uninstall ? '' : noSpaceWarning(lang, locale, reserve, choices.length ? picked : installDrive(m), sizeMb);
   return {
@@ -2072,7 +2098,7 @@ function driveOption(lang, locale, reserve, d, checked, sizeMb, extraMb = 0) {
   if (fit) fitText = fit.fits ? t(lang, 'drive_fits') : t(lang, 'drive_no_fit', { missing: formatGb(Math.ceil(fit.missing), locale) });
   return {
     letter: d.letter,
-    label: d.label,
+    label: driveName(d),
     free: Number.isFinite(d.free_gb) ? t(lang, 'free_most', { free: formatGb(d.free_gb, locale) }) : '',
     note: d.newLibrary ? t(lang, 'drive_new_library') : '',
     usb: d.bus === 'usb',
@@ -2081,6 +2107,7 @@ function driveOption(lang, locale, reserve, d, checked, sizeMb, extraMb = 0) {
     fit: fitText,
     default: d.default,
     checked,
+    ...mountOf(d.mount),
   };
 }
 
@@ -2097,7 +2124,7 @@ function moveConfirm(lang, request, m, config, locale) {
   const extraMb = game ? game.workshop_mb || 0 : 0;
   const size = formatSize(sizeMb + extraMb, locale);
   const from = game ? driveOf(game.drive) : '';
-  let text = t(lang, size ? 'confirm_move_text_size' : 'confirm_move_text', { size, drive: from || '?' });
+  let text = t(lang, size ? 'confirm_move_text_size' : 'confirm_move_text', { size, drive: driveName(from, m && m.free) || '?' });
   if (m && !m.pcOn) text += ` ${t(lang, 'confirm_pc_off')}`;
   const choices = moveChoices(m, game);
   const reserve = m && m.free ? m.free.reserve : null;
@@ -2171,7 +2198,7 @@ export function gridTile(lang, locale, list, game, m) {
   }
   const shownMeta = meta.filter(Boolean);
   // The capsule's short line keeps the size alone (the sheet names the drive), its label says both
-  const spoken = list === 'installed' ? [sizeOnDrive(lang, locale, game), ...shownMeta.slice(1)].filter(Boolean) : shownMeta;
+  const spoken = list === 'installed' ? [sizeOnDrive(lang, locale, game, m && m.free), ...shownMeta.slice(1)].filter(Boolean) : shownMeta;
   const label = [name, ...flags.map((f) => f.text), ...spoken, ...(auto ? [t(lang, 'auto_update')] : [])].join(', ');
   return { appid: game.appid, name, list, off, update, auto, flags, meta: shownMeta, label };
 }
@@ -2267,10 +2294,10 @@ export function wantsGameSize(detail) {
 
 /** The info line of a game's sheet: size with its drive, last played (or the missing drive) and
  * the size of a pending update, as texts. */
-export function sheetMeta(lang, locale, detail) {
+export function sheetMeta(lang, locale, detail, free = null) {
   const meta = [];
   if (detail.installed) {
-    meta.push(sizeOnDrive(lang, locale, detail.installed));
+    meta.push(sizeOnDrive(lang, locale, detail.installed, free));
     if (detail.unavailable) {
       meta.push(t(lang, 'drive_unavailable'));
     } else {
@@ -2393,7 +2420,7 @@ const OUTCOME_MESSAGES = {
 /** The message when a watched job is done: an uninstalled game left the library, an install or
  * update job ended for the game, a move of the game ended (an end of the download progress sensor's
  * move_result other than the one when it was sent, tracked.mark). null while it is not done. */
-export function completionMessage(lang, tracked, libraryState, status, progressState) {
+export function completionMessage(lang, tracked, libraryState, status, progressState, free = null) {
   if (tracked.action === 'move') {
     const end = moveResultOf(progressState);
     if (!end || end.appid !== String(tracked.appid) || moveMark(end) === tracked.mark) {
@@ -2404,7 +2431,7 @@ export function completionMessage(lang, tracked, libraryState, status, progressS
       }
       return null;
     }
-    if (end.ok) return { type: 'success', text: t(lang, end.warning ? 'msg_moved_left' : 'msg_moved', { name: tracked.name, drive: end.drive || '?' }) };
+    if (end.ok) return { type: 'success', text: t(lang, end.warning ? 'msg_moved_left' : 'msg_moved', { name: tracked.name, drive: driveName(end.drive, free) || '?' }) };
     return { type: 'error', text: t(lang, 'msg_move_failed', { name: tracked.name, reason: reasonText(lang, end.reason, 'move_') }) };
   }
   if (tracked.action === 'uninstall') {
@@ -2858,6 +2885,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .dopt:has(input:checked) { background: color-mix(in srgb, var(--se-primary) 14%, var(--se-surface)); }
 .dopt input { margin: 0; width: 18px; height: 18px; accent-color: var(--se-primary); flex: none; }
 .dopt .dl { flex: 1; min-width: 0; font-weight: 500; }
+/* A drive of a Linux PC is named by a path, which may be long and has no spaces to break at */
+.dopt .dpath { overflow-wrap: anywhere; }
 /* The free space may wrap (a drive the game does not fit on has a long text): on a narrow phone it
    takes up to 60 % of the row, so neither part runs out of the row or squeezes the name to nothing */
 .dopt .df { flex: 0 1 auto; min-width: 0; max-width: 60%; text-align: end; color: var(--se-text2); font-size: 0.8125rem; }
@@ -3243,7 +3272,7 @@ const TILES = {
     const { lang, m } = view;
     const move = m.move;
     const name = entryName(lang, m, move);
-    const details = moveDetails(lang, move);
+    const details = moveDetails(lang, move, m.free);
     return `<div class="tile job move"><div class="trow">${bubble('blue', 'mdi:folder-move-outline')}
       <div class="info"><div class="p">${escapeHtml(t(lang, 'job_move', { name }))}</div>
       ${details.length ? `<div class="s">${details.map(escapeHtml).join(' · ')}</div>` : ''}</div>
@@ -3327,7 +3356,7 @@ const TILES = {
     const rows = m.library.map((game) => {
       const name = entryName(lang, m, game);
       const actions = rowActionsFor(view, 'installed', game);
-      const meta = [sizeOnDrive(lang, locale, game)];
+      const meta = [sizeOnDrive(lang, locale, game, m.free)];
       if (game.unavailable) {
         meta.push(t(lang, 'drive_unavailable'));
       } else {
@@ -3423,7 +3452,7 @@ const TILES = {
       ? `<fieldset class="dchoice"><legend>${escapeHtml(c.driveLabel)}</legend>
           <p class="dhint" data-hint${c.driveHint ? '' : ' hidden'}>${escapeHtml(c.driveHint || '')}</p>${c.drives.map((d) => `<label class="dopt">
           <input type="radio" name="drive" value="${escapeHtml(d.letter)}"${d.checked ? ' checked' : ''}>
-          <span class="dl">${escapeHtml(d.label)}${d.media ? `<span class="dm">${escapeHtml(driveMediaText(d))}</span>` : ''}${d.usb ? usbBadge(view.lang) : ''}${d.default ? defaultStar(view.lang) : ''}${d.note ? `<span class="dn">${escapeHtml(d.note)}</span>` : ''}</span>
+          <span class="dl${d.mount ? ' dpath' : ''}">${escapeHtml(d.label)}${d.media ? `<span class="dm">${escapeHtml(driveMediaText(d))}</span>` : ''}${d.usb ? usbBadge(view.lang) : ''}${d.default ? defaultStar(view.lang) : ''}${d.note ? `<span class="dn">${escapeHtml(d.note)}</span>` : ''}</span>
           <span class="${driveFreeClass(d)}">${escapeHtml(driveFreeText(d))}</span></label>`).join('')}</fieldset>`
       : '';
     return `${image}<div class="dbody">
@@ -3718,7 +3747,7 @@ const LIBRARY = {
     const { lang, m } = view;
     const move = m.move;
     const name = entryName(lang, m, move);
-    const details = moveDetails(lang, move);
+    const details = moveDetails(lang, move, m.free);
     return `<div class="ljob" data-morph>
       <span class="thumb ph-bg" data-k="th" data-morph${hueStyle(move.appid)} aria-hidden="true">${gameImage(view, steamImageUrl(m.images, move.appid, 'capsule'))}</span>
       <div class="jb" data-k="jb" data-morph>
@@ -3872,7 +3901,7 @@ const LIBRARY = {
       rows.push(`<div data-k="hint">${hint(t(lang, 'sheet_pc_off'))}</div>`);
     }
     const tagsHtml = sheetFlags(lang, d).map((f) => `<span class="tag ${f.tone}">${f.icon ? icon(f.icon) : ''}${escapeHtml(f.text)}</span>`).join('');
-    const meta = sheetMeta(lang, view.locale, d).map((text) => `<span>${escapeHtml(text)}</span>`).join('<span aria-hidden="true">·</span>');
+    const meta = sheetMeta(lang, view.locale, d, view.m && view.m.free).map((text) => `<span>${escapeHtml(text)}</span>`).join('<span aria-hidden="true">·</span>');
     // The install size of a game that is not installed, right of the name
     const size = wantsGameSize(d) && view.gameSize ? gameSizeText(view.gameSize(d.appid), view.locale) : '';
     const sizeHtml = size
@@ -4604,7 +4633,7 @@ function defineElements() {
           const running = moveInfo(progress);
           if (running && running.appid === String(tracked.appid)) tracked.seen = true;
         }
-        const message = completionMessage(lang, tracked, library, status, progress);
+        const message = completionMessage(lang, tracked, library, status, progress, freeSpace(this._state('agent', 'library_free')));
         if (message) {
           this._tracked.delete(key);
           this._addMessage(message.type, message.text);

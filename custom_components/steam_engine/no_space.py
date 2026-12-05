@@ -74,6 +74,7 @@ from .space import (
     move_targets,
     needed_gb,
     reserve_of,
+    shown,
 )
 
 if TYPE_CHECKING:
@@ -499,14 +500,15 @@ class NoSpace:
             return  # the game it was for is not known any more: nothing is moved
         game = next((g for g in self.n._library() if str(g.get("appid")) == game_id), None)  # noqa: SLF001
         if game is None or drive_letter(game.get("drive")) != blocked.drive or drive_letter(letter) == blocked.drive:
-            _LOGGER.info("Move of %s to %s from an old push ignored: not on %s", game_id, letter, blocked.drive)
+            drives = drives_of(self.hass, self.n.names)
+            _LOGGER.info("Move of %s to %s from an old push ignored: not on %s", game_id, shown(letter, drives), shown(blocked.drive, drives))
             return
         if self.n.jobs.move.active or self._waits(self._after_move, game_id):
             _LOGGER.info("Move of %s from the push ignored: a move runs already", game_id)
             return  # a second tap (another phone): the running move keeps its entry
         self.n._clear(TAG_NO_SPACE)  # noqa: SLF001
         self._after_move[game_id] = (blocked_id, dt_util.utcnow())
-        _LOGGER.info("Move of %s to drive %s for %s without space (push)", game_id, letter, blocked_id)
+        _LOGGER.info("Move of %s to drive %s for %s without space (push)", game_id, shown(letter, drives_of(self.hass, self.n.names)), blocked_id)
         self._start(self._move(game_id, letter), "move from push")
 
     async def _move(self, appid: str, letter: str) -> None:
@@ -537,7 +539,7 @@ class NoSpace:
             return
         self.n._clear(TAG_NO_SPACE)  # noqa: SLF001
         self._blocked.pop(appid, None)
-        _LOGGER.info("Game %s without space goes to drive %s (push)", appid, letter)
+        _LOGGER.info("Game %s without space goes to drive %s (push)", appid, shown(letter, drives_of(self.hass, self.n.names)))
         self._start(self.n.jobs.async_install([appid], drive=letter), "install on other drive")
 
     def _ask(self, appid: str, blocked_id: str) -> None:

@@ -394,6 +394,21 @@ async def test_options_overflow_drive(hass: HomeAssistant) -> None:
     ]
     # Another PC's drives come from its own sensor
     assert _overflow_drives(hass, pc_names("Kinder-PC"), "") == [{"value": "none", "label": "none"}]
+    # A Linux PC has no drive letters: its drives are named by where they are mounted, the value
+    # stays the ID its agent gave the drive
+    linux = [
+        {"drive": "C:", "free_gb": 492, "library": "/home/me/.local/share/Steam", "default": True, "media": "ssd", "mount": "/home"},
+        {"drive": "D:", "free_gb": 107, "library": None, "default": False, "bus": "usb", "media": "ssd", "mount": "/run/media/me/Lexar"},
+    ]
+    hass.states.async_set("sensor.steam_pc_library_free", "492", {"drives": linux})
+    assert _overflow_drives(hass, UNNAMED, "d") == [
+        {"value": "none", "label": "none"},
+        {"value": "c", "label": "/home · SSD · 492 GB free · default library, no effect"},
+        {"value": "d", "label": "/run/media/me/Lexar · SSD · USB · 107 GB free · new library"},
+    ]
+    hass.states.async_set("sensor.steam_pc_library_free", "492", {"drives": linux[:1]})
+    assert _overflow_drives(hass, UNNAMED, "d")[-1] == {"value": "d", "label": "/run/media/me/Lexar · not reported now"}
+    hass.states.async_set("sensor.steam_pc_library_free", "42", {"drives": drives})
 
     entry = MockConfigEntry(domain=DOMAIN, data={}, options=merged_options({}))
     entry.add_to_hass(hass)

@@ -57,7 +57,7 @@ from .presence import PcPresence
 from .pc import UNNAMED, PcNames
 from .no_space import NoSpace
 from .push import TAG_AGENT, TAG_MOVE, TAG_PROGRESS, TAG_STALLED, TAG_UNINSTALL, TAG_UPDATES, send_push, wanted
-from .space import drive_label, drives_of
+from .space import drive_label, drive_name, drives_of, name_fields
 from .steam_events import EVENT_MOVED, EVENT_UNINSTALLED, fire, game
 from .steam_jobs import Overflow, SteamJobs
 from .steam_owned import SteamOwned
@@ -564,6 +564,8 @@ class SteamNotify(Part):
                 "warning": data.get("warning"),
                 "from": data.get("from"),
                 "drive": data.get("drive"),
+                # Only for a Linux PC, whose letters are IDs: from_name, drive_name (the mount points)
+                **name_fields(data, drives_of(self.hass, self.names), ("from", "drive")),
                 "new_library": bool(data.get("new_library")) if ok else False,
                 "source_free_gb": data.get("source_free_gb"),
                 "target_free_gb": data.get("target_free_gb"),
@@ -585,9 +587,9 @@ class SteamNotify(Part):
             if data.get("target_free_gb") is not None and data.get("source_free_gb") is not None:
                 message += self.tx(
                     "moved_free",
-                    target=drive_label(data.get("drive"), ()),
+                    target=drive_name(data.get("drive"), drives),
                     target_free=data.get("target_free_gb"),
-                    source=drive_label(data.get("from"), ()),
+                    source=drive_name(data.get("from"), drives),
                     source_free=data.get("source_free_gb"),
                 )
             if data.get("warning") == "source_not_deleted":

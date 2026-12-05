@@ -39,6 +39,7 @@ from homeassistant.util import dt as dt_util
 from . import protocol
 from .parts import Part
 from .pc import UNNAMED, PcNames
+from .space import drives_of, name_fields
 from .values import id_list
 
 if TYPE_CHECKING:  # these import fire() from here
@@ -127,12 +128,15 @@ class SteamEvents(Part):
         ok_ids = id_list(attrs.get("ok"))
         new_ids = set(id_list(attrs.get("new")))
         job_code = str(attrs.get("reason_code") or "")
+        drives = drives_of(self.hass, self.names)
         no_space = [
             {
                 **game(k.get("appid"), self._name(str(k.get("appid")))),
                 "needed_gb": k.get("needed_gb"),
                 "free_gb": k.get("free_gb"),
                 "drive": k.get("drive"),
+                # Only for a Linux PC, whose letters are IDs: drive_name (the mount point)
+                **name_fields(k, drives),
             }
             for k in attrs.get("no_space") or []
             if isinstance(k, dict)
