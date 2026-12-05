@@ -12,7 +12,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("agent", help="run the agent (started by the systemd user service)")
     sub.add_parser("report", help="send the library, the depots and the update history")
     p_install = sub.add_parser("install", help="install or update games (started by the agent)")
-    p_install.add_argument("--app-ids", required=True, help="<appid>[@<drive>],... (drive: where it is mounted, like 440@/mnt/games; not a path with a comma in it)")
+    p_install.add_argument("--app-ids", required=True, help="<appid>[@<drive>],... (drive: where it is mounted, like 440@/mnt/games)")
     p_install.add_argument("--job-id", default="", help="the job ID Home Assistant gave the job")
     p_uninstall = sub.add_parser("uninstall", help="uninstall a game (started by the agent)")
     p_uninstall.add_argument("--app-id", required=True)

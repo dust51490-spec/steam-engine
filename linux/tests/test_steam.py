@@ -281,14 +281,17 @@ def test_close_games_with_real_processes(ctx: context.Context, tmp_path: Path, m
 
     monkeypatch.undo()  # the real steam.running_apps and /proc
     # The interpreter by its real path: under another name (exec -a) Python does not know its own
+    # ... and not through the link of a virtual environment, with PYTHONHOME: started under another
+    # name, an interpreter that finds its library from the path it was called by does not start
+    python = os.path.realpath(sys.executable)
     game = (
         "import signal, subprocess, time\n"
         "subprocess.Popen(['sleep', '300'])\n"
-        f"subprocess.Popen([{sys.executable!r}, '-c', 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)'])\n"
+        f"subprocess.Popen([{python!r}, '-c', 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(300)'])\n"
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "time.sleep(300)\n"
     )
-    launcher = subprocess.Popen(["bash", "-c", 'exec -a /fake/ubuntu12_32/reaper "$0" -c "$1" SteamLaunch AppId=987654321 -- game', sys.executable, game], start_new_session=True)
+    launcher = subprocess.Popen(["bash", "-c", 'exec -a /fake/ubuntu12_32/reaper "$0" -c "$1" SteamLaunch AppId=987654321 -- game', python, game], start_new_session=True, env={**os.environ, "PYTHONHOME": sys.base_prefix})
     bystander = subprocess.Popen(["sleep", "300"])
     try:
         deadline = time.time() + 5

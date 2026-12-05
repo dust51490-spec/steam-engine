@@ -81,6 +81,13 @@ def test_parse_app_ids() -> None:
         ["440", "570", "730"],
         {"440": "/mnt/games", "570": "/run/media/me/My Disk"},
     )
+    # ... also one with a comma in it; what Home Assistant sends (letters) is split as before
+    assert install.parse_app_ids("440@/mnt/a,b,570@/mnt/c, d ,730,10@e") == (
+        ["440", "570", "730", "10"],
+        {"440": "/mnt/a,b", "570": "/mnt/c, d", "10": "E:"},
+    )
+    assert install.parse_app_ids("440@/mnt/a,b") == (["440"], {"440": "/mnt/a,b"})
+    assert install.parse_app_ids("440,,570@e,") == (["440", "570"], {"570": "E:"})
     assert install.parse_app_ids("") == ([], {})
 
 

@@ -76,10 +76,19 @@ def space_reserve(size_bytes: int) -> int:
 def parse_app_ids(text: str) -> tuple[list[str], dict[str, str]]:
     """The games of the command text '<appid>[@<drive>],...': the app IDs (in order, each once)
     and the targets (app ID -> drive as 'E:', only games with a target). Parts that do not fit are
-    left out; a game named twice keeps its first part."""
+    left out; a game named twice keeps its first part. A mount point may hold a comma: what follows it
+    and is no game belongs to the path."""
     ids: list[str] = []
     targets: dict[str, str] = {}
-    for part in text.split(","):
+    game = r"\s*[0-9]+(?:@(?:[A-Za-z]|/.*))?\s*"
+    parts: list[str] = []
+    for piece in text.split(","):
+        # A piece that is no game, right after a target given as a path, is the rest of that path
+        if parts and piece.strip() and not re.fullmatch(game, piece) and re.fullmatch(r"\s*[0-9]+@/.*", parts[-1]):
+            parts[-1] += "," + piece
+        else:
+            parts.append(piece)
+    for part in parts:
         m = re.fullmatch(r"([0-9]+)(?:@([A-Za-z]|/.*))?", part.strip())
         if not m or m.group(1) in ids:
             continue
