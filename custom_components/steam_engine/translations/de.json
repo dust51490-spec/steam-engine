@@ -498,7 +498,7 @@
         },
         "drive": {
           "name": "Laufwerk",
-          "description": "Nur für eine Erstinstallation: der Buchstabe des Laufwerks, auf das installiert wird (z. B. E): seine Steam-Bibliothek oder eine neue, die die Installation auf einem Laufwerk ohne Bibliothek anlegt. Leer: ein schon gespeichertes Ziel des Spiels (noch in der Warteschlange) bleibt, sonst die Standardbibliothek von Steam (der Stern in den Speicher-Einstellungen von Steam); zurück zur Standardbibliothek geht es mit deren Buchstaben. Ein installiertes Spiel bleibt, wo es ist."
+          "description": "Nur für eine Erstinstallation: das Laufwerk, auf das installiert wird, mit seinem Buchstaben (z. B. E), bei einem Linux-PC mit dem Ort, an dem es eingehängt ist (z. B. /mnt/games): seine Steam-Bibliothek oder eine neue, die die Installation auf einem Laufwerk ohne Bibliothek anlegt. Leer: ein schon gespeichertes Ziel des Spiels (noch in der Warteschlange) bleibt, sonst die Standardbibliothek von Steam (der Stern in den Speicher-Einstellungen von Steam); zurück zur Standardbibliothek geht es mit deren Laufwerk. Ein installiertes Spiel bleibt, wo es ist."
         },
         "pc": {
           "name": "PC",
@@ -530,7 +530,7 @@
         },
         "drive": {
           "name": "Laufwerk",
-          "description": "Der Buchstabe des Laufwerks, auf das das Spiel soll (z. B. E)."
+          "description": "Das Laufwerk, auf das das Spiel soll, mit seinem Buchstaben (z. B. E), bei einem Linux-PC mit dem Ort, an dem es eingehängt ist (z. B. /mnt/games)."
         },
         "pc": {
           "name": "PC",
@@ -749,6 +749,9 @@
     },
     "game_running": {
       "message": "Auf dem PC läuft schon ein Spiel."
+    },
+    "unknown_drive": {
+      "message": "Der PC meldet kein Laufwerk, das unter {drive} eingehängt ist."
     },
     "moving": {
       "message": "Auf dem PC wird gerade ein Spiel auf ein anderes Laufwerk verschoben; Steam ist dabei kurz geschlossen. Danach noch einmal versuchen."

@@ -84,7 +84,7 @@ from .const import (
 )
 from . import protocol
 from .pc import CONF_PC_NAME, UNNAMED, UNNAMED_PC, UNNAMED_UNIQUE_ID, PcNames, entry_pc_names, matches, pc_id_of, pc_names
-from .space import drive_letter, drives_of, kinds_of
+from .space import drive_name, drives_of, kinds_of
 from .steam_account import async_check_account
 from .texts import Texts
 
@@ -108,13 +108,14 @@ def _notify_services(hass: HomeAssistant, current: str) -> list[str]:
 def _overflow_drives(hass: HomeAssistant, names: PcNames, current: str) -> list[dict[str, str]]:
     """"None" and the drives the PC reports, with what is known of them ("E: · HDD · 812 GB free",
     "G: · SSD · USB · 230 GB free · new library", the default library's drive marked as without
-    effect), and the stored drive also when it is not
-    reported now. Values: lower-case letters as stored (CHOICE_NONE for none, its label is
-    translated)."""
+    effect; a drive of a Linux PC by the place it is mounted at, "/mnt/games · SSD · ..."), and the
+    stored drive also when it is not reported now. Values: lower-case letters as stored (CHOICE_NONE
+    for none, its label is translated)."""
     tx = Texts(hass)
     found = [{"value": CHOICE_NONE, "label": CHOICE_NONE}]
-    for drive in drives_of(hass, names):
-        parts = [drive["drive"], *kinds_of(drive)]
+    drives = drives_of(hass, names)
+    for drive in drives:
+        parts = [drive_name(drive["drive"], drives), *kinds_of(drive)]
         try:
             parts.append(tx("drive_option_free", free=int(float(drive.get("free_gb")))))
         except (TypeError, ValueError):
@@ -125,7 +126,7 @@ def _overflow_drives(hass: HomeAssistant, names: PcNames, current: str) -> list[
             parts.append(tx("drive_option_default"))  # steam_jobs.py never falls back to the star
         found.append({"value": drive["drive"][0].lower(), "label": " · ".join(parts)})
     if protocol.valid_drive(current) and current not in [d["value"] for d in found]:
-        found.append({"value": current, "label": f"{drive_letter(current)} · {tx('drive_option_missing')}"})
+        found.append({"value": current, "label": f"{drive_name(current, drives)} · {tx('drive_option_missing')}"})
     return found
 
 

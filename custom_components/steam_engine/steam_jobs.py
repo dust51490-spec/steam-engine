@@ -98,7 +98,7 @@ from .parts import Part, start_task, wait_until
 from .pc_power import PcPower
 from .pc import UNNAMED, PcNames
 from .push import TAG_MOVE, TAG_PROGRESS, TAG_UNINSTALL, send_push
-from .space import drive_letter, drives_of, find_drive, needed_gb, reserve_of
+from .space import drive_letter, drives_of, find_drive, needed_gb, reserve_of, shown
 from .steam_move import SteamMove
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
@@ -603,7 +603,7 @@ class SteamJobs(Part):
                 continue  # the overflow drive is the one that was full, or the default drive
             if needed is not None:
                 if remaining < needed:
-                    _LOGGER.info("No space for %s on the overflow drive %s either", appid, letter)
+                    _LOGGER.info("No space for %s on the overflow drive %s either", appid, shown(letter, drives))
                     continue
                 remaining -= needed
             plan[appid] = Overflow(letter, full, reason)
@@ -640,7 +640,7 @@ class SteamJobs(Part):
         if overflow:
             # Sent again at once, as the job that just ended ran (with what else is open; the queue
             # timer set at the end keeps Steam busy until then)
-            _LOGGER.info("To the overflow drive %s: %s", self.overflow_drive, list(overflow))
+            _LOGGER.info("To the overflow drive %s: %s", shown(self.overflow_drive, drives_of(self.hass, self.names)), list(overflow))
             self.overflowed.update(overflow)
             await self.async_install(list(overflow), drive=self.overflow_drive)
             return
@@ -1165,7 +1165,7 @@ class SteamJobs(Part):
             self.move.not_sent()
             self._move_sent.pop(appid, None)
             return {"sent": False, "reason": "publish_failed"}
-        _LOGGER.info("Move of %s to %s sent", appid, drive_letter(letter))
+        _LOGGER.info("Move of %s to %s sent", appid, shown(drive_letter(letter), drives_of(self.hass, self.names)))
         return {"sent": True}
 
     @callback
@@ -1193,5 +1193,9 @@ class SteamJobs(Part):
         games = library_games(self.hass, self.agent) or []
         found = next((g for g in games if str(g.get("appid")) == appid), None)
         if found is not None and target and drive_letter(found.get("drive")) != target:
-            _LOGGER.info("The library still shows %s on %s after its move: asked for again", appid, found.get("drive"))
+            _LOGGER.info(
+                "The library still shows %s on %s after its move: asked for again",
+                appid,
+                shown(found.get("drive"), drives_of(self.hass, self.names)),
+            )
             start_task(self.hass, self._entry, self.updates.async_refresh_library(), "library after move")

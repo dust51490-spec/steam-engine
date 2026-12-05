@@ -70,6 +70,18 @@
   `Uninstall-SteamEngine.ps1`), the drive check and the folder name check of uninstall.ps1.
   `Get-MqttCredentials` reads Steam Engine's own login when called without a path.
   `Write-/Read-SteamInstallMarker` are now `Write-/Read-SteamJobMarker`.
+- Card: a Linux PC has no drive letters: its agent gives each drive one as the ID the commands use and
+  sends where the drive is mounted in `drives[].mount`. Such a drive is now named by that path
+  (`/run/media/me/Lexar`) wherever a drive is shown: the tab *Space*, the install and move dialogs,
+  a game's size and drive, the route and the end of a move, the space warning. The letter is never
+  shown. Drives of a Windows PC have no such field and look as before.
+- The same for a Linux PC in the integration: the pushes (no space, overflow drive, move), the choice of the overflow
+  drive in the settings and the attributes of the move (`from_name`, `drive_name`). The actions
+  `install` and `move` take the mount point as `drive` (`/mnt/games`) and look up the drive's ID; a
+  letter works as before. The events `steam_engine_moved` and `steam_engine_job_done` (its `no_space`
+  items) name such a drive in `from_name` / `drive_name` next to its ID. Two drives whose mount
+  points end alike stay apart on push buttons (`…/a/games`, `…/b/games`). Nothing changes for a
+  Windows PC.
 
 ## 1.1.0 – 2026-12-04
 

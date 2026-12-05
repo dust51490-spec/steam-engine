@@ -14,18 +14,24 @@ from custom_components.steam_engine.space import (
     GB,
     Reserve,
     deletion_candidates,
+    drive_id,
     drive_label,
     drive_letter,
+    drive_name,
     drive_short,
     drives_of,
+    find_drive,
     fits,
     frees_enough_alone,
     missing_gb,
     missing_whole_gb,
     move_needed_gb,
     move_targets,
+    name_fields,
     needed_gb,
     reserve_of,
+    short_path,
+    shown,
 )
 
 LIBRARY_FREE = "sensor.steam_pc_library_free"
@@ -189,6 +195,96 @@ def test_all_candidates_without_the_limit() -> None:
     no_space = {"appid": "40", "needed_gb": 66, "free_gb": 42, "drive": "F:"}
     assert len(deletion_candidates(library, no_space)) == 3
     assert [g["appid"] for g in deletion_candidates(library, no_space, limit=None)] == ["4", "3", "2", "1", "0"]
+
+
+# A Linux PC: no drive letters, the agent's letter is only the ID of a drive and "mount" its name
+LINUX = [
+    {"drive": "C:", "free_gb": 492, "library": "/home/me/.local/share/Steam", "default": True, "bus": "nvme", "media": "ssd", "mount": "/home"},
+    {"drive": "D:", "free_gb": 107, "library": None, "default": False, "bus": "usb", "media": "ssd", "mount": "/run/media/me/Lexar"},
+    {"drive": "E:", "free_gb": 800, "library": "/mnt/games/SteamLibrary", "default": False, "bus": "sata", "media": "hdd", "mount": "/mnt/games"},
+]
+
+
+def test_linux_drive_named_by_its_mount_point() -> None:
+    assert drive_name("C:", LINUX) == "/home"
+    assert drive_name("d", LINUX) == "/run/media/me/Lexar"
+    assert drive_name("F:", LINUX) == "?"  # not reported, nothing known of it: no letter all the same
+    assert drive_label("F:", LINUX) == "?"
+    assert drive_name("C:", [{**LINUX[0], "mount": " /home "}]) == "/home"
+    assert drive_label("C:", LINUX) == "/home (SSD)"
+    assert drive_label("d", LINUX) == "/run/media/me/Lexar (SSD, USB)"
+    assert drive_short("E:", LINUX) == "/mnt/games HDD"
+    assert drive_short("D:", LINUX) == "…/Lexar SSD USB"  # a button has little room
+    # A Windows PC sends no mount: the letter, as before (also for a field that is no path)
+    assert drive_name("F:", DRIVES) == "F:"
+    assert drive_name("e", DRIVES) == "E:"
+    assert drive_name("F:", [{**DRIVES[0], "mount": "games"}, {**DRIVES[1], "mount": 5}]) == "F:"
+    assert drive_name("", DRIVES) == ""
+    assert drive_name("F:") == "F:"
+
+
+def test_short_names_of_linux_drives_stay_apart() -> None:
+    """Two drives whose mount points end alike get as many folders as it takes on a push button."""
+    assert short_path("/mnt/games") == "/mnt/games"
+    assert short_path("/run/media/me/Lexar") == "…/Lexar"
+    assert short_path("/run/media/a/games", ["/run/media/b/games", "/run/media/a/games"]) == "…/a/games"
+    assert short_path("/srv/disks/a/games", ["/mnt/games"]) == "…/a/games"
+    assert short_path("/long/path/x/games", ["/other/path/x/games"]) == "/long/path/x/games"  # only the whole path differs
+    twins = [
+        {"drive": "D:", "mount": "/run/media/a/games", "media": "ssd"},
+        {"drive": "E:", "mount": "/run/media/b/games", "media": "hdd"},
+    ]
+    assert [drive_short(d["drive"], twins) for d in twins] == ["…/a/games SSD", "…/b/games HDD"]
+
+
+def test_names_for_events_and_logs_only_on_linux() -> None:
+    move = {"from": "C:", "drive": "D:", "appid": "20"}
+    assert name_fields(move, LINUX, ("from", "drive")) == {"from_name": "/home", "drive_name": "/run/media/me/Lexar"}
+    assert name_fields({"drive": "F:"}, LINUX) == {"drive_name": "?"}  # not reported: no letter as a name
+    assert name_fields({"from": None, "drive": "E:"}, DRIVES, ("from", "drive")) == {}
+    assert name_fields({"drive": "?"}, DRIVES) == {}
+    assert (shown("d", LINUX), shown("D:", LINUX)) == ("/run/media/me/Lexar", "/run/media/me/Lexar")
+    # A Windows PC: the value as it was given, whatever its form
+    assert [shown(v, DRIVES) for v in ("e", "E:", "", None, "Z:")] == ["e", "E:", "", None, "Z:"]
+
+
+def test_drive_given_by_letter_or_mount_point() -> None:
+    assert drive_id("E", DRIVES) == "e"
+    assert drive_id("e:", DRIVES) == "e"
+    assert drive_id("z") == "z"  # a letter needs no list
+    assert drive_id("") == ""
+    assert drive_id("ef", DRIVES) == ""
+    assert drive_id("/run/media/me/Lexar", LINUX) == "d"
+    assert drive_id("/mnt/games/", LINUX) == "e"
+    assert drive_id("/mnt/Games", LINUX) == ""  # paths are case sensitive
+    assert drive_id("/mnt", LINUX) == ""  # no drive is mounted there
+    assert drive_id("/mnt/games", DRIVES) == ""
+    found = find_drive(LINUX, "/home")
+    assert found is not None and found["drive"] == "C:"
+    assert find_drive(LINUX, "d") == LINUX[1]
+    assert find_drive(DRIVES, "/home") is None
+
+
+async def test_drive_not_there_keeps_its_name(hass: HomeAssistant) -> None:
+    """A USB disk that is unplugged is no longer reported: its last mount point still names it."""
+    hass.states.async_set(LIBRARY_FREE, "492", {"drives": LINUX})
+    assert drive_name("D:", drives_of(hass)) == "/run/media/me/Lexar"
+    hass.states.async_set(LIBRARY_FREE, "492", {"drives": [LINUX[0], LINUX[2]]})
+    drives = drives_of(hass)
+    assert [d["drive"] for d in drives] == ["C:", "E:"]
+    assert find_drive(drives, "D:") is None
+    assert drive_name("D:", drives) == "/run/media/me/Lexar"
+    assert drive_label("D:", drives) == "/run/media/me/Lexar"
+    assert drive_id("/run/media/me/Lexar", drives) == "d"
+    # Another stick is mounted at that place: the one that is gone no longer claims the name
+    hass.states.async_set(LIBRARY_FREE, "492", {"drives": [LINUX[0], {**LINUX[1], "drive": "F:"}]})
+    drives = drives_of(hass)
+    assert (drive_name("F:", drives), drive_name("D:", drives)) == ("/run/media/me/Lexar", "?")
+    assert drive_id("/run/media/me/Lexar", drives) == "f"
+    # The same PC started with Windows: letters are names again, also of a drive that is not there
+    hass.states.async_set(LIBRARY_FREE, "42", {"drives": [DRIVES[0]]})
+    assert drive_name("D:", drives_of(hass)) == "D:"
+    assert drive_id("/run/media/me/Lexar", drives_of(hass)) == ""
 
 
 async def test_drives_of(hass: HomeAssistant) -> None:

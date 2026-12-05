@@ -2147,3 +2147,53 @@ test('End stream says what it does besides (option stop_mode)', () => {
   assert.equal(card.streamStopDoes('shutdown', false, false), 'tv');
   assert.equal(card.streamStopDoes(undefined, true, true), 'tv');
 });
+
+test('a drive of a Linux PC is named by where it is mounted, a drive of a Windows PC by its letter', () => {
+  // Linux has no drive letters: the agent's letter is only the ID the actions use, never shown
+  const home = { drive: 'C:', free_gb: 492, total_gb: 1860, library: '/home/me/.local/share/Steam', default: true, mount: '/home' };
+  const stick = { drive: 'D:', free_gb: 107, total_gb: 114, library: null, default: false, bus: 'usb', mount: ' /run/media/me/Lexar ' };
+  const linux = card.freeSpace(freeState([home, stick]));
+  assert.deepEqual([linux.drives[0].mount, linux.noLibrary[0].mount], ['/home', '/run/media/me/Lexar']);
+  assert.deepEqual(card.driveRows('en', 'en', linux).map((r) => [r.label, r.letter]), [['/home', 'c'], ['/run/media/me/Lexar', 'd']]);
+  const config = card.normalizeConfig({ show_images: false });
+  const dialog = card.confirmContent('en', { action: 'install', appid: '440', name: 'TF2' }, { pcOn: true, free: linux }, config, 'en');
+  // The choice still carries the letter: that is what the action is called with
+  assert.deepEqual(dialog.drives.map((d) => [d.label, d.letter]), [['/home', 'c'], ['/run/media/me/Lexar', 'd']]);
+  // Windows: no such field, so no key in the rows and the letter as the name (the rows are compared whole above)
+  const windows = card.freeSpace(freeState([F, D, { ...C, mount: '' }, { ...D, drive: 'E:', mount: 5 }, { ...D, drive: 'G:', mount: 'games' }]));
+  for (const d of [...windows.drives, ...windows.noLibrary, ...card.driveRows('en', 'en', windows)]) {
+    assert.equal('mount' in d, false);
+    assert.match(card.driveName(d), /^[A-Z]:$/);
+  }
+  const winDialog = card.confirmContent('en', { action: 'install', appid: '440', name: 'TF2' }, { pcOn: true, free: windows }, config, 'en');
+  assert.equal(winDialog.drives.length > 1 && winDialog.drives.every((d) => !('mount' in d) && /^[A-Z]:$/.test(d.label)), true);
+  // Texts that name a drive: the mount point alone; a letter the PC does not report, and every
+  // drive of a Windows PC, stays as it is
+  assert.equal(card.driveName('D:', linux), '/run/media/me/Lexar');
+  assert.equal(card.driveName('d:', linux), '/run/media/me/Lexar');
+  assert.equal(card.driveName(linux.noLibrary[0]), '/run/media/me/Lexar');
+  assert.deepEqual([card.driveName('', linux), card.driveName('D:'), card.driveName('F:', windows), card.driveName('Z:', windows), card.driveName(windows.drives[0])], ['', 'D:', 'F:', 'Z:', 'F:']);
+  // A drive the Linux PC does not report now (unplugged): no letter is shown in its place
+  assert.equal(card.driveName('E:', linux), '');
+  assert.equal(card.sizeOnDrive('en', 'en', { appid: '1', name: 'X', size_mb: 31744, drive: 'E:' }, linux), '31\u00a0GB');
+  assert.equal(card.moveDetails('en', { from: 'E:', drive: 'D:', phase: 'requested' }, linux).some((line) => /E:|\u2192/.test(line)), false);
+  assert.equal(card.sizeOnDrive('en', 'en', { appid: '1', name: 'X', size_mb: 31744, drive: 'Z:' }, windows), '31\u00a0GB on Z:');
+  const game = { appid: '440', name: 'TF2', size_mb: 31744, drive: 'C:' };
+  assert.equal(card.sizeOnDrive('en', 'en', game, linux), '31\u00a0GB on /home');
+  assert.equal(card.sizeOnDrive('en', 'en', { ...game, drive: 'F:' }, windows), '31\u00a0GB on F:');
+  assert.deepEqual(card.moveDetails('en', { from: 'C:', drive: 'D:', phase: 'requested' }, linux).slice(0, 1), ['/home \u2192 /run/media/me/Lexar']);
+  assert.deepEqual(card.moveDetails('en', { from: 'F:', drive: 'D:', phase: 'requested' }, windows).slice(0, 1), ['F: \u2192 D:']);
+  const moving = card.confirmContent('en', { action: 'move', appid: '440', name: 'TF2' }, { pcOn: true, free: linux, library: [game] }, config, 'en');
+  assert.match(moving.text, /copied from \/home to the drive picked/);
+  // Rendered: the mount point in the tab Space and in the dialog, escaped, and no letter anywhere
+  const tab = (free) => card.RENDERERS.tiles.free({ lang: 'en', locale: 'en', m: { pcOn: true, free, names: new Map() }, config, openDrive: '' });
+  const odd = card.freeSpace(freeState([{ ...home, mount: '/mnt/<b>' }]));
+  assert.match(tab(linux), /\/run\/media\/me\/Lexar/);
+  assert.doesNotMatch(tab(linux), /[CD]:/);
+  assert.match(tab(odd), /\/mnt\/&lt;b&gt;/);
+  assert.match(tab(windows), /F:/);
+  const shown = card.RENDERERS.tiles.dialog({ lang: 'en' }, dialog);
+  assert.match(shown, /<span class="dl dpath">\/run\/media\/me\/Lexar/);
+  assert.doesNotMatch(shown, />[CD]:/);
+  assert.match(card.RENDERERS.tiles.dialog({ lang: 'en' }, winDialog), /<span class="dl">F:/);
+});
