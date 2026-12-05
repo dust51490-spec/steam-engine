@@ -42,10 +42,6 @@ export const STYLES = ['library', 'tiles'];
 const TAB_STORAGE_KEY = 'steam-engine-card.tab';
 const DETAILS_STORAGE_KEY = 'steam-engine-card.pc-details'; // '1' while the PC details are open
 const REFETCH_MS = 60 * 1000; // at most one steam_engine/entities request per minute
-// Waits before the next try when subscribing to the images failed (Home Assistant still starting:
-// the integration not loaded yet); after the last one the card waits for a reconnect or the next
-// answer of steam_engine/entities
-export const IMAGES_RETRY_MS = [5000, 15000, 60000];
 const UNINSTALL_WATCH_MS = 15 * 60 * 1000; // watch for the game to leave the library
 const MOVE_WATCH_MS = 6 * 60 * 60 * 1000; // watch for the end of a move to another drive
 const JOB_WATCH_MS = 12 * 60 * 60 * 1000; // watch for the end of an install or update job
@@ -907,16 +903,10 @@ export function steamImageUrl(images, appid, kind = 'header', fallback = '') {
   return kind === 'capsule' ? capsuleUrl(id) : pictureUrl(id);
 }
 
-/** The wait in ms before the next try to subscribe to the images, attempt being the number of
- * failed tries since the last success; 0 when the card stops trying until a reconnect. */
-export function imagesRetryDelay(attempt) {
-  return Number.isInteger(attempt) && attempt >= 0 && attempt < IMAGES_RETRY_MS.length ? IMAGES_RETRY_MS[attempt] : 0;
-}
-
 /** True when the card should subscribe to the images again now: the integration's entities just
  * appeared in hass.states (they were missing before), so it was loaded, and no subscription is
- * running or being made. This ends the wait after a restart of Home Assistant whose integrations
- * load after the tries of IMAGES_RETRY_MS ran out. */
+ * running or being made. This is how a subscription refused while Home Assistant was starting (the
+ * integration not loaded yet, its entities not there either) is made once it is loaded. */
 export function imagesResubscribeDue(wasMissing, missing, subscribed) {
   return wasMissing === true && missing === false && !subscribed;
 }
@@ -1943,52 +1933,67 @@ export function statusChips(lang, m, locale) {
   return chips;
 }
 
-/** The state tags of a game row: { tone, tags } for the list installed, updates or not_installed.
- * The tone follows the most important state (playing, in the running job, waiting for the active
- * hours, queued, has an update, new purchase); tags are { key, tone, vars } of text keys and are what the row shows. A game on a
- * missing drive is neutral without tags (its row is dimmed and says so). */
-export function rowState(list, game, m) {
-  const tags = [];
-  const tag = (key, tone, vars) => tags.push({ key, tone, vars });
+/** The state of a game in one list (installed, updates or not_installed), as stateTags takes it:
+ * playing and moving only in the library, an update in the updates list or a counted one in the
+ * library, new only among the games not installed. */
+function listState(list, game, m) {
   const job = (m && m.job) || {};
   const open = (m && m.open) || new Set();
+  const installed = list === 'installed';
   const running = !!job.active && job.appid === game.appid;
   const deferred = isDeferred(m, game.appid, running);
-  const queued = open.has(game.appid) && !running && !deferred;
-  let tone = 'neutral';
-  if (list === 'installed' && game.unavailable) return { tone, tags };
-  if (list === 'installed' && m && game.appid === m.playing) {
-    tone = 'green';
-    tag('badge_playing', 'green');
-  }
-  if (list === 'installed' && m && m.move && m.move.appid === game.appid) {
-    // No percent either (see below)
-    if (tone === 'neutral') tone = 'blue';
-    tag('tag_moving', 'blue');
-  }
-  if (running) {
-    if (tone === 'neutral') tone = 'blue';
-    // No percent here: the row would change on every progress tick and the panel would be
-    // rebuilt under the finger (lost tap). The percent lives in the header job tile and chip.
-    tag('tag_downloading', 'blue');
-  } else if (deferred) {
-    // Calm: the row keeps the tone of its list (an update stays amber), the tag says it waits
-    tag('badge_deferred', 'neutral');
-  } else if (queued) {
-    if (tone === 'neutral') tone = 'blue';
-    tag('badge_queued', 'neutral');
-  }
+  return {
+    playing: installed && !!m && game.appid === m.playing,
+    moving: installed && !!m && !!m.move && m.move.appid === game.appid,
+    running,
+    deferred,
+    queued: open.has(game.appid) && !running && !deferred,
+    update: list === 'updates' || (installed && !!m && countedUpdates(m).some((g) => g.appid === game.appid)),
+    isNew: list === 'not_installed' && !!game.new,
+    notInstalled: false,
+    unavailable: installed && game.unavailable === true,
+  };
+}
+
+/** The state tags of a game ({ key, tone }, the most important first), for its row, its capsule
+ * and its sheet alike: playing, moving, in the running job, waiting for the active hours or queued,
+ * an update (not while it is in the job or waits), a new purchase, not installed, a missing drive.
+ * No percent of a job or move: the tag would change on every progress tick and the panel would be
+ * rebuilt under the finger (lost tap); the percent lives in the header job tile and chip. */
+export function stateTags(state) {
+  const tags = [];
+  const tag = (key, tone) => tags.push({ key, tone });
+  if (state.playing) tag('badge_playing', 'green');
+  if (state.moving) tag('tag_moving', 'blue');
+  if (state.running) tag('tag_downloading', 'blue');
+  else if (state.deferred) tag('badge_deferred', 'neutral');
+  else if (state.queued) tag('badge_queued', 'neutral');
+  if (state.update && !state.running && !state.deferred && !state.queued) tag('tag_update', 'amber');
+  if (state.isNew) tag('badge_new', 'blue');
+  if (state.notInstalled) tag('not_installed', 'neutral');
+  if (state.unavailable) tag('tag_drive_missing', 'neutral');
+  return tags;
+}
+
+/** The state tags of a game row: { tone, tags } for the list installed, updates or not_installed.
+ * The tone follows the most important state (playing; moving, in the running job or queued; an
+ * update that is not muted; a new purchase); waiting for the active hours keeps the tone of the
+ * list. tags are those of stateTags, without the update in the updates list (the list says so)
+ * but with its automatic and muted marks. A game on a missing drive is neutral without tags (its
+ * row is dimmed and says so). */
+export function rowState(list, game, m) {
+  const state = listState(list, game, m);
+  if (state.unavailable) return { tone: 'neutral', tags: [] };
+  const tags = stateTags({ ...state, update: state.update && list !== 'updates' });
   if (list === 'updates') {
-    if (tone === 'neutral' && !game.muted) tone = 'amber';
-    if (game.auto) tag('badge_auto', 'green');
-    if (game.muted) tag('badge_muted', 'neutral');
-  } else if (list === 'installed' && m && countedUpdates(m).some((g) => g.appid === game.appid)) {
-    if (tone === 'neutral') tone = 'amber';
-    if (!running && !queued && !deferred) tag('tag_update', 'amber');
-  } else if (list === 'not_installed' && game.new) {
-    if (tone === 'neutral') tone = 'blue';
-    tag('badge_new', 'blue');
+    if (game.auto) tags.push({ key: 'badge_auto', tone: 'green' });
+    if (game.muted) tags.push({ key: 'badge_muted', tone: 'neutral' });
   }
+  let tone = 'neutral';
+  if (state.playing) tone = 'green';
+  else if (state.moving || state.running || state.queued) tone = 'blue';
+  else if (state.update && !(list === 'updates' && game.muted)) tone = 'amber';
+  else if (state.isNew) tone = 'blue';
   return { tone, tags };
 }
 
@@ -2145,13 +2150,13 @@ function flag(lang, key, tone) {
  * grid. */
 export function gridTile(lang, locale, list, game, m) {
   const name = entryName(lang, m, game);
-  const state = rowState(list, game, m);
-  const flags = state.tags.filter((tag) => tag.key !== 'badge_auto').map((tag) => flag(lang, tag.key, tag.tone));
-  const busy = flags.some((f) => ['tag_downloading', 'tag_moving', 'badge_queued', 'badge_deferred'].includes(f.key));
-  if (list === 'updates' && !busy) flags.push(flag(lang, 'tag_update', 'amber'));
-  const off = list === 'installed' && game.unavailable === true;
-  if (off) flags.push(flag(lang, 'tag_drive_missing', 'neutral'));
-  const update = list === 'updates' || (list === 'installed' && !off && countedUpdates(m).some((g) => g.appid === game.appid));
+  const state = listState(list, game, m);
+  const off = state.unavailable;
+  // A game on a missing drive says only that
+  const tags = stateTags(off ? { unavailable: true } : state);
+  if (list === 'updates' && game.muted) tags.push({ key: 'badge_muted', tone: 'neutral' });
+  const flags = tags.map((tag) => flag(lang, tag.key, tag.tone));
+  const update = !off && state.update;
   const auto = list !== 'not_installed' && !off && !!m && !!m.autoUpdate && m.autoUpdate.has(game.appid);
   const meta = [];
   if (list === 'installed') {
@@ -2241,22 +2246,17 @@ export function sheetActions(detail, m, config) {
   return actions;
 }
 
-/** The state flags of a game's sheet ({ key, tone, icon, text }): running, in the job, waiting for
- * the active hours or queued, an update, a new purchase, not installed, a missing drive. */
+/** The state flags of a game's sheet ({ key, tone, icon, text }), from stateTags: a game that is
+ * only owned says it is not installed. */
 export function sheetFlags(lang, detail) {
-  const flags = [];
-  if (detail.playing) flags.push(flag(lang, 'badge_playing', 'green'));
-  if (detail.moving) flags.push(flag(lang, 'tag_moving', 'blue'));
-  if (detail.running) flags.push(flag(lang, 'tag_downloading', 'blue'));
-  else if (detail.deferred) flags.push(flag(lang, 'badge_deferred', 'neutral'));
-  else if (detail.queued) flags.push(flag(lang, 'badge_queued', 'neutral'));
-  if (detail.update && !detail.running && !detail.queued && !detail.deferred) flags.push(flag(lang, 'tag_update', 'amber'));
-  if (!detail.installed && !detail.update && detail.owned) {
-    if (detail.owned.new) flags.push(flag(lang, 'badge_new', 'blue'));
-    flags.push(flag(lang, 'not_installed', 'neutral'));
-  }
-  if (detail.unavailable) flags.push(flag(lang, 'tag_drive_missing', 'neutral'));
-  return flags;
+  const notInstalled = !detail.installed && !detail.update && !!detail.owned;
+  const tags = stateTags({
+    ...detail,
+    update: !!detail.update,
+    isNew: notInstalled && !!detail.owned.new,
+    notInstalled,
+  });
+  return tags.map((tag) => flag(lang, tag.key, tag.tone));
 }
 
 /** Whether a game's sheet shows the install size right of the name (asked from steam_engine/game_size):
@@ -2900,7 +2900,7 @@ function switchButton(view, action, appid, checked, label, title, { caption = ''
 }
 
 function tags(view, list) {
-  return list.map((tag) => `<span class="tag ${tag.tone}">${escapeHtml(t(view.lang, tag.key, tag.vars))}</span>`).join('');
+  return list.map((tag) => `<span class="tag ${tag.tone}">${escapeHtml(t(view.lang, tag.key))}</span>`).join('');
 }
 
 function metaLine(tagHtml, parts) {
@@ -3981,8 +3981,6 @@ function defineElements() {
       this._imagesSig = '';
       this._imagesConn = null; // the connection the subscription is on
       this._imagesSub = null; // { unsub } of the subscription (unsub null while it is being made)
-      this._imagesAttempt = 0; // failed tries since the last subscription
-      this._imagesRetry = null; // timer of the next try
       this._entitiesWereMissing = false; // _entityMissing() at the last hass, see imagesResubscribeDue
       this._knownMissing = []; // missing right after the last steam_engine/entities, see splitMissing
       // The connection is back after a break: the subscription ended with the old socket
@@ -3990,7 +3988,6 @@ function defineElements() {
       this._tab = stored(TAB_STORAGE_KEY);
       this._details = detailsOpen(stored(DETAILS_STORAGE_KEY));
       this._built = false;
-      this._lastBody = '';
       this._parts = [];
       this._focusKey = '';
       this._model = null;
@@ -4028,7 +4025,6 @@ function defineElements() {
         this._built = false; // a different style builds the card again
         this._parts = [];
       }
-      this._lastBody = '';
       this._render();
     }
 
@@ -4085,9 +4081,8 @@ function defineElements() {
     // one, when the card is attached again and when the connection is back after a break (the
     // subscription is made with resubscribe off: the card resubscribes itself, so it sees a
     // refusal). A refused subscription (the integration not loaded yet while Home Assistant starts)
-    // is tried again after IMAGES_RETRY_MS, and at once when the
-    // integration's entities appear in hass.states (it was loaded) or the connection is back after
-    // a break. Until then the card keeps the CDN's old paths.
+    // is made again once the integration's entities appear in hass.states (imagesResubscribeDue) or
+    // the connection is back after a break. Until then the card keeps the CDN's old paths.
 
     _connectImages() {
       const conn = this._hass && this._hass.connection;
@@ -4100,7 +4095,7 @@ function defineElements() {
 
     _subscribeImages() {
       const conn = this._imagesConn;
-      if (!conn || this._imagesSub || this._imagesRetry || typeof conn.subscribeMessage !== 'function') return;
+      if (!conn || this._imagesSub || typeof conn.subscribeMessage !== 'function') return;
       const sub = { unsub: null };
       this._imagesSub = sub;
       Promise.resolve()
@@ -4119,18 +4114,9 @@ function defineElements() {
             return;
           }
           sub.unsub = unsub;
-          this._imagesAttempt = 0;
         })
         .catch(() => {
-          if (this._imagesSub !== sub) return;
-          this._imagesSub = null;
-          const delay = imagesRetryDelay(this._imagesAttempt);
-          this._imagesAttempt += 1;
-          if (!delay) return;
-          this._imagesRetry = setTimeout(() => {
-            this._imagesRetry = null;
-            this._subscribeImages();
-          }, delay);
+          if (this._imagesSub === sub) this._imagesSub = null; // made again later, see above
         });
     }
 
@@ -4139,9 +4125,6 @@ function defineElements() {
     _resubscribeImages() {
       if (!this._imagesConn) return;
       this._imagesSub = null;
-      this._imagesAttempt = 0;
-      if (this._imagesRetry) clearTimeout(this._imagesRetry);
-      this._imagesRetry = null;
       this._subscribeImages();
     }
 
@@ -4151,9 +4134,6 @@ function defineElements() {
       if (this._imagesSub) dropSubscription(this._imagesSub.unsub);
       this._imagesSub = null;
       this._imagesConn = null;
-      this._imagesAttempt = 0;
-      if (this._imagesRetry) clearTimeout(this._imagesRetry);
-      this._imagesRetry = null;
     }
 
     /** Takes the resolved images; the body (and an open sheet) render once, only when they changed.
@@ -4178,8 +4158,6 @@ function defineElements() {
       if (this._dayTimer) return;
       this._dayTimer = setTimeout(() => {
         this._dayTimer = null;
-        this._lastBody = '';
-        this._lastSheet = '';
         this._renderBody();
       }, msToNextDay(new Date(), m.timeZone));
     }
@@ -4205,7 +4183,6 @@ function defineElements() {
       this._imagesSig = '';
       this._seen.clear();
       this._model = null;
-      this._lastBody = '';
       this._fetchIds();
     }
 
@@ -4356,8 +4333,6 @@ function defineElements() {
           if (!this._imageRender) {
             this._imageRender = setTimeout(() => {
               this._imageRender = null;
-              this._lastBody = '';
-              this._lastSheet = '';
               this._renderBody();
             }, 50);
           }
@@ -4381,9 +4356,8 @@ function defineElements() {
       }
       this._confirm = null;
       this._sheet = null;
-      this._lastSheet = '';
+      this._lastSheet = ''; // the sheet's element is new
       this._parts = [];
-      this._lastBody = '';
       this._built = true;
       this._renderMessages();
     }
@@ -4430,10 +4404,10 @@ function defineElements() {
         this._refreshPcDialog();
         parts = this._renderer.parts(this._view()).filter((p) => p[1]);
       }
-      const html = parts.map((p) => p[1]).join('');
       this._renderSheet();
-      if (html === this._lastBody) return;
-      this._lastBody = html;
+      // The parts are the only cache: nothing to do when none changed
+      const previous = this._parts;
+      if (parts.length === previous.length && parts.every((p, i) => p[0] === previous[i][0] && p[1] === previous[i][1])) return;
       const body = this.shadowRoot.querySelector('.body');
       const active = this.shadowRoot.activeElement;
       let key = active && active.dataset ? active.dataset.key : '';
@@ -4444,7 +4418,6 @@ function defineElements() {
       this._focusKey = '';
       // Parts are matched by key: an unchanged one stays, a changed one is updated (in place where
       // it allows it, see morphElement), so switching a tab does not rebuild the parts above
-      const previous = this._parts;
       const nodes = [...body.children];
       const old = new Map();
       if (nodes.length === previous.length) previous.forEach((p, i) => old.set(p[0], { html: p[1], node: nodes[i] }));
@@ -4515,8 +4488,7 @@ function defineElements() {
       const sheet = this._sheetDialog();
       if (!sheet || !this._renderer.sheet || !request.appid) return;
       this._sheet = request;
-      this._lastSheet = '';
-      this._renderSheet();
+      this._renderSheet(true);
       if (!this._sheet) return; // the game is gone already
       if (sheet.open) sheet.close();
       this._sheet = request; // close() above may have cleared it
@@ -4526,8 +4498,10 @@ function defineElements() {
       if (close) close.focus();
     }
 
-    /** Renders the open sheet from the current model; it closes once the game is in no list. */
-    _renderSheet() {
+    /** Renders the open sheet from the current model; it closes once the game is in no list. Only
+     * when its HTML changed, unless force: then its controls are set back to it too (a switch the
+     * user flipped whose action was refused). */
+    _renderSheet(force = false) {
       const sheet = this._sheetDialog();
       if (!sheet || !this._sheet || !this._model || !this._renderer.sheet) return;
       const detail = gameDetail(this._lang, this._sheet.appid, this._model);
@@ -4537,7 +4511,7 @@ function defineElements() {
       }
       if (wantsGameSize(detail)) this._askGameSize(detail.appid);
       const html = this._renderer.sheet(this._view(), detail, sheetActions(detail, this._model, this._config));
-      if (html === this._lastSheet) return;
+      if (!force && html === this._lastSheet) return;
       this._lastSheet = html;
       const active = this.shadowRoot.activeElement;
       let key = active && sheet.contains(active) && active.dataset ? active.dataset.key : '';
@@ -4678,8 +4652,7 @@ function defineElements() {
       const fromSheet = !!sheet && sheet.contains(target);
       if (fromSheet && ['launch', 'update', 'uninstall', 'install', 'move', 'auto', 'mute'].includes(action)) {
         if (!this._sheetAllows(action === 'mute' ? 'auto' : action, appid)) {
-          this._lastSheet = '';
-          this._renderSheet();
+          this._renderSheet(true);
           return;
         }
         if (action === 'launch' || action === 'update') this._closeSheet();
@@ -4867,8 +4840,7 @@ function defineElements() {
         // Install or uninstall from a sheet: still offered now? Then the sheet makes way for the
         // card's messages
         if (!this._sheetAllows(request.action, request.appid)) {
-          this._lastSheet = '';
-          this._renderSheet();
+          this._renderSheet(true);
           return;
         }
         this._closeSheet();
@@ -4894,7 +4866,6 @@ function defineElements() {
      * told as a message that names label. */
     async _busyCall(key, label, call) {
       this._busy.add(key);
-      this._lastBody = '';
       this._renderBody();
       try {
         await call();
@@ -4902,7 +4873,6 @@ function defineElements() {
         this._addMessage('error', t(this._lang, 'msg_error', { name: label, error: errorText(err) }));
       } finally {
         this._busy.delete(key);
-        this._lastBody = '';
         this._renderBody();
       }
     }

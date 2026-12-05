@@ -859,7 +859,7 @@ test('a row shows the state of its game as tags, without an icon', () => {
   assert.deepEqual(keys(playing), ['badge_playing']);
   const running = card.rowState('installed', { appid: '2' }, rowModel);
   assert.equal(running.tone, 'blue');
-  assert.deepEqual(running.tags, [{ key: 'tag_downloading', tone: 'blue', vars: undefined }]);
+  assert.deepEqual(running.tags, [{ key: 'tag_downloading', tone: 'blue' }]);
   const queued = card.rowState('installed', { appid: '3' }, rowModel);
   assert.equal('icon' in queued, false);
   assert.deepEqual(keys(queued), ['badge_queued']);
@@ -1328,21 +1328,9 @@ test('resolved images: the model, the running game and the confirmations use the
   assert.equal(card.confirmContent('en', request, plain, config, 'en').image, card.pictureUrl('2807960'));
 });
 
-test('resolved images: a refused subscription is tried again a few times, then on a reconnect', () => {
-  assert.deepEqual(card.IMAGES_RETRY_MS, [5000, 15000, 60000]);
-  assert.equal(card.imagesRetryDelay(0), 5000);
-  assert.equal(card.imagesRetryDelay(1), 15000);
-  assert.equal(card.imagesRetryDelay(2), 60000);
-  // No poll: after the last wait the card waits for a reconnect or the integration's entities
-  assert.equal(card.imagesRetryDelay(3), 0);
-  assert.equal(card.imagesRetryDelay(100), 0);
-  assert.equal(card.imagesRetryDelay(-1), 0);
-  assert.equal(card.imagesRetryDelay(undefined), 0);
-});
-
 test("resolved images: the card subscribes again when the integration's entities appear", () => {
-  // Home Assistant restarted and loaded the integration after the tries ran out: its entities
-  // were missing and are back, no subscription runs
+  // Home Assistant restarted and loaded the integration after the card's subscription was refused:
+  // its entities were missing and are back, no subscription runs
   assert.equal(card.imagesResubscribeDue(true, false, false), true);
   // A subscription runs or is being made: nothing
   assert.equal(card.imagesResubscribeDue(true, false, true), false);
