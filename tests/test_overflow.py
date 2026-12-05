@@ -188,7 +188,7 @@ async def test_default_drive_not_there_goes_to_the_overflow_drive(
     """The default drive is unplugged (drive_unavailable, no drive is the default): a new purchase
     goes to the overflow drive; nothing is told until its result."""
     pushes = async_mock_service(hass, "notify", PHONE)
-    _store(hass_storage, job=["40"], purchased=["40"])
+    _store(hass_storage, job=["40"], marks={"40": {"purchase": True}})
     _sizes(hass_storage, **{"40": 60 * GB})
     await async_game_sizes(hass)
     _pc_on(hass)

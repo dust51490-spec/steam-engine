@@ -52,6 +52,10 @@
   (`.storage/steam_engine.state`), no longer by the entities that show it: a disabled sensor no
   longer makes the integration forget it, and the stream TV is kept over a restart too. Once after
   the update these values are empty until the next update check and library report.
+- Internal: what a game of the job, the queue or after_game carries besides its place (target
+  drive, new purchase, quiet automatic update, waiting for the active hours) is one entry per game
+  (`marks` in `.storage/steam_engine.lists`) instead of five lists trimmed against each other. Once
+  after the update these marks of games open at that moment are gone.
 - Internal (card): one derivation of a game's state tags for its row, capsule and sheet
   (`stateTags`); the image subscription is made again on a reconnect or once the integration's
   entities appear, without the timed retries; one render cache (the parts) instead of two.

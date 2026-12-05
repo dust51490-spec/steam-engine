@@ -1648,7 +1648,12 @@ async def test_target_drive_after_a_restart(
     hass: HomeAssistant, hass_storage: dict[str, Any], setup_entry: Setup
 ) -> None:
     """Stored targets come back for the games still open; others and invalid ones are dropped."""
-    _store(hass_storage, job=["10"], queue=["20", "30"], targets={"10": "e", "20": "E:", "40": "d"})
+    _store(
+        hass_storage,
+        job=["10"],
+        queue=["20", "30"],
+        marks={"10": {"target": "e"}, "20": {"target": "E:"}, "40": {"target": "d"}},
+    )
     _pc_on(hass)
     entry = await setup_entry()
     jobs = entry.runtime_data.jobs
