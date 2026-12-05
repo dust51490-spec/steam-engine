@@ -31,7 +31,7 @@ from typing import Any
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import protocol
@@ -84,8 +84,7 @@ class SteamMove(Part):
         self._pc_moving = False  # the agent reports steam_moving ON
         self._subscribed = False
         self._move_listeners: list[MoveListener] = []
-        self._timer: CALLBACK_TYPE | None = None
-        self._stopped = False
+        self._timer = self.timer(self._on_timer)
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -100,22 +99,8 @@ class SteamMove(Part):
             self._changed(False)
         start_task(self.hass, self._entry, self._subscribe(), "move subscribe")
 
-    @callback
-    def async_stop(self) -> None:
-        self._stopped = True
-        self._set_timer(None)
-        super().async_stop()
-
     async def _subscribe(self) -> None:
-        if not await mqtt.async_wait_for_mqtt_client(self.hass):
-            _LOGGER.warning("MQTT not available, moves are not followed")
-            return
-        unsub = await mqtt.async_subscribe(self.hass, self.names.move_topic, self._on_message)
-        if self._stopped:
-            unsub()
-        else:
-            self._unsubs.append(unsub)
-            self._subscribed = True
+        self._subscribed = await self.subscribe_mqtt(self.names.move_topic, self._on_message, "moves are not followed")
 
     @callback
     def async_add_move_listener(self, listener: MoveListener) -> CALLBACK_TYPE:
@@ -300,7 +285,7 @@ class SteamMove(Part):
 
     @callback
     def _changed(self, was_active: bool) -> None:
-        if self._stopped:
+        if self.stopped:
             return
         if was_active != self.active:
             self.progress.set_moving(self.active)
@@ -318,15 +303,13 @@ class SteamMove(Part):
 
     @callback
     def _set_timer(self, due: datetime | None) -> None:
-        if self._timer is not None:
-            self._timer()
-            self._timer = None
-        if due is not None:
-            self._timer = async_track_point_in_utc_time(self.hass, self._on_timer, due)
+        if due is None:
+            self._timer.cancel()
+        else:
+            self._timer.start(due)
 
     @callback
     def _on_timer(self, _now: datetime) -> None:
-        self._timer = None
         was = self.active
         silent: dict[str, Any] | None = None
         if self.running is not None:

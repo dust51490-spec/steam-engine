@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from homeassistant.const import STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .agent_entities import optional_agent_entity
@@ -55,14 +55,13 @@ class PcStream(Part):
         # When the current connection was seen; None while not connected, or connected since the start
         self.connected_since: datetime | None = None
         self._announced = False  # a connect was announced and its end not yet
-        self._grace: CALLBACK_TYPE | None = None  # pending while the last stream ended less than GRACE ago
+        self._grace = self.timer(self._on_grace_over)  # pending while the last stream ended less than GRACE ago
         self._unsub_states: CALLBACK_TYPE | None = None
-        self.stopped = False  # unloaded: the state above no longer changes
 
     @property
     def active(self) -> bool:
         """A stream keeps the PC on: connected, or ended less than GRACE ago."""
-        return self.connected or self._grace is not None
+        return self.connected or self._grace.pending
 
     @property
     def detects(self) -> bool:
@@ -86,7 +85,7 @@ class PcStream(Part):
         """Why the stream keeps the PC on, for busy_by and the push of a refused shutdown."""
         if self.connected:
             return [self.tx("busy_stream")]
-        return [self.tx("busy_stream_ended")] if self._grace is not None else []
+        return [self.tx("busy_stream_ended")] if self._grace.pending else []
 
     @callback
     def async_start(self) -> None:
@@ -101,11 +100,9 @@ class PcStream(Part):
 
     @callback
     def async_stop(self) -> None:
-        self.stopped = True
         if self._unsub_states is not None:
             self._unsub_states()
             self._unsub_states = None
-        self._cancel_grace()
         super().async_stop()
 
     def _track(self) -> bool:
@@ -156,9 +153,9 @@ class PcStream(Part):
             return  # e.g. a second client: no news for the power logic
         self.connected = connected
         self.connected_since = dt_util.utcnow() if connected else None
-        self._cancel_grace()
+        self._grace.cancel()
         if not connected:
-            self._grace = async_call_later(self.hass, GRACE, self._on_grace_over)
+            self._grace.start(GRACE)
         # A connect within GRACE after an announced one, or an end not seen live (the PC went away and
         # the sensor expired), is no news yet: that end is announced when GRACE is over
         if live and connected != self._announced:
@@ -167,7 +164,6 @@ class PcStream(Part):
 
     @callback
     def _on_grace_over(self, _now: datetime) -> None:
-        self._grace = None
         if self._announced:
             self._announce(False)
         self._notify_listeners()  # the power logic decides again right away
@@ -176,8 +172,3 @@ class PcStream(Part):
         self._announced = connected
         event = EVENT_STREAM_CONNECTED if connected else EVENT_STREAM_DISCONNECTED
         fire(self.hass, event, {"clients": self.clients}, self.names)
-
-    def _cancel_grace(self) -> None:
-        if self._grace is not None:
-            self._grace()
-            self._grace = None

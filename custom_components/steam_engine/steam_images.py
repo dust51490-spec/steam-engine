@@ -26,10 +26,10 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -154,9 +154,8 @@ class SteamImages(Part):
         self._apps: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
         self._again = False
-        self._cancel_timer: CALLBACK_TYPE | None = None
+        self._round = self.timer(self._on_timer)
         self._backoff: timedelta | None = None  # set while the store refused; the next wait
-        self._stopped = False
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -176,14 +175,6 @@ class SteamImages(Part):
         self._unsubs.append(async_track_time_interval(self.hass, self._on_round, ROUND_EVERY))
         self._arm(START_DELAY)
         async_dispatcher_send(self.hass, images_signal(self.names), self.resolved())
-
-    @callback
-    def async_stop(self) -> None:
-        self._stopped = True
-        if self._cancel_timer is not None:
-            self._cancel_timer()
-            self._cancel_timer = None
-        super().async_stop()
 
     # --- public ----------------------------------------------------------------------------
 
@@ -221,13 +212,12 @@ class SteamImages(Part):
     @callback
     def _arm(self, delay: float) -> None:
         """One timer at a time: a planned round (or a wait after a refusal) is not pushed back."""
-        if self._cancel_timer is not None or self._stopped:
+        if self._round.pending or self.stopped:
             return
-        self._cancel_timer = async_call_later(self.hass, delay, self._on_timer)
+        self._round.start(delay)
 
     @callback
     def _on_timer(self, _now: datetime) -> None:
-        self._cancel_timer = None
         start_task(self.hass, self._entry, self.async_resolve(), "game images")
 
     # --- resolving -------------------------------------------------------------------------
@@ -267,7 +257,7 @@ class SteamImages(Part):
             return
         async with self._lock:
             self._again = True
-            while self._again and not self._stopped:
+            while self._again and not self.stopped:
                 self._again = False
                 if not await self._round():
                     break
@@ -310,7 +300,7 @@ class SteamImages(Part):
             # Also when a reload or unload stopped the round: the answers so far are kept (nobody
             # is told then, the entities and the card go away)
             if unsaved:
-                await self._flush(changed > 0 and not self._stopped)
+                await self._flush(changed > 0 and not self.stopped)
         return True
 
     @callback
@@ -323,9 +313,7 @@ class SteamImages(Part):
             int(wait.total_seconds() // 60),
         )
         # The wait replaces a round planned meanwhile (new games), which would ask too early
-        if self._cancel_timer is not None:
-            self._cancel_timer()
-            self._cancel_timer = None
+        self._round.cancel()
         self._arm(wait.total_seconds())
 
     async def _flush(self, tell: bool) -> None:

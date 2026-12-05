@@ -18,8 +18,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, tzinfo
 import logging
 
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_ACTIVE_ENABLED, CONF_ACTIVE_END, CONF_ACTIVE_START, DEFAULT_OPTIONS, SECTION_ACTIVE_HOURS
@@ -68,7 +67,7 @@ class ActiveHours(Part):
         # Switched on with a real window (start == end is all day, as switched off)
         self.limited: bool = self.enabled and self.start != self.end
         self._open = not self.limited or is_open(self.start, self.end, dt_util.now())
-        self._timer: CALLBACK_TYPE | None = None
+        self._timer = self.timer(self._on_change)
         self._next_start: datetime | None = None
 
     # --- lifecycle -------------------------------------------------------------------------
@@ -78,14 +77,7 @@ class ActiveHours(Part):
         if not self.limited:
             return
         self._open = is_open(self.start, self.end, dt_util.now())
-        self._unsubs.append(self._cancel_timer)
         self._arm(dt_util.utcnow())
-
-    @callback
-    def _cancel_timer(self) -> None:
-        if self._timer is not None:
-            self._timer()
-            self._timer = None
 
     @callback
     def _arm(self, now: datetime) -> None:
@@ -93,14 +85,13 @@ class ActiveHours(Part):
         tz = dt_util.get_default_time_zone()
         self._next_start = next_at(self.start, now, tz)
         point = next_at(self.end, now, tz) if self._open else self._next_start
-        self._timer = async_track_point_in_utc_time(self.hass, self._on_change, point)
+        self._timer.start(point)
 
     @callback
     def _on_change(self, now: datetime) -> None:
         """A start or end is due. The state follows the clock, not a toggle: the timer fires at or
         after its point (now), and the clock may be later still (a late timer, a clock corrected
         after the start, e.g. by NTP on a device without a real time clock)."""
-        self._timer = None
         now = max(now, dt_util.utcnow())
         was_open, self._open = self._open, is_open(self.start, self.end, dt_util.as_local(now))
         self._arm(now)

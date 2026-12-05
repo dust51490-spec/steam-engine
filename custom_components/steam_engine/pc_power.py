@@ -15,10 +15,9 @@ import logging
 from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, UnitOfDataRate
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import (
-    async_call_later,
     async_track_state_change_event,
     async_track_time_change,
     async_track_time_interval,
@@ -142,8 +141,8 @@ class PcPower(Part):
         self._quiet = False  # nothing but the idle time keeps the PC from shutting down
         self._auto_off_done_for: datetime | None = None
         self._prompted_input: datetime | None = None
-        self._off_timer: CALLBACK_TYPE | None = None
-        self._wake_timer: CALLBACK_TYPE | None = None  # a wake that has not brought the PC up yet
+        self._off_timer = self.timer(self._on_off_confirmed)
+        self._wake_timer = self.timer(self._on_wake_window_over)  # a wake that has not brought the PC up yet
         self._wake_timer_for: datetime | None = None  # the wake (_woken_at) the timer is for
         self._was_on: bool | None = None  # None: not known yet (HA's MQTT connection not up)
         self._off_since: datetime | None = None
@@ -160,7 +159,7 @@ class PcPower(Part):
         # PC's time, so the PC's clock may differ from Home Assistant's. None: taken from the next
         # value, or from the current one while the agent is online.
         self._input_base: datetime | None = None
-        self._input_timer: CALLBACK_TYPE | None = None  # input at a woken PC, held (STREAM_INPUT_WAIT)
+        self._input_timer = self.timer(self._on_input_held)  # input at a woken PC, held (STREAM_INPUT_WAIT)
         self._started_at = dt_util.utcnow()
         self._last_reminder: datetime | None = None
 
@@ -195,17 +194,8 @@ class PcPower(Part):
             # Off already, or not known yet: a wake flag left on is cleared once the PC is known to
             # be off for the confirm time
             self._off_since = self.presence.since
-            self._off_timer = async_call_later(self.hass, OFF_CONFIRM, self._on_off_confirmed)
+            self._off_timer.start(OFF_CONFIRM)
         self._evaluate()
-
-    @callback
-    def async_stop(self) -> None:
-        self._cancel_off_timer()
-        self._cancel_input_timer()
-        if self._wake_timer is not None:
-            self._wake_timer()
-            self._wake_timer = None
-        super().async_stop()
 
     @property
     def prompted_input(self) -> datetime | None:
@@ -592,11 +582,6 @@ class PcPower(Part):
     # down at an automatically woken PC (then it counts as manual). "On" is the PC switch
     # (presence.py), so this works without the optional "PC reachable" sensor too.
 
-    def _cancel_off_timer(self) -> None:
-        if self._off_timer is not None:
-            self._off_timer()
-            self._off_timer = None
-
     def _clear_woken(self, reason: str) -> None:
         _LOGGER.info("Wake flag cleared: %s", reason)
         self.hass.async_create_task(
@@ -613,10 +598,10 @@ class PcPower(Part):
             self._was_on = on
             if on:
                 self._pressed_at = None  # the press brought the PC up: the next wake may press again
-            self._cancel_off_timer()
+            self._off_timer.cancel()
             if not on:
                 self._off_since = self.presence.since
-                self._off_timer = async_call_later(self.hass, OFF_CONFIRM, self._on_off_confirmed)
+                self._off_timer.start(OFF_CONFIRM)
             elif known_before:
                 # Not when the state only became known (HA's MQTT connection came up): no start
                 self._on_came_on()
@@ -638,13 +623,12 @@ class PcPower(Part):
 
     @callback
     def _on_off_confirmed(self, _now: datetime) -> None:
-        self._off_timer = None
         flag = self._state(self.own.woken_by_automation)
         if self.presence.on or flag is None or flag.state != "on" or self._off_since is None:
             return
         if not self.presence.known:
             # HA's MQTT connection is not up (yet): that says nothing about the PC, ask again later
-            self._off_timer = async_call_later(self.hass, OFF_CONFIRM, self._on_off_confirmed)
+            self._off_timer.start(OFF_CONFIRM)
             return
         # Only if the flag is from before the PC went off: a new wake within the confirm time
         # (by async_wake, or a flag switched on meanwhile by another wake path) keeps it
@@ -666,25 +650,19 @@ class PcPower(Part):
             self._input_base = last_input
             return
         if self._is(self.own.woken_by_automation, "on") and self.presence.on and self._input_after_logon(last_input):
-            if self._input_timer is None:
-                self._input_timer = async_call_later(self.hass, STREAM_INPUT_WAIT, self._on_input_held)
+            if not self._input_timer.pending:
+                self._input_timer.start(STREAM_INPUT_WAIT)
 
     @callback
     def _on_input_held(self, _now: datetime) -> None:
         """Input at a woken PC, STREAM_INPUT_WAIT ago: a stream's if one connected meanwhile, else
         someone at the PC."""
-        self._input_timer = None
         last_input = self._timestamp(self.agent.last_input)
         if self.stream.active:
             self._input_base = last_input or self._input_base
             return
         if self._is(self.own.woken_by_automation, "on") and self.presence.on and self._input_after_logon(last_input):
             self._clear_woken("input at an automatically woken PC, counts as manual now")
-
-    def _cancel_input_timer(self) -> None:
-        if self._input_timer is not None:
-            self._input_timer()
-            self._input_timer = None
 
     def woken(self) -> bool:
         """An automation woke the PC (the wake flag), as auto off and shutdown when idle need."""
@@ -794,19 +772,16 @@ class PcPower(Part):
         await self._press_once()
         # A PC that is still off when the wake window ends was not woken: a later start is not this
         # wake's (not tied to how long the caller waits: a slow boot still counts as this wake)
-        if self._wake_timer is not None:
-            self._wake_timer()
         self._wake_timer_for = self._woken_at
-        self._wake_timer = async_call_later(self.hass, WAKE_WINDOW, self._on_wake_window_over)
+        self._wake_timer.start(WAKE_WINDOW)
 
     @callback
     def _on_wake_window_over(self, _now: datetime) -> None:
-        self._wake_timer = None
         if self.presence.on or not self._is(self.own.woken_by_automation, "on"):
             return
         if not self.presence.known:
             # HA's MQTT connection is down: that says nothing about the PC, ask again later
-            self._wake_timer = async_call_later(self.hass, OFF_CONFIRM, self._on_wake_window_over)
+            self._wake_timer.start(OFF_CONFIRM)
             return
         woken = self._automation_wake()
         if woken is not None and self._wake_timer_for is not None and woken - self._wake_timer_for > MANUAL_MATCH:

@@ -23,7 +23,7 @@ from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
-from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from . import protocol
@@ -105,8 +105,7 @@ class SteamProgress(Part):
         self._rewritten = False  # the job state shown came from unavailable (HA's MQTT cache)
         self._hold_until: datetime | None = None
         self._timer_due: datetime | None = None
-        self._timer: CALLBACK_TYPE | None = None
-        self._stopped = False
+        self._timer = self.timer(self._on_timer)
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -119,13 +118,6 @@ class SteamProgress(Part):
         )
         self._unsubs.append(self.presence.async_add_listener(self._evaluate))
         self._evaluate()
-
-    @callback
-    def async_stop(self) -> None:
-        # A hand-over cancelled by the unload ends after this: nothing may start a timer then
-        self._stopped = True
-        self._set_timer(None)
-        super().async_stop()
 
     @callback
     def restore(self, last_progress: datetime | None) -> None:
@@ -246,22 +238,21 @@ class SteamProgress(Part):
     def _set_timer(self, due: datetime | None) -> None:
         if due == self._timer_due:
             return
-        if self._timer is not None:
-            self._timer()
-            self._timer = None
         self._timer_due = due
-        if due is not None:
-            self._timer = async_track_point_in_utc_time(self.hass, self._on_timer, due)
+        if due is None:
+            self._timer.cancel()
+        else:
+            self._timer.start(due)
 
     @callback
     def _on_timer(self, _now: datetime) -> None:
-        self._timer = None
         self._timer_due = None
         self._evaluate()
 
     @callback
     def _evaluate(self) -> None:
-        if self._stopped:
+        # A hand-over cancelled by the unload ends after the stop: nothing may start a timer then
+        if self.stopped:
             return
         now = dt_util.utcnow()
         pc_on = self.presence.on

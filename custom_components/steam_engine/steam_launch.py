@@ -16,8 +16,7 @@ import logging
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.event import async_call_later
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from . import protocol
@@ -76,12 +75,11 @@ class SteamLaunch(Part):
         )
         self.launch_wait = ""  # the game whose start waits for a stream right now (for the card)
         self._stream_starting = False  # a stream start runs (async_stream_start)
-        self._note_timer: CALLBACK_TYPE | None = None
+        self._note_timer = self.timer(self._on_note_timer)
         self._note_until: datetime | None = None  # end of a note that may still be on the broker
 
     @callback
     def async_start(self) -> None:
-        self._unsubs.append(self._cancel_note_timer)
         # A note for the lock script left by an earlier run (restart or reload during a game start,
         # or the option switched off since): nothing of this run set it
         start_task(self.hass, self._entry, self._clear_launch_note(at_start=True), "launch note")
@@ -356,8 +354,7 @@ class SteamLaunch(Part):
         if not await self._publish_launch_note(json.dumps({"appid": appid, "until": until})):
             return False
         self._note_until = until_time
-        self._cancel_note_timer()
-        self._note_timer = async_call_later(self.hass, LAUNCH_PENDING_VALID, self._on_note_timer)
+        self._note_timer.start(LAUNCH_PENDING_VALID)
         _LOGGER.info("Game %s: the PC is woken and not locked at logon (valid until %s)", appid, until)
         return True
 
@@ -367,7 +364,7 @@ class SteamLaunch(Part):
         broker did not take is tried again every LAUNCH_NOTE_RETRY while the note may still be valid
         (the lock script ignores it after its "until"; one an earlier run left is valid for
         LAUNCH_PENDING_VALID from now at the most)."""
-        self._cancel_note_timer()
+        self._note_timer.cancel()
         if at_start:
             if not self.hass.services.has_service("mqtt", "publish"):
                 return
@@ -376,16 +373,9 @@ class SteamLaunch(Part):
             self._note_until = None
             return
         # Not when a new note was set meanwhile: it has its own timer
-        if self._note_timer is None and self._note_until is not None and dt_util.utcnow() < self._note_until:
-            self._note_timer = async_call_later(self.hass, LAUNCH_NOTE_RETRY, self._on_note_timer)
-
-    @callback
-    def _cancel_note_timer(self) -> None:
-        if self._note_timer is not None:
-            self._note_timer()
-            self._note_timer = None
+        if not self._note_timer.pending and self._note_until is not None and dt_util.utcnow() < self._note_until:
+            self._note_timer.start(LAUNCH_NOTE_RETRY)
 
     @callback
     def _on_note_timer(self, _now: datetime) -> None:
-        self._note_timer = None
         start_task(self.hass, self._entry, self._clear_launch_note(), "launch note")

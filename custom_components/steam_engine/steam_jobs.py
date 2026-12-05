@@ -80,8 +80,8 @@ import secrets
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.core import Event, HomeAssistant, State, callback
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -197,8 +197,8 @@ class SteamJobs(Part):
         overflow = str(options[SECTION_STEAM].get(CONF_OVERFLOW_DRIVE) or "")
         self.overflow_drive = overflow if protocol.valid_drive(overflow) else ""
         self._lock = asyncio.Lock()  # one job hand-over at a time; later calls wait their turn
-        self._queue_timer: CALLBACK_TYPE | None = None
-        self._game_timer: CALLBACK_TYPE | None = None  # see _wait_or_queue
+        self._queue_timer = self.timer(self._on_queue_timer)
+        self._game_timer = self.timer(self._on_game_timer)  # see _wait_or_queue
         self._was_running = False
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, names.store_key)
         self._lists: dict[str, list[str]] = {
@@ -221,7 +221,8 @@ class SteamJobs(Part):
         self._uninstall_sent: dict[str, datetime] = {}
         self._move_sent: dict[str, datetime] = {}  # against a double tap; dropped once the PC answers
         self._move_was_active = False
-        self._library_timer: CALLBACK_TYPE | None = None
+        self._library_timer = self.timer(self._on_library_timer)
+        self._library_moved: tuple[str, str] = ("", "")  # (appid, drive letter) the timer looks for
         # The games of the end just seen that go to the overflow drive (set before the pushes of
         # that end read it), and those sent there until their next end (in memory only)
         self.overflow_now: dict[str, Overflow] = {}
@@ -266,11 +267,8 @@ class SteamJobs(Part):
         )
         self._unsubs.append(self.updates.async_add_check_listener(self._on_check_done))
         self._unsubs.append(self.hours.async_add_listener(self._on_hours))
-        self._unsubs.append(self._cancel_queue_timer)
-        self._unsubs.append(self._cancel_game_timer)
         self._unsubs.append(self.move.async_add_listener(self._on_move_change))
         self._unsubs.append(self.move.async_add_move_listener(self._on_move))
-        self._unsubs.append(self._cancel_library_timer)
         self._move_was_active = self.move.active
         self._was_running = self.progress.job_running
         # The end found after a restart or reload is told by steam_progress.async_found_end once every
@@ -643,20 +641,12 @@ class SteamJobs(Part):
     def _start_game_timer(self) -> None:
         """Look at after_game again in GAME_SEEN_WAIT s. Steam counts as busy meanwhile, as before
         the queue moves on."""
-        if self._game_timer is None:
-            self._game_timer = async_call_later(self.hass, GAME_SEEN_WAIT, self._on_game_timer)
+        if not self._game_timer.pending:
+            self._game_timer.start(GAME_SEEN_WAIT)
             self.progress.set_handover(True)
 
     @callback
-    def _cancel_game_timer(self) -> None:
-        if self._game_timer is not None:
-            self._game_timer()
-            self._game_timer = None
-            self.progress.set_handover(False)
-
-    @callback
     def _on_game_timer(self, _now: datetime) -> None:
-        self._game_timer = None
         self._drain_waiting()
         self.progress.set_handover(False)
 
@@ -733,20 +723,18 @@ class SteamJobs(Part):
     def _schedule_queue(self) -> None:
         """Move the queue on in QUEUE_DELAY s, unless a job starts first. Steam counts as busy
         meanwhile, so nothing shuts the PC down between a job and the next one."""
-        if self._queue_timer is None:
-            self._queue_timer = async_call_later(self.hass, QUEUE_DELAY, self._on_queue_timer)
+        if not self._queue_timer.pending:
+            self._queue_timer.start(QUEUE_DELAY)
             self.progress.set_handover(True)
 
     @callback
     def _cancel_queue_timer(self) -> None:
-        if self._queue_timer is not None:
-            self._queue_timer()
-            self._queue_timer = None
+        if self._queue_timer.pending:
+            self._queue_timer.cancel()
             self.progress.set_handover(False)
 
     @callback
     def _on_queue_timer(self, _now: datetime) -> None:
-        self._queue_timer = None
         start_task(self.hass, self._entry, self._run_queue(), "queue")
 
     async def _run_queue(self) -> None:
@@ -1088,7 +1076,7 @@ class SteamJobs(Part):
 
     def _move_blocked(self) -> str:
         """What keeps a move from starting on a PC that is on: a reason code or ""."""
-        if self.move.active or self.job_running() or self._queue_timer is not None or self._lock.locked():
+        if self.move.active or self.job_running() or self._queue_timer.pending or self._lock.locked():
             # One Steam job at a time; the queue is about to move on, or a job is being handed over
             # (waking the PC, waiting for the agent to accept it)
             return "job_running"
@@ -1145,22 +1133,14 @@ class SteamJobs(Part):
             self._move_sent.pop(str(data.get("appid")), None)
         if kind != "ended" or not live or data.get("state") != "ok":
             return
-        self._cancel_library_timer()
-        appid, target = str(data.get("appid")), drive_letter(data.get("drive"))
-
-        @callback
-        def check(_now: datetime) -> None:
-            self._library_timer = None
-            games = library_games(self.hass, self.agent) or []
-            found = next((g for g in games if str(g.get("appid")) == appid), None)
-            if found is not None and target and drive_letter(found.get("drive")) != target:
-                _LOGGER.info("The library still shows %s on %s after its move: asked for again", appid, found.get("drive"))
-                start_task(self.hass, self._entry, self.updates.async_refresh_library(), "library after move")
-
-        self._library_timer = async_call_later(self.hass, MOVE_LIBRARY_CHECK, check)
+        self._library_moved = (str(data.get("appid")), drive_letter(data.get("drive")))
+        self._library_timer.start(MOVE_LIBRARY_CHECK)
 
     @callback
-    def _cancel_library_timer(self) -> None:
-        if self._library_timer is not None:
-            self._library_timer()
-            self._library_timer = None
+    def _on_library_timer(self, _now: datetime) -> None:
+        appid, target = self._library_moved
+        games = library_games(self.hass, self.agent) or []
+        found = next((g for g in games if str(g.get("appid")) == appid), None)
+        if found is not None and target and drive_letter(found.get("drive")) != target:
+            _LOGGER.info("The library still shows %s on %s after its move: asked for again", appid, found.get("drive"))
+            start_task(self.hass, self._entry, self.updates.async_refresh_library(), "library after move")

@@ -31,6 +31,8 @@
 - Internal: game starts and streams are a part of their own (`steam_launch.py`, was in
   `steam_jobs.py`); the actions, the buttons and the start itself share one check whether a start
   can go out (a game running, a move).
+- Internal: the integration's parts share their plumbing for timers (one `Timer` that ends with
+  the part), MQTT subscriptions and the stopped flag (`parts.py`) instead of a copy each.
 - Internal (card): both styles share the job, queue and updates parts; the service calls share one
   busy and error helper; the editor takes its defaults from the card's own configuration.
 - PC: every job closes the Steam client the same way (90 s, then 60 s more, then a short pause);

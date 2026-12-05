@@ -64,7 +64,7 @@ from .steam_owned import SteamOwned
 from .steam_progress import SteamProgress
 from .steam_updates import SteamUpdates
 from .texts import Texts
-from .values import NOT_KNOWN, id_list, number, whole
+from .values import id_list, number, whole
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -109,7 +109,6 @@ class SteamNotify(Part):
         self.quiet_auto = bool(self.notify[CONF_QUIET_AUTO_UPDATES])
         self.link: str = options[SECTION_NOTIFY][CONF_LINK]
         self.stalled_seconds: int = options[SECTION_STEAM][CONF_STALLED_MINUTES] * 60
-        self._stopped = False
         self._stall_sent: datetime | None = None
         self._agent_warned = False
         self._reporting_updates = False
@@ -134,20 +133,10 @@ class SteamNotify(Part):
         self._unsubs.append(self.jobs.move.async_add_move_listener(self._on_move))
         self._unsubs.append(self.jobs.move.async_add_listener(self._on_move_progress))
 
-    @callback
-    def async_stop(self) -> None:
-        self._stopped = True
-        super().async_stop()
-
     async def _subscribe_uninstall(self) -> None:
-        if not await mqtt.async_wait_for_mqtt_client(self.hass):
-            _LOGGER.warning("MQTT not available, no uninstall result pushes")
-            return
-        unsub = await mqtt.async_subscribe(self.hass, self.names.uninstall_result_topic, self._on_uninstall_result)
-        if self._stopped:
-            unsub()
-        else:
-            self._unsubs.append(unsub)
+        await self.subscribe_mqtt(
+            self.names.uninstall_result_topic, self._on_uninstall_result, "no uninstall result pushes"
+        )
 
     # --- helpers ---------------------------------------------------------------------------
 

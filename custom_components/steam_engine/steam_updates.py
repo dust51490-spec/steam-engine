@@ -121,7 +121,6 @@ class SteamUpdates(Part):
         # The installed build per outdated game when the check last found it outdated: without an
         # answer a game stays outdated only while this build is still installed
         self.installed_builds: dict[str, int] = {}
-        self._stopped = False
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -133,21 +132,12 @@ class SteamUpdates(Part):
         self._was_busy = self.progress.busy
         start_task(self.hass, self._entry, self._subscribe_depots(), "depots subscribe")
 
-    @callback
-    def async_stop(self) -> None:
-        self._stopped = True
-        super().async_stop()
-
     async def _subscribe_depots(self) -> None:
-        if not await mqtt.async_wait_for_mqtt_client(self.hass):
-            _LOGGER.warning("MQTT not available, update check compares build IDs only")
+        if not await self.subscribe_mqtt(
+            self.names.depots_topic, self._on_depots, "update check compares build IDs only"
+        ):
             self._depots_ready.set()
             return
-        unsub = await mqtt.async_subscribe(self.hass, self.names.depots_topic, self._on_depots)
-        if self._stopped:
-            unsub()
-            return
-        self._unsubs.append(unsub)
         # A retained list arrives within moments; none before the PC's first library report
         # @callback: runs in the event loop (asyncio.Event is not thread-safe)
         self._unsubs.append(async_call_later(self.hass, DEPOTS_WAIT, callback(lambda _now: self._depots_ready.set())))
