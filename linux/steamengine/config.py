@@ -329,6 +329,10 @@ class Names:
         return self.topic("move")
 
     @property
+    def agent_config(self) -> str:
+        return self.topic("agent/config")
+
+    @property
     def launch_pending(self) -> str:
         return self.topic("launch_pending")
 
@@ -336,8 +340,20 @@ class Names:
         return self.entity_prefix + key
 
     def retained_topics(self) -> list[str]:
-        """The retained state topics (cleared by the uninstall of the PC side)."""
-        return [self.agent_state, self.agent_status, self.agent_info, self.job, self.library, self.depots, self.history, self.move]
+        """The retained state topics (cleared by the uninstall of the PC side). agent_config and
+        launch_pending are written by Home Assistant, the rest by the PC."""
+        return [
+            self.agent_state,
+            self.agent_status,
+            self.agent_info,
+            self.agent_config,
+            self.job,
+            self.library,
+            self.depots,
+            self.history,
+            self.move,
+            self.launch_pending,
+        ]
 
     def agent_info_payload(self) -> dict[str, str]:
         return {"computer": computer_name(), "pc_id": self.pc_id, "pc_name": self.pc_name}

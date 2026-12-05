@@ -25,6 +25,7 @@ from typing import Any
 from . import context, discovery, idle, move, mqtt, plugins, steam, stream, telemetry, vdf
 from .config import plugins_file
 from .drives import GB, NEW_LIBRARY_MIN_FREE, hardware_of, space_of
+from .install import SPACE_RESERVE
 from .util import FileLock, Log, read_text, utc_iso
 
 INTERVAL_SEC = 20
@@ -360,6 +361,8 @@ class Agent:
             # Most free space of all drives with a library
             "free_gb": max((d["free_gb"] for d in drives), default=None),
             "drives": drives,
+            # The rule of the space check of the jobs, for the estimates in HA
+            "space_reserve": SPACE_RESERVE,
             "busy": self._busy.collect(self._plugins),
             # Only with a streaming host: stream_clients, stream_host, stream_host_id
             **self._stream.state(),

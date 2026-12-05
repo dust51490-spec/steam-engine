@@ -157,7 +157,8 @@ def test_agent_state(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path
     assert state["drives"][1]["library"] == str(fake_steam.second)
     assert state["steam_downloading"] == "ON" and state["game_running"] == "OFF" and state["game_appid"] == 0
     assert state["free_gb"] == max(d["free_gb"] for d in state["drives"])
-    assert set(state) == {"steam_running", "steam_downloading", "downloading_appids", "steam_moving", "game_running", "game_appid", "free_gb", "drives", "busy"}
+    assert state["space_reserve"] == {"share": 0.1, "min_gb": 5}
+    assert set(state) == {"steam_running", "steam_downloading", "downloading_appids", "steam_moving", "game_running", "game_appid", "free_gb", "drives", "space_reserve", "busy"}
     json.dumps(state)
 
 

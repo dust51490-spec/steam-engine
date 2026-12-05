@@ -67,7 +67,7 @@ def entities(names: Names) -> list[tuple[str, dict[str, Any]]]:
                 "state_class": "measurement",
                 "icon": "mdi:harddisk",
                 "json_attributes_topic": names.agent_state,
-                "json_attributes_template": '{{ {"drives": value_json.drives | default([])} | tojson }}',
+                "json_attributes_template": '{{ {"drives": value_json.drives, "space_reserve": value_json.space_reserve} | tojson }}',
                 "device": device,
             },
         )

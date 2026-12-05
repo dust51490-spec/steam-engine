@@ -282,6 +282,24 @@ def test_discovery_matches_the_windows_agent() -> None:
             assert f"'{value}'" in source, (key, value)
 
 
+def test_space_rule_matches_the_windows_agent() -> None:
+    """The rule of the space check goes out with the state as the Windows agent sends it, the free
+    space sensor has it as an attribute, and the uninstall clears the same retained topics."""
+    from steamengine import install
+
+    source = (REPO / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
+    assert install.SPACE_RESERVE == {"share": 0.1, "min_gb": 5}
+    assert "$SteamSpaceReserve = [ordered]@{ share = 0.10; min_gb = 5 }" in source
+    assert install.space_reserve(10 * install.GB) == 5 * install.GB
+    assert install.space_reserve(80 * install.GB) == 8 * install.GB
+    free = dict(discovery.entities(Names("")))["homeassistant/sensor/steam_pc_library_free/config"]
+    assert f"'{free['json_attributes_template']}'" in source
+    retained = source[source.index("function Get-SteamEngineRetainedTopics") :]
+    retained = retained[: retained.index("}")]
+    assert len(Names("").retained_topics()) == retained.count("$t.")
+    assert {"steam/agent/config", "steam/launch_pending"} <= set(Names("").retained_topics())
+
+
 def test_plugin_discovery() -> None:
     names = Names("")
     found = dict(discovery.plugin_entities(names, ["My_Backup"], ["My_Backup"]))

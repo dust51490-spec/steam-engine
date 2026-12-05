@@ -52,8 +52,8 @@ JOB_LOCK_STEP_SEC = 5
 # The library report at the end of a job; one that runs longer hangs and is stopped
 REPORT_MAX_SEC = 300
 ROUND_SEC = 10
-# Reserve for the space check: 10 % of the game size, at least 5 GB (the same as in
-# custom_components/steam_engine/space.py)
+# Reserve for the space check: 10 % of the game size, at least 5 GB (the same as
+# pc/common/mqtt_publish.ps1)
 RESERVE_SHARE = 0.10
 RESERVE_MIN = 5 * GB
 # StateFlags of a manifest written for a first install: Steam starts the download right away
@@ -67,6 +67,9 @@ _UPDATE_CANCELED = re.compile(r"update canceled : (.+)$")
 _SCHEDULER_FINISHED = re.compile(r"scheduler finished : removed from schedule \(result ([^,)]+)")
 _STAYING = re.compile(r"staying in schedule \(result ([^,)]+)")
 _PREALLOCATED = re.compile(r"preallocated \d+ files \((\d+) MB\)")
+# The rule as the agent sends it (space_reserve of steam/agent/state): Home Assistant and the card
+# count their estimates with it
+SPACE_RESERVE = {"share": RESERVE_SHARE, "min_gb": RESERVE_MIN // GB}
 
 
 def space_reserve(size_bytes: int) -> int:
