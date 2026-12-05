@@ -791,7 +791,7 @@
     },
     "agent_not_running": {
       "title": "{pc}Der Steam-Agent läuft nicht auf dem PC",
-      "description": "Der PC ist seit {minutes} Minuten erreichbar, aber der Steam-Agent meldet sich nicht. Steam-Aufträge und das automatische Ausschalten funktionieren deshalb nicht. Prüfe auf dem PC die geplante Aufgabe „Steam Engine Agent“ oder führe Install.cmd -Update aus. Der Hinweis verschwindet, sobald sich der Agent meldet."
+      "description": "Der PC ist an, aber der Steam-Agent meldet sich seit {minutes} Minuten nicht. Steam-Aufträge und das automatische Ausschalten funktionieren deshalb nicht. Prüfe auf dem PC die geplante Aufgabe „Steam Engine Agent“ oder führe Install.cmd -Update aus. Der Hinweis verschwindet, sobald sich der Agent meldet."
     }
   },
   "selector": {

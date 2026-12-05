@@ -47,6 +47,7 @@ from .agent_entities import (
     async_reload_when_agent_appears,
     resolve_agent_entities,
 )
+from .agent_silence import AgentSilence
 from .const import CONF_REACHABLE_ENTITY, DOMAIN, SECTION_PC, STORAGE_VERSION, merged_options
 from .device import steam_engine_device
 from .game_choice import GameChoice
@@ -198,9 +199,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
     if not agent_complete:
         entry.async_on_unload(async_reload_when_agent_appears(hass, entry.entry_id, names))
     entry.async_on_unload(async_reload_on_rename(hass, entry.entry_id, names))
-    issues = SteamEngineIssues(hass, options, agent, names)
     own = OwnEntities(hass, entry.entry_id, names)
     presence = PcPresence(hass, agent, options[SECTION_PC][CONF_REACHABLE_ENTITY] or "")
+    silence = AgentSilence(hass, agent, presence)
+    issues = SteamEngineIssues(hass, agent, silence, names)
     progress = SteamProgress(hass, agent, presence)
     plugin_busy = PluginBusy(hass, names)
     stream = PcStream(hass, options, names)
@@ -217,7 +219,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
     owned = SteamOwned(hass, entry, options, agent, own, jobs, names)
     images = SteamImages(hass, entry, agent, updates, owned, names)
     await images.async_load()
-    notify = SteamNotify(hass, entry, options, presence, progress, jobs, updates, owned, agent, names)
+    notify = SteamNotify(hass, entry, options, presence, silence, progress, jobs, updates, owned, agent, names)
     events = SteamEvents(hass, agent, progress, jobs, owned, own, names)
     choice = GameChoice(hass)
     entry.runtime_data = SteamEngineData(
@@ -242,7 +244,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
 
     # In this order: each part reads the ones before it
     parts: tuple[Part, ...] = (
-        presence, progress, plugin_busy, stream, power, updates, hours, move, jobs, launch, owned, images, notify, events, issues
+        presence, silence, progress, plugin_busy, stream, power, updates, hours, move, jobs, launch, owned, images, notify, events, issues
     )
 
     # Start only when HA is running, so the watched entities have their states.

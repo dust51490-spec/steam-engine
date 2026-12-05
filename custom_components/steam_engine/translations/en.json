@@ -791,7 +791,7 @@
     },
     "agent_not_running": {
       "title": "{pc}The Steam agent does not run on the PC",
-      "description": "The PC has been reachable for {minutes} minutes, but the Steam agent has not reported, so Steam jobs and automatic shutdown do not work. On the PC, check the scheduled task \"Steam Engine Agent\" or run Install.cmd -Update. This message goes away once the agent reports."
+      "description": "The PC is on, but the Steam agent has not reported for {minutes} minutes, so Steam jobs and automatic shutdown do not work. On the PC, check the scheduled task \"Steam Engine Agent\" or run Install.cmd -Update. This message goes away once the agent reports."
     }
   },
   "selector": {

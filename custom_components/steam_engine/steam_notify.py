@@ -33,11 +33,12 @@ from typing import Any
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant, State, callback
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from . import protocol
 from .agent_entities import AgentEntities, library_games
+from .agent_silence import AgentSilence
 from .const import (
     BUSY_STALL_LIMIT,
     CONF_LINK,
@@ -70,7 +71,6 @@ _LOGGER = logging.getLogger(__name__)
 STALL_TICK = timedelta(minutes=10)
 STALL_REPEAT = timedelta(minutes=30)
 AGENT_SILENT_AFTER = timedelta(minutes=10)  # PC on, agent quiet this long: push
-AGENT_TICK = timedelta(minutes=1)
 ACTION_INSTALL_ALL = "STEAM_ENGINE_INSTALL_ALL"
 STALL_PHASES = ("verify", "commit", "prepare")  # phases of install.ps1 with their own text
 MOVE_PHASES = ("copy", "sync", "switch", "verify", "cleanup", "rollback")  # phases of move.ps1
@@ -86,6 +86,7 @@ class SteamNotify(Part):
         entry: ConfigEntry,
         options: dict[str, dict],
         presence: PcPresence,
+        silence: AgentSilence,
         progress: SteamProgress,
         jobs: SteamJobs,
         updates: SteamUpdates,
@@ -99,6 +100,7 @@ class SteamNotify(Part):
         self.tx = Texts(hass)
         self.agent = agent
         self.presence = presence
+        self.silence = silence
         self.progress = progress
         self.jobs = jobs
         self.updates = updates
@@ -125,13 +127,7 @@ class SteamNotify(Part):
     def async_start(self) -> None:
         self._unsubs.append(self.progress.async_add_job_listener(self._on_job_state))
         self._unsubs.append(async_track_time_interval(self.hass, self._on_stall_tick, STALL_TICK))
-        self._unsubs.append(self.presence.async_add_listener(self._on_agent_change))
-        self._unsubs.append(
-            async_track_state_change_event(
-                self.hass, [self.agent.agent_online, self.agent.steam_running], self._on_agent_change
-            )
-        )
-        self._unsubs.append(async_track_time_interval(self.hass, self._on_agent_tick, AGENT_TICK))
+        self._unsubs.append(self.silence.async_watch(AGENT_SILENT_AFTER, self._on_agent_silent))
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._on_push_action))
         self._unsubs.append(self.updates.async_add_check_listener(self._on_check_done))
         start_task(self.hass, self._entry, self._subscribe_uninstall(), "uninstall subscribe")
@@ -712,38 +708,17 @@ class SteamNotify(Part):
 
     # --- silent agent ----------------------------------------------------------------------
 
-    def _agent_silent_since(self) -> datetime | None:
-        """Since when the PC is on while the agent is silent: offline (its last will), or online
-        with its state expired (it hangs). None otherwise, and while HA's MQTT connection is down
-        (agent_online unavailable): then nothing is known about the agent, as in issues.py."""
-        if not self.presence.on:
-            return None
-        online = self.hass.states.get(self.agent.agent_online)
-        if online is None or online.state in NOT_KNOWN:
-            return None
-        if online.state == "on":
-            running = self.hass.states.get(self.agent.steam_running)
-            if running is None or running.state not in NOT_KNOWN:
-                return None
-            since = running.last_changed
-        else:
-            since = online.last_changed
-        # After a wake only the time since the PC came on counts
-        return max(self.presence.since, since)
-
     @callback
-    def _on_agent_change(self, _event: Event | None = None) -> None:
-        if self._agent_warned and self._agent_silent_since() is None:
-            self._agent_warned = False
-            self._clear(TAG_AGENT)
-
-    @callback
-    def _on_agent_tick(self, _now: datetime) -> None:
-        since = self._agent_silent_since()
-        if self._agent_warned or since is None or dt_util.utcnow() - since < AGENT_SILENT_AFTER:
+    def _on_agent_silent(self, silent: bool) -> None:
+        """Push once the agent has been silent for AGENT_SILENT_AFTER (agent_silence.py); take the
+        push away once it reports again."""
+        if not silent:
+            if self._agent_warned:
+                self._agent_warned = False
+                self._clear(TAG_AGENT)
             return
         self._agent_warned = True
-        _LOGGER.info("Steam agent silent while the PC is on (since %s)", since)
+        _LOGGER.info("Steam agent silent while the PC is on (since %s)", self.silence.since)
         self._push(
             PUSH_PROBLEMS,
             {

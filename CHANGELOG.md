@@ -15,6 +15,9 @@
 - The card takes the texts of the reasons why something was not done from the integration (new
   WebSocket command `steam_engine/reasons`), so card and pushes say the same; some card texts
   changed slightly to the wording of the pushes.
+- The hint *The Steam agent does not run on the PC* under Repairs comes from the same finding as
+  the push *Steam Engine is not reporting*: also without a *PC reachable* sensor and when the agent
+  is connected but hangs. The push still comes after 10 minutes, the hint after 30.
 - The event `steam_engine_images_updated` now has `pc`, like every other event.
 - The PC's uninstall also clears the retained `steam/agent/config` and `steam/launch_pending`.
 - `settings.psd1` is read for `MqttHost`, `MqttPort` and `PcName` only; other keys are ignored.

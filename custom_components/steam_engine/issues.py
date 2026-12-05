@@ -6,29 +6,27 @@ once its cause is gone.
 - api_key_invalid, profile_private: the owned games check (steam_owned.py) gets no games
 - steam_not_logged_on: a game of a job failed because the Steam client did not sign in; gone after a
   game is installed or a job ends well
-- agent_not_running: the PC is reachable, but the agent has not reported for AGENT_DOWN_AFTER
+- agent_not_running: the PC is on, but the agent has been silent for AGENT_DOWN_AFTER (agent_silence.py)
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from homeassistant.const import STATE_ON
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
-from homeassistant.util import dt as dt_util
+from homeassistant.helpers.event import async_track_state_change_event
 
 from . import protocol
-from .const import CONF_REACHABLE_ENTITY, DOMAIN, SECTION_PC
+from .const import DOMAIN
 from .parts import Part
 from .pc import UNNAMED, UNNAMED_PC, PcNames
 from .push import several_pcs
-from .values import NOT_KNOWN
 
 if TYPE_CHECKING:
     from .agent_entities import AgentEntities
+    from .agent_silence import AgentSilence
 
 ISSUE_AGENT_MISSING = "agent_missing"
 ISSUE_API_KEY = "api_key_invalid"
@@ -75,40 +73,25 @@ def delete_all(hass: HomeAssistant, names: PcNames = UNNAMED) -> None:
 
 
 class SteamEngineIssues(Part):
-    """Watches the job results and whether the agent runs while the PC is reachable."""
+    """Watches the job results and whether the agent runs while the PC is on."""
 
     def __init__(
-        self, hass: HomeAssistant, options: dict[str, dict], agent: AgentEntities, names: PcNames = UNNAMED
+        self, hass: HomeAssistant, agent: AgentEntities, silence: AgentSilence, names: PcNames = UNNAMED
     ) -> None:
         super().__init__(hass)
         self.names = names
         self.agent = agent
-        self.reachable: str = options[SECTION_PC].get(CONF_REACHABLE_ENTITY) or ""
-        self._agent_timer: CALLBACK_TYPE | None = None
+        self.silence = silence
 
     @callback
     def async_start(self) -> None:
         self._unsubs.append(async_track_state_change_event(self.hass, [self.agent.install_status], self._on_job))
-        if self.reachable:
-            self._unsubs.append(
-                async_track_state_change_event(
-                    self.hass, [self.reachable, self.agent.agent_online], self._on_agent_change
-                )
-            )
-            self._unsubs.append(self._cancel_agent_timer)
-            self._check_agent(dt_util.utcnow())
-        else:
-            set_issue(self.hass, ISSUE_AGENT_DOWN, False, names=self.names)
+        self._unsubs.append(self.silence.async_watch(AGENT_DOWN_AFTER, self._on_agent_silent))
 
     @callback
-    def _cancel_agent_timer(self) -> None:
-        if self._agent_timer is not None:
-            self._agent_timer()
-            self._agent_timer = None
-
-    @callback
-    def _on_agent_change(self, _event: Event[EventStateChangedData]) -> None:
-        self._check_agent(dt_util.utcnow())
+    def _on_agent_silent(self, silent: bool) -> None:
+        minutes = str(int(AGENT_DOWN_AFTER.total_seconds() // 60))
+        set_issue(self.hass, ISSUE_AGENT_DOWN, silent, {"minutes": minutes}, self.names)
 
     @callback
     def _on_job(self, event: Event[EventStateChangedData]) -> None:
@@ -119,29 +102,3 @@ class SteamEngineIssues(Part):
             set_issue(self.hass, ISSUE_STEAM_LOGON, False, names=self.names)
         elif new.state == protocol.ERROR and new.attributes.get("reason_code") == protocol.CODE_NOT_LOGGED_ON:
             set_issue(self.hass, ISSUE_STEAM_LOGON, True, names=self.names)
-
-    @callback
-    def _check_agent(self, now: datetime) -> None:
-        """On every change of the two entities, and once more when AGENT_DOWN_AFTER would be over."""
-        self._cancel_agent_timer()
-        reachable = self.hass.states.get(self.reachable)
-        agent = self.hass.states.get(self.agent.agent_online)
-        # No agent entity at all: agent_missing says it already
-        if agent is None or agent.state == STATE_ON:
-            set_issue(self.hass, ISSUE_AGENT_DOWN, False, names=self.names)
-            return
-        if agent.state in NOT_KNOWN:
-            return  # HA's MQTT connection is down: nothing known about the agent
-        if reachable is not None and reachable.state in NOT_KNOWN:
-            return
-        if reachable is not None and reachable.state == STATE_ON:
-            # Reachable, the agent off: down once both have been so for AGENT_DOWN_AFTER
-            remaining = AGENT_DOWN_AFTER - (now - max(reachable.last_changed, agent.last_changed))
-            if remaining <= timedelta(0):
-                minutes = str(int(AGENT_DOWN_AFTER.total_seconds() // 60))
-                set_issue(self.hass, ISSUE_AGENT_DOWN, True, {"minutes": minutes}, self.names)
-            else:
-                self._agent_timer = async_call_later(self.hass, remaining, self._check_agent)
-        else:
-            # PC off: nothing to say about the agent
-            set_issue(self.hass, ISSUE_AGENT_DOWN, False, names=self.names)
