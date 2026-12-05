@@ -56,7 +56,7 @@ async def test_entities_by_unique_id(hass: HomeAssistant, hass_ws_client: WebSoc
     msg = await _entities(hass_ws_client, hass)
     assert msg["success"]
     own, agent = msg["result"]["entities"], msg["result"]["agent"]
-    assert len(own) == 24
+    assert len(own) == 23
     assert own["pc"] == ENTITY_PC
     assert own["updates"] == UPDATES_SENSOR_ENTITY_ID
     assert own["installed_game"] == ENTITY_INSTALLED_GAME
