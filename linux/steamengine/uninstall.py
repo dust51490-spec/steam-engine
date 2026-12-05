@@ -86,9 +86,11 @@ class UninstallJob:
         self.log = log
         self.app_id = app_id
 
-    def send(self, result: str, name: str | None, reason: str | None, free_gb: float | None) -> None:
+    def send(self, state: str, name: str | None, code: str | None, detail: str | None, free_gb: float | None) -> None:
+        """state ok or error; on error code (reason_code) and detail (reason, English, for the log),
+        as the install job and the move name them."""
         try:
-            body = {"appid": self.app_id, "name": name, "result": result, "reason": reason, "free_gb": free_gb}
+            body = {"appid": self.app_id, "name": name, "state": state, "reason_code": code, "reason": detail or None, "free_gb": free_gb}
             self.ctx.publish("uninstall", self.ctx.names.uninstall, json.dumps(body))
         except mqtt.MqttError as err:
             self.log(f"Warning: could not report the result to HA: {err}")
@@ -116,7 +118,7 @@ class UninstallJob:
         ctx = self.ctx
         if not self.app_id.isdigit():
             self.log(f"ERROR: appid={self.app_id[:20]} - invalid_appid")
-            self.send("error", None, "invalid_appid", None)
+            self.send("error", None, "invalid_appid", None, None)
             return 1
         self.log(f"Uninstall requested: appid={self.app_id}")
         if ctx.settings.problem:
@@ -226,14 +228,14 @@ class UninstallJob:
             if failure:
                 raise Stop("delete_failed", name, failure)
             self.log(f"OK: appid={self.app_id} ({name}) uninstalled from {game_dir} (about {size_gb} GB), free on the drive: {free_gb} GB.")
-            self.send("ok", name, None, free_gb)
+            self.send("ok", name, None, None, free_gb)
             exit_code = 0
         except Stop as stop:
             self.log(f"ERROR: appid={self.app_id} - {stop.code}{f' ({stop.detail})' if stop.detail else ''}")
-            self.send("error", stop.name or name, stop.code, None)
+            self.send("error", stop.name or name, stop.code, stop.detail, None)
         except Exception as err:  # noqa: BLE001 - HA still gets an answer
             self.log(f"ERROR: appid={self.app_id} - unexpected_error ({err})")
-            self.send("error", name, "unexpected_error", None)
+            self.send("error", name, "unexpected_error", str(err), None)
         finally:
             if steam_stopped:
                 # Also when it exited only late: the Steam client must not stay closed

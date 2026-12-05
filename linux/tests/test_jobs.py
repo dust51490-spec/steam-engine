@@ -599,7 +599,8 @@ def test_uninstall(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_
     assert ctx.client.calls == ["stop", "start"]  # type: ignore[attr-defined]
     _kind, topic, body, retain = sent[-1]
     assert (topic, retain) == ("steam/uninstall", False)
-    assert body["result"] == "ok" and body["name"] == "Team Fortress 2" and body["reason"] is None and body["free_gb"] > 0
+    assert body["state"] == "ok" and body["name"] == "Team Fortress 2" and body["reason_code"] is None and body["reason"] is None and body["free_gb"] > 0
+    assert set(body) == {"appid", "name", "state", "reason_code", "reason", "free_gb"}
     assert "OK: appid=440 " in (tmp_path / "uninstall.log").read_text()
     # The Proton folder (saves of a Windows game) stays ...
     assert (apps / "compatdata" / "440").exists()
@@ -657,7 +658,8 @@ def test_uninstall_refused(prepare: str, code: str, fake_steam: FakeSteam, ctx: 
     if lock:
         lock.release()
     body = sent[-1][2]
-    assert (body["result"], body["reason"]) == ("error", code)
+    assert (body["state"], body["reason_code"]) == ("error", code)
+    assert body["reason"] is None or isinstance(body["reason"], str)
     # Nothing was deleted and the client was not touched
     assert ctx.client.calls == []  # type: ignore[attr-defined]
     if prepare not in ("nothing", "link", "offline", "odd_folder"):

@@ -440,7 +440,7 @@ def test_uninstall_waits_for_a_journal(fake_steam: FakeSteam, ctx: context.Conte
     messages: list[Any] = []
     monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: messages.append(json.loads(payload)))
     assert uninstall.UninstallJob(ctx, Log(tmp_path / "u.log"), "440").run() == 1
-    assert messages[-1]["reason"] == "job_running"
+    assert (messages[-1]["state"], messages[-1]["reason_code"]) == ("error", "job_running")
     assert (fake_steam.second / "steamapps" / "appmanifest_440.acf").exists()
 
 
