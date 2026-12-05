@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any, Callable
@@ -487,6 +488,15 @@ def test_end_state_kept_when_mqtt_is_down(fake_steam: FakeSteam, ctx: context.Co
     # Kept for the report, which sends it instead of 'aborted' (install.lock stays for that)
     assert '"state": "done"' in ctx.install_final.read_text() and '"job": "abc"' in ctx.install_final.read_text()
     assert ctx.install_lock.exists()
+    # The next job sends it first, before its own states, and forgets it
+    later: list[tuple[str, dict, bool]] = []
+    monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: later.append((topic, json.loads(payload), retain)))
+    fake_steam.add_game("570", "dota 2", flags=steam.FULLY_INSTALLED | steam.UPDATE_RUNNING)
+    make_job(ctx, clock, "570", tmp_path, job_id="def", info=tf2_info()).run()
+    assert later[0][0] == "steam/job" and later[0][2] is True
+    assert (later[0][1]["state"], later[0][1]["job"]) == ("done", "abc")
+    assert all(body.get("job") == "def" for _topic, body, _retain in later[1:] if _topic == "steam/job")
+    assert not ctx.install_final.exists()
 
 
 def test_a_second_copy_leaves_the_games(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path) -> None:

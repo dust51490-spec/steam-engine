@@ -581,3 +581,94 @@ def test_install_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: contex
     assert sent[-1][2]["state"] == "done" and sent[-1][2]["ok"] == ["440"]
     assert manifest.exists() and newlib.listed(ctx.steam_root, str(stick / "SteamLibrary"))
     assert GB  # the space check ran against the drive, not the folder that was not there yet
+
+
+def journal_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dict[str, Any], list[dict[str, Any]]]:
+    """The journal of a move cut off after its switch, and what recovery sends from here on."""
+    cut_off_after_the_switch(fake, ctx, tmp_path, monkeypatch)
+    messages: list[dict[str, Any]] = []
+    monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: messages.append(json.loads(payload)))
+    journal = move.journals(ctx.state)[0]
+    return journal, json.loads(journal.read_text()), messages
+
+
+def recover(ctx: context.Context, tmp_path: Path) -> int:
+    return make_move(ctx, tmp_path, "", "").run(recover_only=True)
+
+
+def test_journal_in_phase_cleanup_deletes_only_the_old_folder(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cut off while the source was deleted: the rest goes, nothing is sent (the move was reported)."""
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    journal.write_text(json.dumps({**data, "phase": "cleanup"}))
+    source = fake_steam.root / "steamapps"
+    assert (source / "common" / "Team Fortress 2").exists()
+    assert recover(ctx, tmp_path) == 0
+    for gone in ("common/Team Fortress 2", "workshop/content/440", "compatdata/440", "shadercache/440"):
+        assert not (source / gone).exists(), gone
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert (fake_steam.second / "steamapps" / "appmanifest_440.acf").exists()
+    assert not move.journals(ctx.state) and messages == []
+    # Installed in the source again meanwhile: then nothing there is deleted
+    journal.write_text(json.dumps({**data, "phase": "cleanup"}))
+    add_game(fake_steam)
+    assert recover(ctx, tmp_path) == 0
+    assert (source / "common" / "Team Fortress 2" / "game.bin").exists() and not move.journals(ctx.state)
+
+
+def test_journal_in_phase_undo_deletes_only_the_copy(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cut off while a failed move was taken back: the copy goes, the game stays in the source."""
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    target = fake_steam.second / "steamapps"
+    # The take-back had written the source's manifest back before it was cut off
+    (fake_steam.root / "steamapps" / "appmanifest_440.acf").write_text(data["manifest"])
+    journal.write_text(json.dumps({**data, "phase": "undo"}))
+    assert recover(ctx, tmp_path) == 0
+    assert not (target / "appmanifest_440.acf").exists() and not (target / "common" / "Team Fortress 2").exists()
+    assert not (target / "compatdata" / "440").exists() and not (target / "workshop" / "content" / "440").exists()
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state) and messages == []
+
+
+def test_journal_of_a_game_installed_in_the_target_since_deletes_nothing(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    journal, data, _messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    journal.write_text(json.dumps({**data, "phase": "undo"}))  # target manifest there, source's not
+    assert recover(ctx, tmp_path) == 0
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state)
+
+
+def test_journal_of_a_game_uninstalled_meanwhile(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Neither manifest is there: nothing is written back and no folder deleted; Home Assistant
+    learns that the old folder is left."""
+    _journal, _data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    (fake_steam.second / "steamapps" / "appmanifest_440.acf").unlink()
+    assert recover(ctx, tmp_path) == 0
+    end = messages[-1]
+    assert (end["state"], end["reason_code"], end["warning"], end["appid"]) == ("error", "not_installed", "source_not_deleted", "440")
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2").exists()
+    assert not move.journals(ctx.state)
+
+
+def test_a_journal_that_cannot_be_dealt_with_stays(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    for text in ("{ cut off", "[]", json.dumps({**data, "phase": "elsewhere"}), json.dumps({k: v for k, v in data.items() if k != "parts"})):
+        journal.write_text(text)
+        assert recover(ctx, tmp_path) == 0
+        assert move.journals(ctx.state) == [journal] and messages == []
+    assert "not dealt with" in (tmp_path / "move.log").read_text()
+    assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
+
+
+def test_move_of_a_game_with_nothing_but_its_folder(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    """A native game without workshop content and without a Proton folder."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", size=10)
+    target = fake_steam.second / "steamapps"
+    ctx.client.on_start = lambda: loaded_line(fake_steam, target)  # type: ignore[attr-defined]
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 0
+    assert move_messages(sent)[-1]["state"] == "ok" and not manifest.exists()
+    assert (target / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not (target / "workshop").exists() and not (target / "compatdata").exists()
+    assert not list(target.rglob(".se-move-*")) and not move.journals(ctx.state)
