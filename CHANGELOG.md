@@ -8,6 +8,10 @@
   `-Retain $true` (it was retained by default). A plugin that dot-sources `mqtt_publish.ps1` must
   use the new name. The agent's lasting connection, single messages and the reader of a retained
   message share one MQTT transport (`Open-MqttConnection` and the packet helpers).
+- PC: one reader for Steam's vdf and acf files (`ConvertFrom-SteamVdf`, `Get-SteamAcf`,
+  `Get-SteamAcfNumber`) instead of five; `Get-AcfValue` is gone. A manifest whose `StateFlags`
+  cannot be read (Steam is just writing it) now stops an uninstall with `steam_busy` instead of
+  counting as idle.
 - One *Link on tap* for every push, in the *Notifications* section; the second one of the *Steam*
   section is gone (its value is no longer used).
 - *Install new purchases automatically* is a setting in the *Steam* section of the settings now

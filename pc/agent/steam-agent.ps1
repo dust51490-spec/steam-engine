@@ -294,12 +294,14 @@ function Get-ManifestInfo($file) {
     # Shared read: Steam must be able to write the manifest meanwhile
     $text = Read-SharedTextFile $file.FullName
     if (-not $text) { return $null }
-    $flagsText = Get-AcfValue -Key 'StateFlags' -Text $text
-    $appId = Get-AcfValue -Key 'appid' -Text $text
+    $acf = Get-SteamAcf -Text $text
+    $flags = Get-SteamAcfNumber $acf 'StateFlags'
+    $appId = $acf['appid']
     if ($appId -notmatch '^\d+$') { $appId = $file.BaseName -replace 'appmanifest_', '' }
-    $info = @{ Stamp = $stamp; AppId = $appId; Flags = $(if ($flagsText -match '^\d+$') { [int64]$flagsText } else { [int64]0 }) }
-    # A manifest Steam is just writing can be cut off: only a complete one is kept
-    if ($flagsText -match '^\d+$') { $script:manifestCache[$file.FullName] = $info }
+    # A manifest Steam is just writing can be cut off: without StateFlags it counts as idle (0) for
+    # this scan and is not kept, the next scan reads it again
+    $info = @{ Stamp = $stamp; AppId = $appId; Flags = $(if ($null -ne $flags) { $flags } else { [int64]0 }) }
+    if ($null -ne $flags) { $script:manifestCache[$file.FullName] = $info }
     return $info
 }
 
@@ -596,7 +598,7 @@ function Get-GameFolders {
             foreach ($appId in $appIds) {
                 $acf = [System.IO.Path]::Combine($li.Path, 'steamapps', ('appmanifest_{0}.acf' -f $appId))
                 if (-not (Test-Path -LiteralPath $acf)) { continue }
-                $dir = Get-AcfValue -Path $acf -Key 'installdir'
+                $dir = (Get-SteamAcf $acf)['installdir']
                 if (-not $dir -or -not $dir.Trim()) { continue }
                 $f = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($common, $dir)).TrimEnd('\') + '\'
                 # Only a folder inside steamapps\common (an odd installdir must not widen the match)

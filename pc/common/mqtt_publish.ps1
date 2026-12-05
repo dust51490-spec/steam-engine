@@ -4,8 +4,8 @@
 # connection, single messages (Publish-MqttMessage) and a reader for one retained message.
 # Dot-sourced by the agent, the jobs, the library report and the setup. The file keeps its old name
 # because plugins dot-source it by this path (they use Get-SteamEngineConfig, Get-MqttCredentials and
-# Publish-MqttMessage). It defines only functions with Steam or Mqtt in their name plus Get-AcfValue,
-# Read-FileTail and Read-SharedTextFile, and variables whose names start with $Steam, so it never
+# Publish-MqttMessage). It defines only functions with Steam or Mqtt in their name plus Read-FileTail
+# and Read-SharedTextFile, and variables whose names start with $Steam, so it never
 # replaces a caller's own Write-Log or similar. The process helpers add the type
 # SteamEngineProcess on their first use (Initialize-SteamProcessType).
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).
@@ -180,14 +180,95 @@ function Read-FileTail([string]$Path, [int]$Bytes = 65536) {
     return [System.Text.Encoding]::UTF8.GetString($buf, $nl + 1, $read - $nl - 1)
 }
 
-# The first value of "<Key>" "<value>" in an appmanifest (.acf) or another vdf file, as a string, or
-# $null. Reads $Path shared; give -Text instead to take several values from one read.
-function Get-AcfValue([string]$Path, [string]$Key, [string]$Text = '') {
-    if (-not $Text) { $Text = Read-SharedTextFile $Path }
+# --- Steam's text vdf and acf files --------------------------------------------------------------
+
+# A text vdf or acf of Steam ("key" "value" and "key" { ... }) as nested ordered dictionaries: keys
+# without case (of two equal keys the first counts), values as strings with Steam's escapes (\\, \")
+# resolved, blocks as dictionaries (test with -is [System.Collections.IDictionary]). Index them with
+# string keys only: an [int] index of an ordered dictionary counts positions. $null for no text.
+# -Strict: $null unless the text is complete and well-formed: one root block, quotes and braces
+# matched, nothing else but white space. Without it, what can be read: a file Steam is just writing
+# can be cut off, the values before the cut count; text outside quotes is skipped.
+function ConvertFrom-SteamVdf([string]$Text, [switch]$Strict) {
     if (-not $Text) { return $null }
-    $m = [regex]::Match($Text, '"' + [regex]::Escape($Key) + '"\s+"([^"]*)"', 'IgnoreCase')
-    if ($m.Success) { return $m.Groups[1].Value }
+    $root = [ordered]@{}
+    $stack = New-Object System.Collections.Stack
+    $cur = $root
+    $key = $null
+    $done = $false
+    foreach ($t in [regex]::Matches($Text, '"((?:[^"\\]|\\.)*)"|\{|\}|(\S)')) {
+        $v = $t.Value
+        if ($t.Groups[2].Success) {
+            if ($Strict) { return $null }
+        } elseif ($v -eq '{') {
+            if ($Strict -and ($done -or $null -eq $key)) { return $null }
+            $block = [ordered]@{}
+            if ($null -ne $key -and -not $cur.Contains($key)) { $cur[$key] = $block }
+            $stack.Push($cur); $cur = $block; $key = $null
+        } elseif ($v -eq '}') {
+            if ($stack.Count -eq 0 -or $null -ne $key) {
+                if ($Strict) { return $null }
+                $key = $null
+                continue
+            }
+            $cur = $stack.Pop(); $key = $null
+            if ($stack.Count -eq 0) { $done = $true }
+        } else {
+            $str = $t.Groups[1].Value
+            if ($str.IndexOf('\') -ge 0) { $str = [regex]::Replace($str, '\\(.)', '$1') }
+            if ($null -eq $key) {
+                if ($Strict -and $done) { return $null }
+                $key = $str
+            } else {
+                if ($Strict -and $stack.Count -eq 0) { return $null }
+                if (-not $cur.Contains($key)) { $cur[$key] = $str }
+                $key = $null
+            }
+        }
+    }
+    if ($Strict -and ($stack.Count -ne 0 -or -not $done -or $null -ne $key)) { return $null }
+    return $root
+}
+
+# The root block of an appmanifest (.acf: "AppState"; appworkshop_<appid>.acf: "AppWorkshop") as a
+# dictionary of ConvertFrom-SteamVdf, read shared from $Path or taken from -Text; an empty dictionary
+# when there is nothing to read. A manifest Steam is just writing can be cut off: a value after the
+# cut is missing ($null), so check every value that counts.
+function Get-SteamAcf([string]$Path, [string]$Text = '') {
+    if (-not $Text -and $Path) { $Text = Read-SharedTextFile $Path }
+    $vdf = ConvertFrom-SteamVdf $Text
+    if ($null -ne $vdf) {
+        foreach ($v in $vdf.Values) { if ($v -is [System.Collections.IDictionary]) { return $v } }
+    }
+    return [ordered]@{}
+}
+
+# The value "<Key>" of a block of ConvertFrom-SteamVdf (Get-SteamAcf) as [int64], or $null when it is
+# missing or no number (StateFlags of a manifest cut off while Steam writes it: the caller decides)
+function Get-SteamAcfNumber($Acf, [string]$Key) {
+    if (-not ($Acf -is [System.Collections.IDictionary])) { return $null }
+    $v = $Acf[$Key]
+    $n = [int64]0
+    if ($v -is [string] -and $v -match '^\d+$' -and [int64]::TryParse($v, [ref]$n)) { return $n }
     return $null
+}
+
+# The library blocks of a libraryfolders.vdf text as a list of Index (the block number), Path,
+# ContentId and AppIds (the games Steam lists for that library), or $null when the text is not a
+# complete, well-formed libraryfolders.vdf (ConvertFrom-SteamVdf -Strict with the root
+# "libraryfolders"). Steam rewrites the file at every start: read while it writes, it is cut off.
+function Get-SteamLibraryBlocks([string]$Text) {
+    $vdf = ConvertFrom-SteamVdf $Text -Strict
+    if ($null -eq $vdf -or -not ($vdf['libraryfolders'] -is [System.Collections.IDictionary])) { return $null }
+    $blocks = New-Object System.Collections.ArrayList
+    foreach ($e in $vdf['libraryfolders'].GetEnumerator()) {
+        $b = $e.Value
+        if ($e.Key -notmatch '^\d{1,9}$' -or -not ($b -is [System.Collections.IDictionary])) { continue }
+        $apps = @()
+        if ($b['apps'] -is [System.Collections.IDictionary]) { $apps = @($b['apps'].Keys | Where-Object { $_ -match '^\d+$' }) }
+        [void]$blocks.Add([pscustomobject]@{ Index = [int]$e.Key; Path = $b['path']; ContentId = $b['contentid']; AppIds = $apps })
+    }
+    return , @($blocks.ToArray())
 }
 
 # $true when the drive of $Path is there (a USB disk can be unplugged while Steam keeps its library
@@ -212,12 +293,11 @@ function Test-SteamPlainFolderName([string]$Dir) {
 # The drive letter is written in upper case (Steam keeps its own folder as c:\...).
 # Paths are built with Path.Combine and tested with -LiteralPath: Join-Path throws for a missing
 # drive, and a path with [ ] would be read as a wildcard. The vdf is UTF-8 without BOM. Steam rewrites
-# it at every start, so it is read shared and tried again; if it stays unreadable this throws (a
-# list without the other libraries would make their games look uninstalled).
+# it at every start, so it is read shared and tried again until it is well-formed
+# (Get-SteamLibraryBlocks); if it stays so this throws (a list without the other libraries would make
+# their games look uninstalled).
 function Get-SteamLibraryInfo([string]$SteamRoot) {
     $libs = New-Object System.Collections.ArrayList
-    # The block number in front of a "path": the last "<n>" { before it
-    $blockRe = New-Object System.Text.RegularExpressions.Regex('"(\d+)"\s*\{', 'RightToLeft')
     $add = {
         param([string]$p, $ids, $index)
         $p = $p.TrimEnd('\')
@@ -241,35 +321,21 @@ function Get-SteamLibraryInfo([string]$SteamRoot) {
     & $add $SteamRoot @() 0
     foreach ($vdf in @([System.IO.Path]::Combine($SteamRoot, 'steamapps', 'libraryfolders.vdf'), [System.IO.Path]::Combine($SteamRoot, 'config', 'libraryfolders.vdf'))) {
         if (-not (Test-Path -LiteralPath $vdf)) { continue }
-        $text = $null
+        $blocks = $null
         $lastError = $null
-        for ($try = 1; $try -le 5 -and $null -eq $text; $try++) {
+        for ($try = 1; $try -le 5 -and $null -eq $blocks; $try++) {
             try {
                 $fs = [System.IO.File]::Open($vdf, 'Open', 'Read', 'ReadWrite,Delete')
                 try { $text = (New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $fs.Close() }
-                # A file Steam is just writing can be empty or cut off: braces must match
-                if ($text -notmatch '"libraryfolders"' -or ([regex]::Matches($text, '\{').Count -ne [regex]::Matches($text, '\}').Count)) {
-                    $text = $null
-                    $lastError = 'incomplete'
-                }
+                $blocks = Get-SteamLibraryBlocks $text
+                if ($null -eq $blocks) { $lastError = 'incomplete' }
             } catch {
                 $lastError = $_.Exception.Message
             }
-            if ($null -eq $text) { Start-Sleep -Milliseconds 500 }
+            if ($null -eq $blocks) { Start-Sleep -Milliseconds 500 }
         }
-        if ($null -eq $text) { throw "libraryfolders.vdf not readable ($vdf): $lastError" }
-        # One block per library: "path" "...", later "apps" { "<appid>" "<size>" ... }
-        $pm = [regex]::Matches($text, '"path"\s+"([^"]+)"')
-        for ($k = 0; $k -lt $pm.Count; $k++) {
-            $end = if ($k + 1 -lt $pm.Count) { $pm[$k + 1].Index } else { $text.Length }
-            $block = $text.Substring($pm[$k].Index, $end - $pm[$k].Index)
-            $ids = @()
-            $am = [regex]::Match($block, '"apps"\s*\{([^{}]*)\}')
-            if ($am.Success) { $ids = @([regex]::Matches($am.Groups[1].Value, '"(\d+)"\s+"\d+"') | ForEach-Object { $_.Groups[1].Value }) }
-            $bm = $blockRe.Match($text, 0, $pm[$k].Index)
-            $index = if ($bm.Success) { [int]$bm.Groups[1].Value } else { $null }
-            & $add ($pm[$k].Groups[1].Value -replace '\\\\', '\') $ids $index
-        }
+        if ($null -eq $blocks) { throw "libraryfolders.vdf not readable ($vdf): $lastError" }
+        foreach ($b in $blocks) { if ($b.Path) { & $add $b.Path $b.AppIds $b.Index } }
     }
     return @($libs.ToArray())
 }
@@ -308,19 +374,19 @@ function Find-SteamSharedInstallDir([string]$SteamApps, [string]$AppId, [string]
     foreach ($f in $files) {
         if ([System.IO.Path]::GetFileName($f) -notmatch '^appmanifest_(\d+)\.acf$' -or $matches[1] -eq $AppId) { continue }
         $other = $matches[1]
-        $text = $null
+        $acf = $null
         $dir = $null
         for ($try = 1; $try -le 3 -and -not $dir; $try++) {
             if ($try -gt 1) { Start-Sleep -Milliseconds 200 }
-            $text = Read-SharedTextFile $f
-            if ($text) { $dir = Get-AcfValue -Key 'installdir' -Text $text }
+            $acf = Get-SteamAcf $f
+            $dir = $acf['installdir']
         }
         if (-not $dir) {
             if (-not [System.IO.File]::Exists($f)) { continue }
             return [pscustomobject]@{ AppId = $other; Name = ''; Unclear = "$f cannot be read or names no installdir" }
         }
         if (-not [string]::Equals([string]$dir, $InstallDir, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-        $name = Get-AcfValue -Key 'name' -Text $text
+        $name = $acf['name']
         return [pscustomobject]@{ AppId = $other; Name = $(if ($name) { $name } else { $other }); Unclear = '' }
     }
     return $null
@@ -552,48 +618,6 @@ function Get-SteamDriveList($LibInfos, $Default, $CandidateDrives, [hashtable]$D
 # and a new block in libraryfolders.vdf (config\ and the copy in steamapps\, which Steam reads at its
 # start). Steam resets ALL libraries to its main folder when it cannot parse libraryfolders.vdf, so
 # every step is checked, the old file is kept as a backup and put back on any failure.
-
-# The library blocks of a libraryfolders.vdf text as a list of Index, Path (unescaped) and ContentId,
-# or $null when the text is not a complete, well-formed libraryfolders.vdf (braces, quotes, nothing
-# after the last brace but white space).
-function Get-SteamLibraryBlocks([string]$Text) {
-    if (-not $Text) { return $null }
-    $tokens = [regex]::Matches($Text, '"((?:[^"\\]|\\.)*)"|\{|\}|(\S)')
-    $blocks = New-Object System.Collections.ArrayList
-    $depth = 0; $done = $false; $key = $null; $blockKey = $null; $cur = $null; $first = $true
-    foreach ($t in $tokens) {
-        if ($t.Groups[2].Success -or $done) { return $null }
-        if ($first) {
-            if ($t.Value -ne '"libraryfolders"') { return $null }
-            $first = $false
-            continue
-        }
-        if ($t.Value -eq '{') {
-            if ($null -eq $key -and $depth -gt 0) { return $null }
-            $depth++
-            if ($depth -eq 2) { $blockKey = $key; $cur = @{ Path = $null; ContentId = $null } }
-            $key = $null
-        } elseif ($t.Value -eq '}') {
-            if ($null -ne $key -or $depth -le 0) { return $null }
-            if ($depth -eq 2 -and $blockKey -match '^\d+$') {
-                [void]$blocks.Add([pscustomobject]@{ Index = [int]$blockKey; Path = $cur.Path; ContentId = $cur.ContentId })
-            }
-            $depth--
-            if ($depth -eq 0) { $done = $true }
-        } elseif ($null -eq $key) {
-            if ($depth -eq 0) { return $null }
-            $key = $t.Groups[1].Value
-        } else {
-            if ($depth -eq 2) {
-                $v = [regex]::Replace($t.Groups[1].Value, '\\(.)', '$1')
-                if ($key -ieq 'path') { $cur.Path = $v } elseif ($key -ieq 'contentid') { $cur.ContentId = $v }
-            }
-            $key = $null
-        }
-    }
-    if (-not $done) { return $null }
-    return , @($blocks.ToArray())
-}
 
 # Why $LibraryPath cannot become a new library, or '' when it can: it must not exist or be an empty
 # folder. An old library (libraryfolder.vdf) is never taken over or overwritten. Only reads.

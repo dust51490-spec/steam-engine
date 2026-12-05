@@ -199,17 +199,16 @@ function Remove-SteamMoveFolder([string]$Path, [scriptblock]$OnWait = $null) {
     return $false
 }
 
-# StateFlags of a manifest, or -1 when it is missing or cannot be read
+# StateFlags of a manifest, or $null when it is missing or cannot be read (cut off while Steam writes it)
 function Get-SteamMoveFlags([string]$Manifest) {
-    $f = Get-AcfValue $Manifest 'StateFlags'
-    if ($f -match '^\d+$') { return [int64]$f }
-    return [int64]-1
+    return Get-SteamAcfNumber (Get-SteamAcf $Manifest) 'StateFlags'
 }
 
 # $true for StateFlags a game can be moved with: fully installed (4), maybe with an update Steam put
-# off (6 = UpdateRequired | FullyInstalled); nothing else (running, queued, paused, validating, ...)
-function Test-SteamMoveFlags([int64]$Flags) {
-    if ($Flags -lt 0 -or ($Flags -band $SteamAppState.FullyInstalled) -eq 0) { return $false }
+# off (6 = UpdateRequired | FullyInstalled); nothing else (running, queued, paused, validating, ...,
+# or not readable: $null)
+function Test-SteamMoveFlags($Flags) {
+    if ($null -eq $Flags -or ($Flags -band $SteamAppState.FullyInstalled) -eq 0) { return $false }
     $allowed = [int64]($SteamAppState.FullyInstalled -bor $SteamAppState.UpdateRequired)
     return (($Flags -band (-bnot $allowed)) -eq 0)
 }
@@ -218,7 +217,7 @@ function Test-SteamMoveFlags([int64]$Flags) {
 # or files in steamapps\downloading\<appid> (an update in progress or paused)
 function Get-SteamMoveBusyReason($m) {
     $flags = Get-SteamMoveFlags $m.SourceManifest
-    if ($flags -eq -1) { return $moveUnreadable }
+    if ($null -eq $flags) { return $moveUnreadable }
     if (-not (Test-SteamMoveFlags $flags)) { return "StateFlags=$flags" }
     $dl = [System.IO.Path]::Combine($m.SourceApps, 'downloading', $AppId)
     try {
@@ -430,10 +429,11 @@ function Resolve-Move {
     $m.SourceApps = [System.IO.Path]::Combine($m.SourceLib, 'steamapps')
     $c = Read-SharedTextFile $m.SourceManifest
     if (-not $c) { Stop-Move 'not_installed' 'the manifest cannot be read' }
-    $m.Name = Get-AcfValue -Key 'name' -Text $c
+    $acf = Get-SteamAcf -Text $c
+    $m.Name = $acf['name']
     if (-not $m.Name) { $m.Name = $AppId }
-    $m.InstallDir = [string](Get-AcfValue -Key 'installdir' -Text $c)
-    $sizeText = Get-AcfValue -Key 'SizeOnDisk' -Text $c
+    $m.InstallDir = [string]$acf['installdir']
+    $sizeAcf = Get-SteamAcfNumber $acf 'SizeOnDisk'
     # installdir comes from the manifest: only a plain folder name is copied, renamed and deleted
     if (-not (Test-SteamMoveInstallDir $m.InstallDir)) {
         Stop-Move 'unexpected_folder' "unexpected install folder '$($m.InstallDir)'"
@@ -521,11 +521,11 @@ function Resolve-Move {
     $m.WorkshopBytes = $ws.Bytes
     $m.TotalBytes = $m.GameBytes + $m.WorkshopBytes
     $size = $m.GameBytes
-    if ($sizeText -match '^\d+$' -and [int64]$sizeText -gt $size) { $size = [int64]$sizeText }
+    if ($null -ne $sizeAcf -and $sizeAcf -gt $size) { $size = $sizeAcf }
     $wsSize = $m.WorkshopBytes
     if ([System.IO.File]::Exists($m.SourceWorkshopAcf)) {
-        $wsText = Get-AcfValue $m.SourceWorkshopAcf 'SizeOnDisk'
-        if ($wsText -match '^\d+$' -and [int64]$wsText -gt $wsSize) { $wsSize = [int64]$wsText }
+        $wsAcf = Get-SteamAcfNumber (Get-SteamAcf $m.SourceWorkshopAcf) 'SizeOnDisk'
+        if ($null -ne $wsAcf -and $wsAcf -gt $wsSize) { $wsSize = $wsAcf }
     }
     $staged = (Get-SteamMoveBytes $m.StageGame) + (Get-SteamMoveBytes $m.StageWorkshop)
     $needed = [math]::Max([int64]0, $size + $wsSize + (Get-SteamSpaceReserve $size) - $staged)

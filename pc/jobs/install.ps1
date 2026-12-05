@@ -214,39 +214,10 @@ function Get-JobResult {
 
 # --- manifests, app info, space -------------------------------------------------------------------
 
-function Get-AcfNumber($manifestPath, $key) {
-    $v = Get-AcfValue $manifestPath $key
-    if ($v -match '^\d+$') { return [int64]$v }
-    return $null
-}
-
 function Get-InstalledSize($manifestPath) {
-    $v = Get-AcfNumber $manifestPath 'SizeOnDisk'
+    $v = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'SizeOnDisk'
     if ($null -eq $v) { return [int64]0 }
     return $v
-}
-
-function ConvertFrom-Vdf([string]$text) {
-    # Minimal VDF reader (key/value in quotes, blocks in {}), returns hashtables
-    $root = @{}
-    $stack = New-Object System.Collections.Stack
-    $cur = $root
-    $key = $null
-    foreach ($m in [regex]::Matches($text, '"((?:[^"\\]|\\.)*)"|\{|\}')) {
-        if ($m.Value -eq '{') {
-            $block = @{}
-            if ($null -ne $key) { $cur[$key] = $block }
-            $stack.Push($cur); $cur = $block; $key = $null
-        } elseif ($m.Value -eq '}') {
-            if ($stack.Count -eq 0) { break }
-            $cur = $stack.Pop(); $key = $null
-        } elseif ($null -eq $key) {
-            $key = $m.Groups[1].Value
-        } else {
-            $cur[$key] = $m.Groups[1].Value; $key = $null
-        }
-    }
-    return $root
 }
 
 function Get-DepotSize($app, $installedDepots, [bool]$withDlc) {
@@ -281,12 +252,8 @@ function Get-DepotSize($app, $installedDepots, [bool]$withDlc) {
 }
 
 function Get-InstalledDepots($manifestPath) {
-    $text = Read-SharedTextFile $manifestPath
-    if (-not $text) { return @() }
-    try {
-        $st = (ConvertFrom-Vdf $text)['AppState']
-        if ($st -is [hashtable] -and $st['InstalledDepots'] -is [hashtable]) { return @($st['InstalledDepots'].Keys) }
-    } catch { }
+    $depots = (Get-SteamAcf $manifestPath)['InstalledDepots']
+    if ($depots -is [System.Collections.IDictionary]) { return @($depots.Keys) }
     return @()
 }
 
@@ -417,7 +384,7 @@ function Remove-ClientManifest($manifestPath, $appId) {
     # Steam keeps a known manifest in memory and writes it again on exit, so a running client is
     # closed first and started again; one that does not run stays closed.
     # Returns $true when removed; otherwise the next job removes it.
-    $flags = Get-AcfNumber $manifestPath 'StateFlags'
+    $flags = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'StateFlags'
     if ($null -eq $flags -or ($flags -band $SteamAppState.FullyInstalled) -ne 0) { return $true }
     if (-not (Test-SteamClientRunning)) {
         Remove-ManifestFiles $manifestPath $appId
@@ -452,8 +419,9 @@ function Clear-PendingManifests {
     $keep = @($entries | Where-Object { -not (Test-SteamDriveReady ($_ -split '\|', 2)[1]) })
     $todo = @($entries | Where-Object {
         $parts = $_ -split '\|', 2
-        (Test-SteamDriveReady $parts[1]) -and
-            (Get-AcfNumber $parts[1] 'StateFlags') -eq $newManifestFlags -and -not (Get-AcfNumber $parts[1] 'BytesToDownload') -and
+        if (-not (Test-SteamDriveReady $parts[1])) { return $false }
+        $acf = Get-SteamAcf $parts[1]
+        (Get-SteamAcfNumber $acf 'StateFlags') -eq $newManifestFlags -and -not (Get-SteamAcfNumber $acf 'BytesToDownload') -and
             -not (Test-Path -LiteralPath ([System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($parts[1]), 'downloading', $parts[0])))
     })
     if ($todo.Count -eq 0) {
@@ -494,7 +462,7 @@ function Get-ManifestOwner([string]$steamapps) {
     } catch { }
     foreach ($d in $dirs) {
         foreach ($m in @(Get-ChildItem -LiteralPath $d -Filter 'appmanifest_*.acf' -ErrorAction SilentlyContinue)) {
-            $o = Get-AcfValue $m.FullName 'LastOwner'
+            $o = (Get-SteamAcf $m.FullName)['LastOwner']
             if ($o -match '^[1-9]\d+$') { return $o }
         }
     }
@@ -664,7 +632,7 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
     $sizeOnDisk = Get-InstalledSize $manifestPath
     $appPattern = '(?i)appid ' + $appId + '\b'
     # Steam is on it already (e.g. started the update by itself after the client start): no start timeout
-    $flagsNow = Get-AcfNumber $manifestPath 'StateFlags'
+    $flagsNow = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'StateFlags'
     if ($wasInstalled -and $null -ne $flagsNow -and ($flagsNow -band $SteamAppState.Active) -ne 0) { $activity = $true }
     $idleMinutes = [int]($clientIdleTimeout / 60)
 
@@ -761,8 +729,9 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
 
         # Backstop for a missed end line: the manifest says installed, nothing pending, and updated since the start
         if (-not $finished -and $activity) {
-            $f = Get-AcfNumber $manifestPath 'StateFlags'
-            $updatedAt = Get-AcfNumber $manifestPath 'LastUpdated'
+            $acf = Get-SteamAcf $manifestPath
+            $f = Get-SteamAcfNumber $acf 'StateFlags'
+            $updatedAt = Get-SteamAcfNumber $acf 'LastUpdated'
             if ($null -ne $f -and ($f -band $SteamAppState.FullyInstalled) -ne 0 -and ($f -band $SteamAppState.UpdateRequired) -eq 0 -and
                 ($f -band ($SteamAppState.Active -bor $SteamAppState.Queued)) -eq 0 -and $updatedAt -ge $triggerUnix) {
                 Write-Log "appid=${appId}: manifest shows the game installed (StateFlags=$f), no end line seen."
@@ -771,10 +740,10 @@ function Invoke-ClientInstall($appId, $appName, $installDir, $manifestPath, [boo
         }
 
         if ($finished) {
-            $flags = Get-AcfNumber $manifestPath 'StateFlags'
+            $flags = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'StateFlags'
             for ($w = 0; $w -lt 6 -and ($null -eq $flags -or ($flags -band $SteamAppState.FullyInstalled) -eq 0); $w++) {
                 Start-Sleep -Seconds 5
-                $flags = Get-AcfNumber $manifestPath 'StateFlags'
+                $flags = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'StateFlags'
             }
             if ($null -ne $flags -and ($flags -band $SteamAppState.FullyInstalled) -ne 0 -and ($flags -band $SteamAppState.UpdateRequired) -eq 0) {
                 return @{ Result = 'ok'; Reason = ''; Code = '' }
@@ -906,7 +875,7 @@ function Install-Game([string]$appId) {
         if ($script:targets.ContainsKey($appId)) { Write-Log "appid=$appId is installed in $gameLibrary, the target drive $($script:targets[$appId]) is ignored." }
         # A first install Steam has not finished yet (held for a game, cut off, sent again) still
         # counts as new: Steam never had the game fully installed
-        $flagsBefore = Get-AcfNumber $manifestPath 'StateFlags'
+        $flagsBefore = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'StateFlags'
         if ($null -ne $flagsBefore -and ($flagsBefore -band $SteamAppState.FullyInstalled) -eq 0) { $script:gameIsNew = $true }
     } elseif ($script:targets.ContainsKey($appId)) {
         # A first install to the drive chosen in HA: the library there by the rule of the drives list
@@ -969,7 +938,7 @@ function Install-Game([string]$appId) {
 
     # Steam works on the game right now: leave it to Steam. Paused or queued alone is no reason,
     # steam://validate starts it at once.
-    $flags = Get-AcfNumber $manifestPath 'StateFlags'
+    $flags = Get-SteamAcfNumber (Get-SteamAcf $manifestPath) 'StateFlags'
     if ($null -ne $flags -and ($flags -band $SteamAppState.Active) -ne 0) {
         Complete-Game $appId 'skipped' 'the Steam client is handling this game already' 'steam_busy' -detail "StateFlags=$flags"
         return
@@ -994,7 +963,7 @@ function Install-Game([string]$appId) {
         }
     } elseif ($wasInstalled) {
         # An update needs no app info (Steam knows the game); only the space check is left out
-        $installDir = Get-AcfValue $manifestPath 'installdir'
+        $installDir = (Get-SteamAcf $manifestPath)['installdir']
         Write-Log "Warning: appid=$appId - no app info from api.steamcmd.net, updating anyway (installdir='$installDir' from the manifest), size unknown."
     } else {
         Complete-Game $appId 'failed' 'install folder unknown' 'install_folder_unknown' -detail 'no app info from api.steamcmd.net'

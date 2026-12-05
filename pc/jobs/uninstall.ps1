@@ -104,15 +104,17 @@ try {
     # UTF-8: Steam writes the manifest without BOM (name and installdir can have non-ASCII characters)
     $c = Read-SharedTextFile $manifest
     if (-not $c) { Stop-With 'not_installed' $null 'manifest not readable' }
-    $name       = Get-AcfValue -Key 'name' -Text $c
+    $acf        = Get-SteamAcf -Text $c
+    $name       = $acf['name']
     if (-not $name) { $name = $AppId }
-    $installDir = [string](Get-AcfValue -Key 'installdir' -Text $c)
-    $flagsText  = Get-AcfValue -Key 'StateFlags' -Text $c
-    $flags      = if ($flagsText -match '^\d+$') { [int64]$flagsText } else { [int64]0 }
-    $sizeText   = Get-AcfValue -Key 'SizeOnDisk' -Text $c
-    $sizeGb     = if ($sizeText -match '^\d+$') { [math]::Round([int64]$sizeText / 1GB, 1) } else { $null }
+    $installDir = [string]$acf['installdir']
+    $flags      = Get-SteamAcfNumber $acf 'StateFlags'
+    $size       = Get-SteamAcfNumber $acf 'SizeOnDisk'
+    $sizeGb     = if ($null -ne $size) { [math]::Round($size / 1GB, 1) } else { $null }
 
-    # Steam works on the game right now (download, check, its own uninstall)
+    # Steam works on the game right now (download, check, its own uninstall), or writes the manifest
+    # (cut off, no StateFlags): nothing is deleted
+    if ($null -eq $flags) { Stop-With 'steam_busy' $name 'StateFlags not readable' }
     if (($flags -band ($SteamAppState.Active -bor $SteamAppState.Uninstalling)) -ne 0) { Stop-With 'steam_busy' $name "StateFlags=$flags" }
     # installdir comes from the manifest; only a plain folder name may be deleted
     if (-not (Test-SteamPlainFolderName $installDir)) {

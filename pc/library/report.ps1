@@ -191,10 +191,16 @@ try {
             Write-Log "Warning: localconfig.vdf not readable ($($lc.FullName))."
             continue
         }
-        foreach ($m in [regex]::Matches($lcText, '"(\d+)"\s*\{[^{}]*?"LastPlayed"\s+"(\d+)"')) {
-            $v = [int64]$m.Groups[2].Value
-            if ($v -gt 0 -and (-not $lastPlayed.ContainsKey($m.Groups[1].Value) -or $lastPlayed[$m.Groups[1].Value] -lt $v)) {
-                $lastPlayed[$m.Groups[1].Value] = $v
+        # UserLocalConfigStore > Software > Valve > Steam > apps > <appid> > LastPlayed
+        $node = ConvertFrom-SteamVdf $lcText
+        foreach ($k in @('UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps')) {
+            $node = if ($node -is [System.Collections.IDictionary]) { $node[$k] } else { $null }
+        }
+        if (-not ($node -is [System.Collections.IDictionary])) { continue }
+        foreach ($e in $node.GetEnumerator()) {
+            $v = Get-SteamAcfNumber $e.Value 'LastPlayed'
+            if ($e.Key -match '^\d+$' -and $v -gt 0 -and (-not $lastPlayed.ContainsKey($e.Key) -or $lastPlayed[$e.Key] -lt $v)) {
+                $lastPlayed[$e.Key] = $v
             }
         }
     }
@@ -227,34 +233,38 @@ try {
         }
         foreach ($acf in $acfFiles) {
             # Read shared; a manifest deleted between listing and reading is left out
-            $c = Read-SharedTextFile $acf.FullName
-            if (-not $c) { continue }
-            $appid = if ($c -match '"appid"\s+"(\d+)"') { $matches[1] } else { $null }
-            if (-not $appid -or $excludedAppIds -contains $appid) { continue }
-            $name = if ($c -match '"name"\s+"([^"]*)"') { $matches[1] } else { '' }
-            $buildid = if ($c -match '"buildid"\s+"(\d+)"') { $matches[1] } else { '' }
-            $sizeOnDisk = if ($c -match '"SizeOnDisk"\s+"(\d+)"') { [int64]$matches[1] } else { 0 }
+            $a = Get-SteamAcf $acf.FullName
+            $appid = $a['appid']
+            if ($appid -notmatch '^\d+$' -or $excludedAppIds -contains $appid) { continue }
+            $name = [string]$a['name']
+            $buildid = if ($a['buildid'] -match '^\d+$') { $a['buildid'] } else { '' }
+            $sizeOnDisk = Get-SteamAcfNumber $a 'SizeOnDisk'
+            if ($null -eq $sizeOnDisk) { $sizeOnDisk = [int64]0 }
             # Workshop content: SizeOnDisk of appworkshop_<appid>.acf (moving a game needs this space too)
             $workshopMb = 0
             $wsAcf = [System.IO.Path]::Combine($acf.DirectoryName, 'workshop', ('appworkshop_{0}.acf' -f $appid))
             if ([System.IO.File]::Exists($wsAcf)) {
-                $wc = Read-SharedTextFile $wsAcf
-                if ($wc -and $wc -match '"SizeOnDisk"\s+"(\d+)"') { $workshopMb = [math]::Round([int64]$matches[1] / 1MB) }
+                $wsSize = Get-SteamAcfNumber (Get-SteamAcf $wsAcf) 'SizeOnDisk'
+                if ($null -ne $wsSize) { $workshopMb = [math]::Round($wsSize / 1MB) }
             }
             # the first manifest of a game wins, like for the library entry and the depots
-            if ($c -match '"LastUpdated"\s+"(\d+)"' -and [int64]$matches[1] -gt 0 -and -not $lastUpdated.ContainsKey([string]$appid)) {
-                $lastUpdated[[string]$appid] = [DateTimeOffset]::FromUnixTimeSeconds([int64]$matches[1]).LocalDateTime
+            $updated = Get-SteamAcfNumber $a 'LastUpdated'
+            if ($updated -gt 0 -and -not $lastUpdated.ContainsKey([string]$appid)) {
+                $lastUpdated[[string]$appid] = [DateTimeOffset]::FromUnixTimeSeconds($updated).LocalDateTime
             }
-            $lp = if ($lastPlayed.ContainsKey([string]$appid)) { $lastPlayed[[string]$appid] } elseif ($c -match '"LastPlayed"\s+"(\d+)"') { [int64]$matches[1] } else { 0 }
+            $lp = if ($lastPlayed.ContainsKey([string]$appid)) { $lastPlayed[[string]$appid] } else { Get-SteamAcfNumber $a 'LastPlayed' }
+            if ($null -eq $lp) { $lp = [int64]0 }
             # Installed depots with their manifest IDs ("InstalledDepots" { "<depot>" { "manifest" "<id>" ... } }):
             # HA compares them with the public ones, an update of one depot can keep the build ID.
             # Sent on their own topic (steam/depots), not in the library sensor's attributes.
             # Only the InstalledDepots block: "StagedDepots" (an update half done) has the same shape
             # with the new IDs and would hide the update
             $depots = [ordered]@{}
-            $im = [regex]::Match($c, '"InstalledDepots"\s*\{((?:[^{}]|\{[^{}]*\})*)\}')
-            if ($im.Success) {
-                foreach ($dm in [regex]::Matches($im.Groups[1].Value, '"(\d+)"\s*\{\s*"manifest"\s+"(\d+)"')) { $depots[$dm.Groups[1].Value] = $dm.Groups[2].Value }
+            if ($a['InstalledDepots'] -is [System.Collections.IDictionary]) {
+                foreach ($e in $a['InstalledDepots'].GetEnumerator()) {
+                    $mid = if ($e.Value -is [System.Collections.IDictionary]) { $e.Value['manifest'] } else { $null }
+                    if ($e.Key -match '^\d+$' -and $mid -match '^\d+$') { $depots[$e.Key] = $mid }
+                }
             }
             # the first manifest of a game wins, like for the library entry (a stale copy elsewhere)
             if (-not $depotsByApp.Contains([string]$appid)) { $depotsByApp[[string]$appid] = $depots }
