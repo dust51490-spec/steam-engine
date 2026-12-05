@@ -93,7 +93,7 @@ class SteamProgress(Part):
         self.busy_since: datetime = dt_util.utcnow()  # when busy last changed
         self.job_running = False
         self.percent = 0
-        self._handovers = 0
+        self._handover = False
         self._moving = False
         self._job_listeners: list[JobListener] = []
         # The job handed to the PC last or seen running since, and the job whose end was told last
@@ -128,10 +128,11 @@ class SteamProgress(Part):
 
     @callback
     def set_handover(self, active: bool) -> None:
-        """steam_jobs.py hands a job to the agent or moves the queue on: busy until the job reports
-        (no shutdown meanwhile)."""
-        self._handovers = max(0, self._handovers + (1 if active else -1))
-        self._evaluate()
+        """steam_jobs.py hands a job to the agent or moves the queue on (its _update_handover):
+        busy meanwhile, so nothing shuts the PC down before the job reports."""
+        if active != self._handover:
+            self._handover = active
+            self._evaluate()
 
     @callback
     def set_moving(self, active: bool) -> None:
@@ -271,7 +272,7 @@ class SteamProgress(Part):
         self._set_timer(until if until is not None and until > now else None)
         job_running = pc_on and until is not None and now < until
         busy = pc_on and (
-            job_running or self._handovers > 0 or self._moving or (downloading is not None and downloading.state == "on")
+            job_running or self._handover or self._moving or (downloading is not None and downloading.state == "on")
         )
         if busy != self.busy:
             self.busy_since = now

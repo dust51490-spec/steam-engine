@@ -199,6 +199,8 @@ class SteamJobs(Part):
         self._lock = asyncio.Lock()  # one job hand-over at a time; later calls wait their turn
         self._queue_timer = self.timer(self._on_queue_timer)
         self._game_timer = self.timer(self._on_game_timer)  # see _wait_or_queue
+        # Hand-overs running: _send, and a queue run from its timer until _run_queue ends
+        self._handing = 0
         self._was_running = False
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, names.store_key)
         self._lists: dict[str, list[str]] = {
@@ -643,12 +645,19 @@ class SteamJobs(Part):
         the queue moves on."""
         if not self._game_timer.pending:
             self._game_timer.start(GAME_SEEN_WAIT)
-            self.progress.set_handover(True)
+            self._update_handover()
 
     @callback
     def _on_game_timer(self, _now: datetime) -> None:
         self._drain_waiting()
-        self.progress.set_handover(False)
+        self._update_handover()
+
+    @callback
+    def _update_handover(self) -> None:
+        """Steam counts as busy while a job is being handed over, so nothing shuts the PC down in
+        the gap: the queue about to move on (its timer, then _run_queue), the wait for a game seen
+        (its timer), or a hand-over to the agent (_send). Called whenever one of them changes."""
+        self.progress.set_handover(self._queue_timer.pending or self._game_timer.pending or self._handing > 0)
 
     @callback
     def _on_agent_or_game(self, event: Event) -> None:
@@ -725,22 +734,24 @@ class SteamJobs(Part):
         meanwhile, so nothing shuts the PC down between a job and the next one."""
         if not self._queue_timer.pending:
             self._queue_timer.start(QUEUE_DELAY)
-            self.progress.set_handover(True)
+            self._update_handover()
 
     @callback
     def _cancel_queue_timer(self) -> None:
         if self._queue_timer.pending:
             self._queue_timer.cancel()
-            self.progress.set_handover(False)
+            self._update_handover()
 
     @callback
     def _on_queue_timer(self, _now: datetime) -> None:
+        # Counted until _run_queue ends (its finally), so the timer's end leaves no gap
+        self._handing += 1
         start_task(self.hass, self._entry, self._run_queue(), "queue")
 
     async def _run_queue(self) -> None:
         """Send what is open (the rest of the job and the queue) as one job, once no job runs.
-        Only to an agent that is online: the PC is not woken for it. Ends the busy hold of
-        _schedule_queue."""
+        Only to an agent that is online: the PC is not woken for it. Started only by
+        _on_queue_timer, whose hand-over it ends."""
         try:
             async with self._lock:
                 if self.job_running() or self.move.active or not self._has_open():
@@ -752,7 +763,8 @@ class SteamJobs(Part):
                 _LOGGER.info("Queue moves on: %s", self._list(JOB))
                 await self._send()
         finally:
-            self.progress.set_handover(False)
+            self._handing -= 1
+            self._update_handover()
 
     async def _take_queue(self, appids: list[str]) -> None:
         """The queue and these games join the job list. Only the games taken leave the queue: an end
@@ -862,7 +874,8 @@ class SteamJobs(Part):
         """Hand the job list to the agent: up to SEND_TRIES commands, each waiting for a state of
         the job. Steam counts as busy meanwhile, so nothing shuts the PC down before it starts. The
         job gets a new job ID (kept before it goes out), the same in every try."""
-        self.progress.set_handover(True)
+        self._handing += 1
+        self._update_handover()
         try:
             # progress.job_id may change meanwhile (a job seen running, _on_job_state)
             job_id = self.progress.job_id = secrets.token_hex(4)
@@ -878,7 +891,8 @@ class SteamJobs(Part):
             _LOGGER.warning("Steam agent did not accept the job %s after %s tries", job, SEND_TRIES)
             return False
         finally:
-            self.progress.set_handover(False)
+            self._handing -= 1
+            self._update_handover()
 
     def _accepted(self, sent: list[str]) -> bool:
         """A running job reports a state about the games sent, or an end took them off the job list.
