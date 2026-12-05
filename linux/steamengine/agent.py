@@ -620,7 +620,9 @@ class Agent:
                 # A command changed the state: end the wait, the next round collects and sends it
                 self._state_due = None
                 break
-            if self._resend.is_set():
+            # Only once the connection is there to send on: without it the wait would end at once,
+            # round after round, until the broker is back
+            if self._resend.is_set() and self._conn is not None and self._conn.connected.is_set():
                 break
             try:
                 command = self._commands.get(timeout=1)

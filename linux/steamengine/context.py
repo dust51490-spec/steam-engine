@@ -123,6 +123,19 @@ def write_marker(path: Path, app_ids: list[str], job: str = "") -> None:
     path.write_text(f"{os.getpid()}\n{','.join(app_ids)}\n{job}\n", encoding="ascii")
 
 
+def process_start(pid: int, proc: str = "/proc") -> float:
+    """When a process started, as a time of the clock: from its start in ticks since the boot
+    (/proc/<pid>/stat) and the boot time (/proc/stat). Not the time stamp of /proc/<pid>: the
+    kernel makes that entry anew when it has dropped it, with the time of that moment, and a job
+    that runs for an hour would look younger than its own marker. Raises OSError when not known."""
+    try:
+        fields = (Path(proc) / str(pid) / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
+        boot = next(int(line.split()[1]) for line in (Path(proc) / "stat").read_text(encoding="ascii", errors="replace").splitlines() if line.startswith("btime "))
+        return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
+    except (StopIteration, IndexError, ValueError) as err:
+        raise OSError(f"start time of process {pid} not readable: {err}") from None
+
+
 def read_marker(path: Path, proc: str = "/proc") -> Marker:
     marker = Marker()
     text = read_text(path)
@@ -140,8 +153,8 @@ def read_marker(path: Path, proc: str = "/proc") -> Marker:
         # the file
         try:
             cmdline = (Path(proc) / str(marker.pid) / "cmdline").read_bytes()
-            started = os.stat(os.path.join(proc, str(marker.pid))).st_mtime
-            marker.running = b"steamengine" in cmdline and started <= path.stat().st_mtime + 1
+            started = process_start(marker.pid, proc)
+            marker.running = b"steamengine" in cmdline and started <= path.stat().st_mtime + 2
         except OSError:
             marker.running = False
     return marker

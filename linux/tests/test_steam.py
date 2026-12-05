@@ -330,6 +330,27 @@ def test_close_games_with_real_processes(ctx: context.Context, tmp_path: Path, m
             p.wait()
 
 
+def test_the_wait_between_rounds_holds_while_the_broker_is_away(ctx: context.Context, tmp_path: Path) -> None:
+    """A connection that dropped right after it came leaves "send again" set: the wait must not end
+    at once for it, round after round, until the broker is back."""
+    import threading
+    import time
+
+    class Conn:
+        connected = threading.Event()
+
+    a = agent.Agent(ctx, Log(tmp_path / "agent.log"))
+    a._conn = Conn()  # type: ignore[assignment]
+    a._resend.set()
+    began = time.monotonic()
+    a._wait_commands(1.2)
+    assert time.monotonic() - began >= 1.0
+    Conn.connected.set()
+    began = time.monotonic()
+    a._wait_commands(5)
+    assert time.monotonic() - began < 1.0
+
+
 def test_input_after_an_own_steam_call_is_not_reported(ctx: context.Context, tmp_path: Path, monkeypatch) -> None:
     """A client start by a job makes the desktop see input; Home Assistant must not take that for
     somebody at the PC."""

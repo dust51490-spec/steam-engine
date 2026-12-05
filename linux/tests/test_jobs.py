@@ -543,6 +543,8 @@ def test_marker_of_a_running_job(tmp_path: Path) -> None:
         marker.write_text(f"{ours.pid}\n440\nBAD JOB ID\n")
         found = context.read_marker(marker)
         assert found.running and found.job == ""
+        # Its age comes from its start time, not from the time stamp of its /proc entry
+        assert abs(context.process_start(ours.pid) - time.time()) < 10
         marker.write_text(f"{other.pid}\n440\n\n")
         assert not context.read_marker(marker).running
         # A process that started after the file was written is not the job it names

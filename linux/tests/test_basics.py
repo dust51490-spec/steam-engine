@@ -336,7 +336,8 @@ def test_stream_discovery_matches_the_windows_agent() -> None:
 
 
 def test_quick_broker_tries_only_until_the_first_connection() -> None:
-    """As the Windows agent: every 2 s for 3 minutes after the start, then 20 s and more."""
+    """As the Windows agent: every 2 s for 3 minutes after the start, then every 20 s; only a
+    refused login is tried less and less often."""
     from steamengine import mqtt
 
     delays: list[tuple[int, int]] = []
@@ -347,12 +348,30 @@ def test_quick_broker_tries_only_until_the_first_connection() -> None:
     conn._quick_until = 1.0  # the 3 minutes are over
     conn._connect_failed()
     conn._connect_failed()
-    assert delays == [(20, 300)]
+    assert delays == [(20, 20)]
+    conn._client.subscribe = lambda topic, qos=0: None  # type: ignore[method-assign]
+    conn._connected(conn._client, None, {}, 5)  # not authorised
+    assert delays[-1] == (20, 300) and not conn.connected.is_set()
+    conn._connected(conn._client, None, {}, 0)
+    assert delays[-1] == (20, 20) and conn.connected.is_set()
 
-    conn = mqtt.Connection("127.0.0.1", 1883, mqtt.Credentials("u", "p"), "test", "t/status", "t/command", lambda: None, lambda _t, _r: None, lambda _k, _t: None)
-    conn._client.reconnect_delay_set = lambda min_delay, max_delay: delays.append((min_delay, max_delay))  # type: ignore[method-assign]
-    conn._connected(conn._client, None, None, 5)  # a refused login is not tried every 2 s
-    assert delays == [(20, 300), (20, 300)]
+
+def test_a_message_that_cannot_go_out_is_an_mqtt_error() -> None:
+    """paho 2 raises from is_published when the connection dropped, paho 1 never says yes: the
+    jobs catch MqttError and keep their end state."""
+    from steamengine import mqtt
+
+    class Dropped:
+        def is_published(self) -> bool:
+            raise RuntimeError("Message publish failed: The connection was lost.")
+
+    class Sent:
+        def is_published(self) -> bool:
+            return True
+
+    with pytest.raises(mqtt.MqttError, match="not sent"):
+        mqtt._published(Dropped())
+    assert mqtt._published(Sent()) is True
 
 
 def test_a_drive_mounted_at_several_places_has_one_name(tmp_path: Path) -> None:

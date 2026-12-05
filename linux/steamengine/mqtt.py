@@ -103,7 +103,7 @@ def publish_many(
         for topic, payload, retain in messages:
             info = client.publish(topic, payload, qos=qos, retain=retain)
             deadline = time.monotonic() + timeout
-            while not info.is_published():
+            while not _published(info):
                 if time.monotonic() >= deadline:
                     raise MqttError("The broker did not confirm the message in time.")
                 time.sleep(0.02)
@@ -113,6 +113,16 @@ def publish_many(
         except Exception:  # noqa: BLE001 - closing must never hide the result
             pass
         client.loop_stop()
+
+
+def _published(info: Any) -> bool:
+    """True once the broker has the message. paho 2 raises when the message could not go out at all
+    (the connection dropped meanwhile), where paho 1 only never says yes: both are an MqttError for
+    the jobs, which keep an end state then."""
+    try:
+        return bool(info.is_published())
+    except (RuntimeError, ValueError) as err:
+        raise MqttError(f"The message was not sent: {err}") from None
 
 
 def read_retained(host: str, port: int, creds: Credentials, client_id: str, topic: str, timeout: float = 3.0) -> bytes | None:
@@ -160,6 +170,9 @@ def read_retained(host: str, port: int, creds: Credentials, client_id: str, topi
 # Until the agent's first connection: a try this often, for this long after its start
 START_RETRY_SEC = 2
 START_RETRY_FOR_SEC = 180
+# Then every round; a refused login up to this
+RETRY_SEC = 20
+LOGIN_RETRY_MAX_SEC = 300
 
 
 class Connection:
@@ -193,7 +206,8 @@ class Connection:
         self._client.will_set(will_topic, "offline", qos=1, retain=True)
         # The agent starts at sign-in, often before the network is up: until its first connection
         # it tries the broker every 2 s for 3 minutes (a woken PC shows in Home Assistant sooner).
-        # After that, and for a refused login, less and less often, up to 5 minutes.
+        # After that every 20 s, as the Windows agent; only a refused login, which does not get
+        # better by itself, is tried less and less often, up to 5 minutes.
         self._quick_until = time.monotonic() + START_RETRY_FOR_SEC
         self._client.reconnect_delay_set(min_delay=START_RETRY_SEC, max_delay=START_RETRY_SEC)
         self._client.on_connect = self._connected
@@ -236,6 +250,8 @@ class Connection:
     def _connected(self, client: Any, _userdata: Any, _flags: Any, rc: Any, *_rest: Any) -> None:
         code = _rc(rc)
         self._normal_retry()
+        # 4 and 5: user or password wrong, not allowed
+        self._client.reconnect_delay_set(min_delay=RETRY_SEC, max_delay=LOGIN_RETRY_MAX_SEC if code in (4, 5) else RETRY_SEC)
         if code != 0:
             self.connected.clear()
             self._on_problem("connect", _connect_error(code))
@@ -262,7 +278,7 @@ class Connection:
         """Ends the quick tries of the start: the broker answered, or the 3 minutes are over."""
         if self._quick_until:
             self._quick_until = 0.0
-            self._client.reconnect_delay_set(min_delay=20, max_delay=300)
+            self._client.reconnect_delay_set(min_delay=RETRY_SEC, max_delay=RETRY_SEC)
 
     def _subscribed(self, _client: Any, _userdata: Any, _mid: Any, granted: Any, *_rest: Any) -> None:
         # 0x80 (128) = the broker refused the subscription (ACL): no commands would arrive
