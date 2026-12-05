@@ -46,6 +46,12 @@
   can go out (a game running, a move).
 - Internal: the integration's parts share their plumbing for timers (one `Timer` that ends with
   the part), MQTT subscriptions and the stopped flag (`parts.py`) instead of a copy each.
+- What the integration keeps over a restart (the outdated games and the last answer of the update
+  check, the owned games not installed, the last progress, the idle and game-end markers of the
+  auto-off, the last stream TV) is kept by its parts in a store of its own per PC
+  (`.storage/steam_engine.state`), no longer by the entities that show it: a disabled sensor no
+  longer makes the integration forget it, and the stream TV is kept over a restart too. Once after
+  the update these values are empty until the next update check and library report.
 - Internal (card): one derivation of a game's state tags for its row, capsule and sheet
   (`stateTags`); the image subscription is made again on a reconnect or once the integration's
   entities appear, without the timed retries; one render cache (the parts) instead of two.

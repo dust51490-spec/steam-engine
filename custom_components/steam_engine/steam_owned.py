@@ -32,6 +32,7 @@ from .const import (
 )
 from .issues import ISSUE_API_KEY, ISSUE_PRIVATE, set_issue
 from .own_entities import OwnEntities
+from .part_state import PartState
 from .parts import Part, start_task
 from .pc import UNNAMED, PcNames
 from .push import TAG_PURCHASE, send_push
@@ -65,6 +66,7 @@ class SteamOwned(Part):
         agent: AgentEntities,
         own: OwnEntities,
         jobs: SteamJobs,
+        state: PartState,
         names: PcNames = UNNAMED,
     ) -> None:
         super().__init__(hass)
@@ -83,10 +85,13 @@ class SteamOwned(Part):
         self._lock = asyncio.Lock()
         self._again = False
         self._empty_answers = 0  # empty answers of Steam in a row (profile_private hint)
-        # Public state for the sensor, always of the account steam_id (see restore)
+        # Public state for the sensor, always of the account steam_id (see _take)
         self.missing: list[dict[str, str]] = []  # owned, not installed: [{appid, name}] by name
         self.owned: list[str] = []
         self.new: list[str] = []
+        self._take(state.take("owned"))
+        state.keep("owned", lambda: {"missing": self.missing, "owned": self.owned, "steam_id": self.steam_id})
+        self._unsubs.append(self.async_add_listener(state.changed))
 
     # --- game names (for the sensors, pushes and events of all parts) -----------------------
 
@@ -114,20 +119,18 @@ class SteamOwned(Part):
         # One check right away, so a hint under Repairs fits the settings at once (also after a change)
         start_task(self.hass, self._entry, self.async_check(), "owned check at start")
 
-    @callback
-    def restore(self, missing: list[dict[str, str]] | None, owned: list[str] | None, steam_id: str | None) -> None:
-        """Take over the last known result after a restart or reload (from the sensor's restore
-        state), only when it was checked for the Steam account set now (steam_id). The lists of
-        another account would make its games look like new purchases, and without key and Steam ID
-        nothing would check them again: they are dropped, so the first check stays quiet as on a
-        first start."""
-        if not self.api_key or not self.steam_id or steam_id != self.steam_id:
+    def _take(self, kept: dict[str, Any]) -> None:
+        """The result kept over a restart or reload (part_state.py), only when it was checked for
+        the Steam account set now (steam_id). The lists of another account would make its games
+        look like new purchases, and without key and Steam ID nothing would check them again: they
+        are dropped, so the first check stays quiet as on a first start."""
+        if not self.api_key or not self.steam_id or kept.get("steam_id") != self.steam_id:
             return
-        if missing is not None and not self.missing:
-            self.missing = missing
-        if owned is not None and not self.owned:
-            self.owned = owned
-        self._notify_listeners()
+        missing, owned = kept.get("missing"), kept.get("owned")
+        if isinstance(missing, list):
+            self.missing = [g for g in missing if isinstance(g, dict)]
+        if isinstance(owned, list):
+            self.owned = [str(i) for i in owned]
 
     # --- triggers --------------------------------------------------------------------------
 

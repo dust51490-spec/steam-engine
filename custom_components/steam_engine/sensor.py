@@ -10,7 +10,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
+from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .agent_entities import AgentEntities
@@ -103,7 +103,7 @@ class PcStateSensor(_SourceSensor[PcPower]):
         return self._ICONS[self._source.phase]
 
 
-class SteamUpdatesSensor(_SourceSensor[SteamUpdates], RestoreEntity):
+class SteamUpdatesSensor(_SourceSensor[SteamUpdates]):
     """Number of installed games with an update, muted games left out; attribute games [{appid,
     name, size_mb}] (all of them); auto_update: app IDs whose updates start without asking; muted:
     app IDs whose updates are not announced; active_hours: {start, end} (HH:MM)
@@ -118,23 +118,8 @@ class SteamUpdatesSensor(_SourceSensor[SteamUpdates], RestoreEntity):
         self._jobs = jobs
 
     async def async_added_to_hass(self) -> None:
-        last = await self.async_get_last_state()
-        if last is not None and isinstance(last.attributes.get("games"), list):
-            extra = await self.async_get_last_extra_data()
-            builds = extra.as_dict().get("installed_builds") if extra is not None else None
-            self._source.restore(
-                list(last.attributes["games"]),
-                None,
-                {str(k): v for k, v in builds.items() if isinstance(v, int)} if isinstance(builds, dict) else None,
-            )
         self.async_on_remove(self._jobs.async_add_listener(self._on_update))
         await super().async_added_to_hass()
-
-    @property
-    def extra_restore_state_data(self) -> RestoredExtraData:
-        """The installed build of each outdated game when it was found (kept for the restore, not
-        shown): without an answer of api.steamcmd.net a game stays outdated only while it has it."""
-        return RestoredExtraData({"installed_builds": self._source.installed_builds})
 
     @property
     def native_value(self) -> int:
@@ -157,7 +142,7 @@ class SteamUpdatesSensor(_SourceSensor[SteamUpdates], RestoreEntity):
         }
 
 
-class SteamLastAnswerSensor(_SourceSensor[SteamUpdates], RestoreEntity):
+class SteamLastAnswerSensor(_SourceSensor[SteamUpdates]):
     """When api.steamcmd.net last answered."""
 
     _attr_icon = "mdi:cloud-check"
@@ -165,12 +150,6 @@ class SteamLastAnswerSensor(_SourceSensor[SteamUpdates], RestoreEntity):
 
     def __init__(self, entry: ConfigEntry, updates: SteamUpdates) -> None:
         super().__init__(entry, updates, KEY_LAST_ANSWER, LAST_ANSWER_SENSOR_ENTITY_ID)
-
-    async def async_added_to_hass(self) -> None:
-        last = await self.async_get_last_state()
-        if last is not None and last.state not in NOT_KNOWN:
-            self._source.restore(None, dt_util.parse_datetime(last.state))
-        await super().async_added_to_hass()
 
     @property
     def native_value(self) -> datetime | None:
@@ -192,7 +171,7 @@ class SteamQuerySensor(_SourceSensor[SteamUpdates]):
         return self._source.query_state
 
 
-class SteamNotInstalledSensor(_SourceSensor[SteamOwned], RestoreEntity):
+class SteamNotInstalledSensor(_SourceSensor[SteamOwned]):
     """Owned games that are not installed, attributes games [{appid, name}], owned, new."""
 
     _attr_icon = "mdi:tray-arrow-down"
@@ -201,24 +180,6 @@ class SteamNotInstalledSensor(_SourceSensor[SteamOwned], RestoreEntity):
 
     def __init__(self, entry: ConfigEntry, owned: SteamOwned) -> None:
         super().__init__(entry, owned, KEY_NOT_INSTALLED, NOT_INSTALLED_SENSOR_ENTITY_ID)
-
-    async def async_added_to_hass(self) -> None:
-        last = await self.async_get_last_state()
-        if last is not None:
-            games = last.attributes.get("games")
-            owned = last.attributes.get("owned")
-            extra = await self.async_get_last_extra_data()
-            self._source.restore(
-                list(games) if isinstance(games, list) else None,
-                [str(i) for i in owned] if isinstance(owned, list) else None,
-                extra.as_dict().get("steam_id") if extra is not None else None,
-            )
-        await super().async_added_to_hass()
-
-    @property
-    def extra_restore_state_data(self) -> RestoredExtraData:
-        """The Steam account the lists were checked for (kept for the restore, not shown)."""
-        return RestoredExtraData({"steam_id": self._source.steam_id})
 
     @property
     def native_value(self) -> int:

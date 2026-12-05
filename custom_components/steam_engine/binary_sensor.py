@@ -8,8 +8,6 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
-from homeassistant.util import dt as dt_util
 
 from .const import (
     ENTITY_PLUGIN_BUSY,
@@ -39,12 +37,10 @@ async def async_setup_entry(
     )
 
 
-class SafeToShutDownSensor(SteamEngineEntity, BinarySensorEntity, RestoreEntity):
+class SafeToShutDownSensor(SteamEngineEntity, BinarySensorEntity):
     """On when the PC is idle long enough and nothing keeps it busy.
 
     Attributes safe_since, and off_at: when an automatically woken PC will shut down (for a countdown).
-    Keeps over a restart which idle time the idle prompt was sent for and when the last game ended
-    (not shown).
     """
 
     _attr_icon = "mdi:power-sleep"
@@ -54,27 +50,12 @@ class SafeToShutDownSensor(SteamEngineEntity, BinarySensorEntity, RestoreEntity)
         self._power = power
 
     async def async_added_to_hass(self) -> None:
-        extra = await self.async_get_last_extra_data()
-        if extra is not None:
-            self._power.restore_prompted_input(extra.as_dict().get("idle_prompt_for"))
-            self._power.restore_game_ended_at(extra.as_dict().get("game_ended"))
         self.async_on_remove(self._power.async_add_listener(self._on_update))
         self._on_update()
 
     @property
     def is_on(self) -> bool:
         return self._power.safe
-
-    @property
-    def extra_restore_state_data(self) -> RestoredExtraData:
-        prompted = self._power.prompted_input
-        ended = self._power.game_ended_at
-        return RestoredExtraData(
-            {
-                "idle_prompt_for": prompted.isoformat() if prompted else None,
-                "game_ended": ended.isoformat() if ended else None,
-            }
-        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -88,7 +69,7 @@ class SafeToShutDownSensor(SteamEngineEntity, BinarySensorEntity, RestoreEntity)
         self._write_if_changed((self._power.safe, self._power.safe_since, self._power.auto_off_at))
 
 
-class SteamBusySensor(SteamEngineEntity, BinarySensorEntity, RestoreEntity):
+class SteamBusySensor(SteamEngineEntity, BinarySensorEntity):
     """On while the PC is on and our job runs with progress in the last 6 h (also between two
     of its games, protocol.job_active), while a job is handed to the agent, or while the Steam
     client itself downloads (agent). Keeps the PC from shutting down.
@@ -103,10 +84,6 @@ class SteamBusySensor(SteamEngineEntity, BinarySensorEntity, RestoreEntity):
         self._progress = progress
 
     async def async_added_to_hass(self) -> None:
-        last = await self.async_get_last_state()
-        restored = last.attributes.get("last_progress") if last else None
-        if restored:
-            self._progress.restore(dt_util.parse_datetime(str(restored)))
         self.async_on_remove(self._progress.async_add_listener(self._on_update))
         self._on_update()
 

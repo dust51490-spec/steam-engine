@@ -29,6 +29,7 @@ from homeassistant.util import dt as dt_util
 from . import protocol
 from .agent_entities import AgentEntities
 from .const import BUSY_STALL_LIMIT
+from .part_state import PartState, iso, parse_time
 from .parts import Part
 from .presence import PcPresence
 from .values import NOT_KNOWN
@@ -83,12 +84,12 @@ class SteamProgress(Part):
     by itself, or a game is being moved to another drive (moving, steam_move.py).
     """
 
-    def __init__(self, hass: HomeAssistant, agent: AgentEntities, presence: PcPresence) -> None:
+    def __init__(self, hass: HomeAssistant, agent: AgentEntities, presence: PcPresence, state: PartState) -> None:
         super().__init__(hass)
         self.agent = agent
         self.presence = presence
-        # Public state for the sensors and the other parts
-        self.last_progress: datetime | None = None
+        # Public state for the sensors and the other parts; last_progress is kept over a restart
+        self.last_progress: datetime | None = parse_time(state.take("progress").get("last_progress"))
         self.busy = False
         self.busy_since: datetime = dt_util.utcnow()  # when busy last changed
         self.job_running = False
@@ -96,6 +97,8 @@ class SteamProgress(Part):
         self._handover = False
         self._moving = False
         self._job_listeners: list[JobListener] = []
+        state.keep("progress", lambda: {"last_progress": iso(self.last_progress)})
+        self._unsubs.append(self.async_add_listener(state.changed))
         # The job handed to the PC last or seen running since, and the job whose end was told last
         # (steam_jobs.py sets job_id and keeps both)
         self.job_id = ""
@@ -117,13 +120,6 @@ class SteamProgress(Part):
             )
         )
         self._unsubs.append(self.presence.async_add_listener(self._evaluate))
-        self._evaluate()
-
-    @callback
-    def restore(self, last_progress: datetime | None) -> None:
-        """Take over the last progress time after a restart (from the sensor's restore state)."""
-        if last_progress is not None and self.last_progress is None:
-            self.last_progress = last_progress
         self._evaluate()
 
     @callback

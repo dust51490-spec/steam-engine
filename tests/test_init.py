@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import re
+from typing import Any
 
 import pytest
 import voluptuous as vol
@@ -21,11 +22,11 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
     async_mock_service,
     mock_restore_cache,
-    mock_restore_cache_with_extra_data,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.steam_engine import INSTALL_SCHEMA, const
+from custom_components.steam_engine.pc import UNNAMED
 from custom_components.steam_engine.steam_api import OWNED_URL
 from custom_components.steam_engine.steam_events import EVENT_PURCHASED
 from custom_components.steam_engine.const import (
@@ -37,7 +38,7 @@ from custom_components.steam_engine.const import (
     ENTITY_INSTALL_GAME,
     ENTITY_LAUNCH_GAME,
     ENTITY_UNINSTALL_GAME,
-    NOT_INSTALLED_SENSOR_ENTITY_ID,
+    STORAGE_VERSION,
     merged_options,
 )
 
@@ -495,20 +496,24 @@ async def test_another_steam_account_brings_no_purchases(
     ids=["same account", "another account", "account not stored"],
 )
 async def test_owned_games_restored_only_for_their_account(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, stored_id: str | None, new: list[str]
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    hass_storage: dict[str, Any],
+    stored_id: str | None,
+    new: list[str],
 ) -> None:
     """After a restart the owned games of the last check are taken over only when they were checked
     for the account set now (kept with them): a game bought meanwhile is a new purchase. Those of
     another account, or of an account not known, are dropped: the first check stays quiet."""
-    last = State(
-        NOT_INSTALLED_SENSOR_ENTITY_ID,
-        "1",
-        {"games": [{"appid": "60", "name": "Game 60"}], "owned": ["10", "60"], "new": []},
-    )
-    if stored_id is None:
-        mock_restore_cache(hass, [last])
-    else:
-        mock_restore_cache_with_extra_data(hass, [(last, {"steam_id": stored_id})])
+    kept: dict[str, Any] = {"missing": [{"appid": "60", "name": "Game 60"}], "owned": ["10", "60"]}
+    if stored_id is not None:
+        kept["steam_id"] = stored_id
+    hass_storage[UNNAMED.state_store_key] = {
+        "version": STORAGE_VERSION,
+        "minor_version": 1,
+        "key": UNNAMED.state_store_key,
+        "data": {"owned": kept},
+    }
     async_mock_service(hass, "notify", "phone")
     purchased = async_capture_events(hass, EVENT_PURCHASED)
     aioclient_mock.get(OWNED_URL, json=_owned("10", "60", "70"))

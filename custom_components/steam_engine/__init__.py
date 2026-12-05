@@ -54,6 +54,7 @@ from .game_choice import GameChoice
 from .game_size import async_remove_store as async_remove_game_sizes
 from .issues import SteamEngineIssues, delete_all
 from .own_entities import OwnEntities
+from .part_state import PartState, async_remove_part_state
 from .parts import Part, start_task
 from .pc import ATTR_PC, UNNAMED, PcNames, entry_pc_names, pick_entry
 from .pc_power import PcPower
@@ -200,23 +201,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry) 
         entry.async_on_unload(async_reload_when_agent_appears(hass, entry.entry_id, names))
     entry.async_on_unload(async_reload_on_rename(hass, entry.entry_id, names))
     own = OwnEntities(hass, entry.entry_id, names)
+    # What the parts keep over a restart, loaded before any part is made (part_state.py)
+    state = PartState(hass, names)
+    await state.async_load()
+    entry.async_on_unload(state.async_save)
     presence = PcPresence(hass, agent, options[SECTION_PC][CONF_REACHABLE_ENTITY] or "")
     silence = AgentSilence(hass, agent, presence)
     issues = SteamEngineIssues(hass, agent, silence, names)
-    progress = SteamProgress(hass, agent, presence)
+    progress = SteamProgress(hass, agent, presence, state)
     plugin_busy = PluginBusy(hass, names)
     stream = PcStream(hass, options, names)
-    power = PcPower(hass, options, agent, own, presence, progress, plugin_busy, stream, names)
-    updates = SteamUpdates(hass, entry, options, agent, progress, names)
+    power = PcPower(hass, options, agent, own, presence, progress, plugin_busy, stream, state, names)
+    updates = SteamUpdates(hass, entry, options, agent, progress, state, names)
     hours = ActiveHours(hass, options)
     move = SteamMove(hass, entry, progress, names)
-    tvs = StreamTvs(hass, options, names)
+    tvs = StreamTvs(hass, options, state, names)
     if not tvs.tvs:
         remove_stream_entities(hass, entry.entry_id)
     jobs = SteamJobs(hass, entry, options, power, progress, updates, agent, hours, move, tvs, names)
     await jobs.async_load()
     launch = SteamLaunch(hass, entry, options, jobs)
-    owned = SteamOwned(hass, entry, options, agent, own, jobs, names)
+    owned = SteamOwned(hass, entry, options, agent, own, jobs, state, names)
     images = SteamImages(hass, entry, agent, updates, owned, names)
     await images.async_load()
     notify = SteamNotify(hass, entry, options, presence, silence, progress, jobs, updates, owned, agent, names)
@@ -273,6 +278,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: SteamEngineConfigEntry)
     # A new entry starts with empty lists (no old job or queue that starts by itself)
     await Store(hass, STORAGE_VERSION, names.store_key).async_remove()
     await async_remove_images(hass, names)
+    await async_remove_part_state(hass, names)
     # The game sizes are kept for all PCs together: removed with the last one (an ignored found PC
     # is none)
     if not [e for e in hass.config_entries.async_entries(DOMAIN, include_ignore=False) if e.entry_id != entry.entry_id]:

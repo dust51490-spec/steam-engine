@@ -41,7 +41,6 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
     async_mock_service,
     mock_restore_cache,
-    mock_restore_cache_with_extra_data,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -102,6 +101,16 @@ PHONE = "mobile_app_phone"
 NOTIFY = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE}}
 
 Setup = Callable[..., Awaitable[MockConfigEntry]]
+
+
+def _kept(hass_storage: dict[str, Any], **parts: dict[str, Any]) -> None:
+    """What the parts kept before a restart (part_state.py)."""
+    hass_storage[UNNAMED.state_store_key] = {
+        "version": STORAGE_VERSION,
+        "minor_version": 1,
+        "key": UNNAMED.state_store_key,
+        "data": parts,
+    }
 
 
 def _done(**lists: list[Any]) -> dict[str, Any]:
@@ -621,11 +630,11 @@ async def test_game_end_counts_like_input(hass: HomeAssistant, setup_entry: Setu
     assert hass.states.get(SAFE_SENSOR_ENTITY_ID).state == "off"
 
 
-async def test_game_end_counts_over_a_restart(hass: HomeAssistant, setup_entry: Setup) -> None:
+async def test_game_end_counts_over_a_restart(
+    hass: HomeAssistant, setup_entry: Setup, hass_storage: dict[str, Any]
+) -> None:
     """A game that ended just before a restart (or a reload) still counts like input."""
-    mock_restore_cache_with_extra_data(
-        hass, [(State(SAFE_SENSOR_ENTITY_ID, "off"), {"game_ended": dt_util.utcnow().isoformat()})]
-    )
+    _kept(hass_storage, power={"idle_prompt_for": None, "game_ended": dt_util.utcnow().isoformat()})
     _pc_on(hass)
     await setup_entry()
     await _settle(hass, 30)

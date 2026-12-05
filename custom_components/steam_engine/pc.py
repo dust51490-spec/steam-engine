@@ -179,6 +179,11 @@ class PcNames:
         return f"steam_engine.lists_{self.pc_id}" if self.named else "steam_engine.lists"
 
     @property
+    def state_store_key(self) -> str:
+        """What the logic parts keep over a restart (part_state.py, .storage)."""
+        return f"steam_engine.state_{self.pc_id}" if self.named else "steam_engine.state"
+
+    @property
     def images_store_key(self) -> str:
         """The image URLs of steam_images.py (.storage)."""
         return f"steam_engine.images_{self.pc_id}" if self.named else "steam_engine.images"

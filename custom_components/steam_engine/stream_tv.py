@@ -42,6 +42,7 @@ from .const import (
     unique_id,
 )
 from .agent_entities import optional_agent_entity
+from .part_state import PartState
 from .parts import wait_until
 from .pc import UNNAMED, PcNames
 
@@ -52,16 +53,18 @@ TARGET_PC = "pc"
 # A TV that was switched on gets this long to report that it is on
 TV_WAIT = timedelta(seconds=30)
 NOT_ON = (STATE_OFF, STATE_STANDBY, STATE_UNKNOWN, STATE_UNAVAILABLE)
-# hass.data key: the TV switched on last per PC, kept over reloads of the entry (an options change)
-LAST_TARGETS = f"{DOMAIN}_last_tv"
 
 
 class StreamTvs:
     """The TVs of the settings page and what is chosen for them."""
 
-    def __init__(self, hass: HomeAssistant, options: dict[str, dict], names: PcNames = UNNAMED) -> None:
+    def __init__(self, hass: HomeAssistant, options: dict[str, dict], state: PartState, names: PcNames = UNNAMED) -> None:
         self.hass = hass
         self.names = names
+        self._state = state
+        # The TV switched on last, the one stream_stop turns off; kept over a restart or reload
+        self._last_target = str(state.take("tvs").get("last_target") or "")
+        state.keep("tvs", lambda: {"last_target": self._last_target})
         streaming = options[SECTION_STREAMING]
         self.enabled = bool(streaming[CONF_STREAMING_ENABLED])
         self.tvs: list[str] = [str(tv) for tv in streaming[CONF_TVS] or []] if self.enabled else []
@@ -78,13 +81,13 @@ class StreamTvs:
 
     @property
     def last_target(self) -> str:
-        """The TV switched on last, the one stream_stop turns off: in memory only, kept over reloads of
-        the entry, gone after a restart of Home Assistant."""
-        return self.hass.data.get(LAST_TARGETS, {}).get(self.names.store_key, "")
+        """The TV switched on last, the one stream_stop turns off."""
+        return self._last_target
 
     @last_target.setter
     def last_target(self, tv: str) -> None:
-        self.hass.data.setdefault(LAST_TARGETS, {})[self.names.store_key] = tv
+        self._last_target = tv
+        self._state.changed()
 
     def name(self, tv: str) -> str:
         state = self.hass.states.get(tv)

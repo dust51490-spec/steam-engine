@@ -33,6 +33,7 @@ from . import protocol
 from .agent_entities import AgentEntities, async_send_agent_command, library_games
 from .const import CONF_CHECK_EVERY_HOURS, SECTION_STEAM
 from .pc import UNNAMED, PcNames
+from .part_state import PartState, iso, parse_time
 from .parts import Part, start_task
 from .steam_events import EVENT_UPDATES_FOUND, fire, game
 from .steam_progress import SteamProgress
@@ -90,6 +91,7 @@ class SteamUpdates(Part):
         options: dict[str, dict],
         agent: AgentEntities,
         progress: SteamProgress,
+        state: PartState,
         names: PcNames = UNNAMED,
     ) -> None:
         super().__init__(hass)
@@ -121,6 +123,16 @@ class SteamUpdates(Part):
         # The installed build per outdated game when the check last found it outdated: without an
         # answer a game stays outdated only while this build is still installed
         self.installed_builds: dict[str, int] = {}
+        # The last result is kept over a restart
+        kept = state.take("updates")
+        if isinstance(kept.get("outdated"), list):
+            self.outdated = [g for g in kept["outdated"] if isinstance(g, dict)]
+            builds = kept.get("installed_builds")
+            if isinstance(builds, dict):
+                self.installed_builds = {str(k): v for k, v in builds.items() if isinstance(v, int)}
+        self.last_answer = parse_time(kept.get("last_answer"))
+        state.keep("updates", self._kept)
+        self._unsubs.append(self.async_add_listener(state.changed))
 
     # --- lifecycle -------------------------------------------------------------------------
 
@@ -164,20 +176,8 @@ class SteamUpdates(Part):
             if isinstance(depots, dict)
         }
 
-    @callback
-    def restore(
-        self,
-        outdated: list[dict[str, Any]] | None,
-        last_answer: datetime | None,
-        installed_builds: dict[str, int] | None = None,
-    ) -> None:
-        """Take over the last known result after a restart (from the sensors' restore state)."""
-        if outdated is not None and not self.outdated:
-            self.outdated = outdated
-            self.installed_builds = dict(installed_builds or {})
-        if last_answer is not None and self.last_answer is None:
-            self.last_answer = last_answer
-        self._notify_listeners()
+    def _kept(self) -> dict[str, Any]:
+        return {"outdated": self.outdated, "installed_builds": self.installed_builds, "last_answer": iso(self.last_answer)}
 
     @property
     def query_state(self) -> str:

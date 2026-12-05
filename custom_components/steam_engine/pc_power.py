@@ -51,6 +51,7 @@ from .const import (
     WAKE_ACTIONS,
 )
 from .own_entities import OwnEntities
+from .part_state import PartState, iso, parse_time
 from .parts import Part, wait_until
 from .plugin_busy import PluginBusy
 from .presence import PcPresence
@@ -116,6 +117,7 @@ class PcPower(Part):
         progress: SteamProgress,
         plugin_busy: PluginBusy,
         stream: PcStream,
+        state: PartState,
         names: PcNames = UNNAMED,
     ) -> None:
         super().__init__(hass)
@@ -154,6 +156,14 @@ class PcPower(Part):
         self._shutdown_at: datetime | None = None
         self._restart_at: datetime | None = None
         self._game_ended_at: datetime | None = None  # last game end seen live (kept over a restart)
+        # Kept over a restart or reload: the same idle time must not prompt again (only a prompt
+        # that was sent counts, not one a download or a game held back), and a game that ended just
+        # before still counts like input
+        kept = state.take("power")
+        self._prompted_input = parse_time(kept.get("idle_prompt_for"))
+        self._game_ended_at = parse_time(kept.get("game_ended"))
+        state.keep("power", lambda: {"idle_prompt_for": iso(self._prompted_input), "game_ended": iso(self._game_ended_at)})
+        self._unsubs.append(self.async_add_listener(state.changed))
         # The last input when the agent came online: the logon sets it just before (or, the agent
         # only restarted, the last use). A later value is input by someone at the PC. Both are the
         # PC's time, so the PC's clock may differ from Home Assistant's. None: taken from the next
@@ -196,29 +206,6 @@ class PcPower(Part):
             self._off_since = self.presence.since
             self._off_timer.start(OFF_CONFIRM)
         self._evaluate()
-
-    @property
-    def prompted_input(self) -> datetime | None:
-        """The last input the idle prompt was sent for (kept by the safe sensor over a restart)."""
-        return self._prompted_input
-
-    @callback
-    def restore_prompted_input(self, value: Any) -> None:
-        """After a reload or restart the same idle time must not prompt again; only a prompt that
-        was sent counts, not one a download or a game held back."""
-        if self._prompted_input is None and value:
-            self._prompted_input = dt_util.parse_datetime(str(value))
-
-    @property
-    def game_ended_at(self) -> datetime | None:
-        """The last game end seen (kept by the safe sensor over a restart)."""
-        return self._game_ended_at
-
-    @callback
-    def restore_game_ended_at(self, value: Any) -> None:
-        """A game that ended just before a reload or restart still counts like input."""
-        if self._game_ended_at is None and value:
-            self._game_ended_at = dt_util.parse_datetime(str(value))
 
     # --- helpers ---------------------------------------------------------------------------
 
