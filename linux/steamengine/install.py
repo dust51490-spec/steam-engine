@@ -989,7 +989,9 @@ class InstallJob:
             letter = self.targets[app_id]
             key = ctx.drives.key_of_letter(letter)
             if key is None or ctx.drives.mount_of_key(key) is None:
-                self.complete(app_id, "failed", "the target drive is not available", "drive_unavailable")
+                # A hand start may have named a place no drive is mounted at: say which
+                asked = f" {letter}" if letter.startswith("/") else ""
+                self.complete(app_id, "failed", f"the target drive{asked} is not available", "drive_unavailable")
                 return
             target = steam.drive_library(libs, letter, self.new_game_library or "")
             if target is None:
@@ -1005,12 +1007,12 @@ class InstallJob:
                 if mount is None:
                     there = ctx.drives.mount_of_key(key)
                     problem = (drives.mount_problem(there) or drives.library_folder_problem(drives.new_library_path(there))) if there else ""
-                    self.complete(app_id, "failed", f"the target drive {ctx.drives.name_of_letter(letter)} cannot take a Steam library", "drive_not_suitable", detail=problem)
+                    self.complete(app_id, "failed", f"the target drive {steam.drive_name(ctx.drives, libs, letter, self.new_game_library or '')} cannot take a Steam library", "drive_not_suitable", detail=problem)
                     return
                 target = steam.Library(drives.new_library_path(mount), drive_ready=True, ready=False, letter=letter, mount=mount)
                 self.new_library_path = target.path
             library = target
-            self.log(f"Library for appid={app_id}: {library.path} (target drive {ctx.drives.name_of_letter(letter)}{', a new library' if self.new_library_path else ''}).")
+            self.log(f"Library for appid={app_id}: {library.path} (target drive {steam.drive_name(ctx.drives, libs, letter, self.new_game_library or '')}{', a new library' if self.new_library_path else ''}).")
             manifest = library.manifest(app_id)
             self.game_is_new = True
         else:

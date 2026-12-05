@@ -247,7 +247,7 @@ def status() -> int:
         games, _depots, _updated, unavailable = report.collect_games(ctx, log)
         print(f"Games:         {len(games)} installed" + (f", {len(unavailable)} on drives that are not there" if unavailable else ""))
         for g in games:
-            print(f"  {g['appid']:>8}  {g['size_mb'] / 1024:6.1f} GB  {g['name']}  ({ctx.drives.name_of_letter(g['drive']) if g['drive'] else 'drive unknown'})")
+            print(f"  {g['appid']:>8}  {g['size_mb'] / 1024:6.1f} GB  {g['name']}  ({steam.drive_name(ctx.drives, libs, g['drive'], default.library.path if default.library else '') if g['drive'] else 'drive unknown'})")
     except OSError as err:
         print(f"Games:         {err}")
     apps = steam.running_apps()

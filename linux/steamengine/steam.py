@@ -529,6 +529,16 @@ def drive_library(libs: list[Library], letter: str, default_path: str = "") -> L
     return best
 
 
+def drive_name(drive_map: DriveMap, libs: list[Library], letter: str, default_path: str = "") -> str:
+    """A drive as a person reads it, the place it is mounted at: the same one the drives list sends
+    to HA as mount (where the library of drive_library lies), so that logs, reasons and Home
+    Assistant name a drive alike also when its file system is mounted at several places."""
+    lib = drive_library(libs, letter, default_path)
+    if lib is not None and lib.mount is not None:
+        return lib.mount.mountpoint
+    return drive_map.name_of_letter(letter)
+
+
 def shared_install_dir(steamapps: str, app_id: str, install_dir: str, tries: int = 3) -> tuple[str, str, str] | None:
     """Another app of the library whose appmanifest names the same install folder (Steam lets apps
     share one, e.g. a game and its editor): (app ID, name, unclear), or None. unclear is '' for the

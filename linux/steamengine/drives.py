@@ -278,7 +278,12 @@ class DriveMap:
             return normalize_letter(text)
         path = os.path.normpath(text)
         mount = next((m for m in self._mounts if os.path.normpath(m.mountpoint) == path), None)
-        return self.letter_of_key(self._key(mount)) if mount else ""
+        if mount is None:
+            return ""
+        # A drive the agent knows, or one that could take a library: no ID is spent on anything
+        # else that happens to be mounted (/proc, a network share)
+        key = self._key(mount)
+        return self.letter_of_key(key, assign=False) or (self.letter_of_key(key) if not mount_problem(mount) else "")
 
     def mount_of(self, path: str) -> Mount | None:
         return mount_of(path, self._mounts)

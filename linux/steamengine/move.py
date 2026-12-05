@@ -652,20 +652,23 @@ class _Run(MoveJob):
         target_mount = ctx.drives.mount_of_key(key)
         if key is None or target_mount is None:
             raise Stop("drive_unavailable", "the target drive is not there")
-        if source.letter == self.drive:
-            raise Stop("same_drive", f"the game is on {target_mount.mountpoint} already")
         default = steam.default_library(ctx.steam_root, libs)
-        target = steam.drive_library(libs, self.drive, default.library.path if default.library else "")
+        default_path = default.library.path if default.library else ""
+        # The drive's name as Home Assistant shows it (a file system may be mounted at several places)
+        named = steam.drive_name(ctx.drives, libs, self.drive, default_path)
+        if source.letter == self.drive:
+            raise Stop("same_drive", f"the game is on {named} already")
+        target = steam.drive_library(libs, self.drive, default_path)
         new_mount = ""
         if target is None:
             dead = next((lib for lib in libs if lib.letter == self.drive), None)
             if dead:
-                raise Stop("drive_not_suitable", f"Steam lists the library {dead.path} on {target_mount.mountpoint}, whose folder is gone")
+                raise Stop("drive_not_suitable", f"Steam lists the library {dead.path} on {named}, whose folder is gone")
             taken = {k for k in (ctx.drives.key_of_letter(lib.letter) for lib in libs if lib.letter) if k}
             mount = ctx.drives.new_library_mount(self.drive, taken)
             if mount is None:
                 why = drives.mount_problem(target_mount) or drives.library_folder_problem(drives.new_library_path(target_mount))
-                raise Stop("drive_not_suitable", f"the target drive {target_mount.mountpoint} cannot take a Steam library: {why}")
+                raise Stop("drive_not_suitable", f"the target drive {named} cannot take a Steam library: {why}")
             new_mount = mount.mountpoint
             target_path = drives.new_library_path(mount)
         else:
@@ -692,7 +695,7 @@ class _Run(MoveJob):
         shop_size = max(vdf.file_number(workshop_manifest(src_apps, app_id), "SizeOnDisk") or 0, sizes.get("workshop", 0))
         staged = sum(tree_size(p.staging) for p in parts)
         needed = max(0, game_size + shop_size + sizes.get("compat", 0) + space_reserve(game_size) - staged)
-        free = drives.free_bytes(ctx.space_test, target_mount.mountpoint, self.drive, target_mount.mountpoint)
+        free = drives.free_bytes(ctx.space_test, target_mount.mountpoint, self.drive, named)
         self.log(f"Move of appid={app_id} ({self.name}): {src['game']} to {target_path}{' (a new library)' if new_mount else ''}; {self._total / GB:.1f} GB, needed with the reserve {needed / GB:.1f} GB, free {f'{free / GB:.1f}' if free is not None else '?'} GB.")
         if free is not None and free < needed:
             raise Stop("no_space", "not enough space on the target drive", needed_gb=round(needed / GB, 1), target_free_gb=round(free / GB, 1))

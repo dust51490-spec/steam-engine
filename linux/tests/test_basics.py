@@ -167,6 +167,13 @@ def test_drive_letters_follow_the_file_system(tmp_path: Path) -> None:
     assert dm.letter_of_target(str(usb) + "/") == "D:"
     assert dm.letter_of_target(str(lib)) == ""  # a folder on the drive is not the drive
     assert dm.letter_of_target("/nowhere") == ""
+    # A hand start that names something no library can go to spends no ID on it
+    mounts.append(Mount("/proc", "proc", "proc"))
+    dm.refresh()
+    assert dm.letter_of_target("/proc") == ""
+    assert "proc" not in file.read_text()
+    mounts.pop()
+    dm.refresh()
     assert [dm.letter_of_target(v) for v in ("d", "D:", "", "dd", None)] == ["D:", "D:", "", "", ""]
     # The disk is unplugged: its folder is gone and the root file system lies under the path
     mounts.pop()
@@ -195,7 +202,6 @@ def test_space_test_file(tmp_path: Path) -> None:
     assert drives.space_test_gb(file, "E:", "/mnt/games/") == 12
     assert drives.space_test_gb(file, "E:", "/mnt/other") == 50
     assert drives.space_test_gb(file, "E:") == 50
-    file.write_text("F:=20\n")
     file.unlink()
     assert drives.free_bytes(file, str(tmp_path), "F:") > 0
 
@@ -319,3 +325,27 @@ def test_quick_broker_tries_only_until_the_first_connection() -> None:
     conn._client.reconnect_delay_set = lambda min_delay, max_delay: delays.append((min_delay, max_delay))  # type: ignore[method-assign]
     conn._connected(conn._client, None, None, 5)  # a refused login is not tried every 2 s
     assert delays == [(20, 300), (20, 300)]
+
+
+def test_a_drive_mounted_at_several_places_has_one_name(tmp_path: Path) -> None:
+    """Btrfs sub-volumes: the drive is named by the place its library lies at, as the drives list
+    sends it to Home Assistant, also with a second library on the same file system."""
+    from steamengine import steam
+
+    home = tmp_path / "home" / "Steam"
+    data = tmp_path / "data" / "SteamLibrary"
+    for lib in (home, data):
+        (lib / "steamapps").mkdir(parents=True)
+    mounts = [Mount("/", "btrfs", "/dev/root"), Mount(str(tmp_path / "data"), "btrfs", "/dev/root"), Mount(str(tmp_path / "home"), "btrfs", "/dev/root")]
+    dm = DriveMap(tmp_path / "drives.json", mounts=lambda: list(mounts), key=lambda m: m.source)
+    libs = [
+        steam.Library(str(data), True, True, [], 1, dm.library(str(data)).letter, dm.mount_of(str(data))),
+        steam.Library(str(home), True, True, [], 0, dm.library(str(home)).letter, dm.mount_of(str(home))),
+    ]
+    assert {lib.letter for lib in libs} == {"C:"}
+    # The default library's place wins, else the library with the lowest index
+    assert steam.drive_name(dm, libs, "C:", str(data)) == str(tmp_path / "data")
+    assert steam.drive_name(dm, libs, "C:") == str(tmp_path / "home")
+    # A drive without a library: where it is mounted
+    assert steam.drive_name(dm, [], "C:") in {str(tmp_path / "data"), str(tmp_path / "home")}
+    assert steam.drive_name(dm, libs, "Q:") == "a drive that is not there"

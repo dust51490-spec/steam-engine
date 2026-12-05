@@ -549,7 +549,9 @@ class Agent:
             # The install job runs one job at a time by itself (job lock) and ignores games its
             # running job has. The job ID (optional) goes back to HA in every state of the job.
             job, ids = m.group(1), m.group(2)
-            self.log(f"Command install: install job started for {ids}{f' (job {job})' if job else ''}.")
+            # (the targets are the drives' IDs; the job's own log names each drive)
+            games = ",".join(part.split("@")[0] for part in ids.split(","))
+            self.log(f"Command install: install job started for {games}{f' (job {job})' if job else ''}.")
             context.start_job("install", "--app-ids", ids, *(["--job-id", job] if job else []))
             return
         m = _UNINSTALL.fullmatch(command)
@@ -559,7 +561,7 @@ class Agent:
             return
         m = _MOVE.fullmatch(command)
         if m:
-            self.log(f"Command move: appid={m.group(1)} to {m.group(2)}:")
+            self.log(f"Command move: appid={m.group(1)} to {self.ctx.drives.name_of_letter(m.group(2))}.")
             context.start_job("move", "--app-id", m.group(1), "--drive", m.group(2))
             return
         m = _LAUNCH.fullmatch(command)
