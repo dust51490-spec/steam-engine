@@ -28,7 +28,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.steam_engine.const import (
     CONF_NOTIFY_SERVICE,
     CONF_PUSH_KINDS,
-    CONF_STEAM_LINK,
+    CONF_LINK,
     DOMAIN,
     PUSH_KINDS,
     SECTION_NOTIFY,
@@ -60,7 +60,7 @@ from .test_jobs_power import (  # noqa: F401 (setup_entry is a fixture)
 from .test_space import DRIVES, LIBRARY_FREE, _game
 
 LINK = "/dashboard-steam"
-OPTIONS = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE}, SECTION_STEAM: {CONF_STEAM_LINK: LINK}}
+OPTIONS = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_LINK: LINK}}
 TAG = "steam_engine_no_space"
 VIEW = [{"action": "URI", "title": "View", "uri": LINK}]
 BACK_40 = {"action": "STEAM_ENGINE_BACK_40", "title": "Back"}
@@ -361,7 +361,7 @@ async def test_failed_move_says_so_also_with_result_pushes_off(
     each, the second as the move's result push, which comes although result pushes are not chosen
     (it answers a button). Nothing is installed."""
     kinds = [k for k in PUSH_KINDS if k != "result"]
-    options = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_PUSH_KINDS: kinds}, SECTION_STEAM: {CONF_STEAM_LINK: LINK}}
+    options = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_PUSH_KINDS: kinds, CONF_LINK: LINK}}
     _entry, pushes, publishes = await _job_without_space(hass, hass_storage, setup_entry, [NO_SPACE_40], options=options)
 
     hass.states.async_set(GAME_RUNNING, "on", {"appid": "10"})
@@ -578,7 +578,7 @@ async def test_update_without_space_with_result_pushes_off(
     "Other drive" (moving another game off the drive is offered); the automatic updates stop for the game until room is made through the push,
     then the update goes out again and they may try it again."""
     kinds = [k for k in PUSH_KINDS if k != "result"]
-    options = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_PUSH_KINDS: kinds}, SECTION_STEAM: {CONF_STEAM_LINK: LINK}}
+    options = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_PUSH_KINDS: kinds, CONF_LINK: LINK}}
     games = [{**_game("10", 50), "buildid": "1", "name": "Alpha"}, *_library_games()[1:]]
     no_space = [{"appid": "10", "needed_gb": 14, "free_gb": 5, "drive": "F:"}]
     entry, pushes, publishes = await _job_without_space(
@@ -730,7 +730,7 @@ async def test_uninstall_answer_with_uninstall_pushes_off(
     """The uninstall from "Yes, delete" answers a button: its result push comes also when uninstall
     pushes are not chosen; one asked for elsewhere does not."""
     kinds = [k for k in PUSH_KINDS if k != "uninstall"]
-    options = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_PUSH_KINDS: kinds}, SECTION_STEAM: {CONF_STEAM_LINK: LINK}}
+    options = {SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_PUSH_KINDS: kinds, CONF_LINK: LINK}}
     _entry, pushes, publishes = await _job_without_space(hass, hass_storage, setup_entry, [NO_SPACE_40], options=options)
     await _press(hass, "STEAM_ENGINE_UNINSTALL_YES_20_40")
     _uninstall_result(hass, "20", "Old F", True, 102)

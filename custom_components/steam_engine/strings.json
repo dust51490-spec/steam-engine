@@ -32,7 +32,7 @@
               "notify_service": "Companion app notify service, e.g. mobile_app_yourphone (notify. in front is fine). \"No pushes\": nothing is sent; the events for your own automations stay.",
               "push_kinds": "Answers to a button of a push (e.g. \"Delete?\") always come.",
               "quiet_auto_updates": "Jobs of games with automatic updates push nothing while they run or when they went well. A push comes only when there was too little space, or when the second try failed too. The update push leaves them out.",
-              "link": "Dashboard path opened when the push is tapped."
+              "link": "Dashboard path opened when a push of Steam Engine is tapped."
             }
           },
           "auto_off": {
@@ -79,7 +79,6 @@
             "data": {
               "check_every_hours": "Check every",
               "stalled_minutes": "Download stalled after",
-              "link": "Link on tap",
               "api_key": "Steam Web API key",
               "steam_id": "Steam ID",
               "install_new_purchases": "Install new purchases automatically",
@@ -88,7 +87,6 @@
             "data_description": {
               "check_every_hours": "Compares the installed games with the public build and depot manifests on Steam (the PC stays off). Also after every Steam download.",
               "stalled_minutes": "A push comes when a running Steam job shows no progress this long (checked every 10 min, at most every 30 min).",
-              "link": "Dashboard path opened when a Steam push is tapped.",
               "api_key": "Key from steamcommunity.com/dev/apikey. Used to list your owned games (not installed, new purchases).",
               "steam_id": "SteamID64 (17 digits, starts with 7656), the address of your Steam profile, or the name from its custom profile URL (steamcommunity.com/id/yourname). Saved as SteamID64.",
               "install_new_purchases": "Games newly bought on Steam are installed by themselves, inside the active hours if they are set. Needs the API key and the Steam ID. Off: the purchase push asks, with a button to install.",
@@ -174,7 +172,7 @@
               "notify_service": "Companion app notify service, e.g. mobile_app_yourphone (notify. in front is fine). \"No pushes\": nothing is sent; the events for your own automations stay.",
               "push_kinds": "Answers to a button of a push (e.g. \"Delete?\") always come.",
               "quiet_auto_updates": "Jobs of games with automatic updates push nothing while they run or when they went well. A push comes only when there was too little space, or when the second try failed too. The update push leaves them out.",
-              "link": "Dashboard path opened when the push is tapped."
+              "link": "Dashboard path opened when a push of Steam Engine is tapped."
             }
           },
           "auto_off": {
@@ -221,7 +219,6 @@
             "data": {
               "check_every_hours": "Check every",
               "stalled_minutes": "Download stalled after",
-              "link": "Link on tap",
               "api_key": "Steam Web API key",
               "steam_id": "Steam ID",
               "install_new_purchases": "Install new purchases automatically",
@@ -230,7 +227,6 @@
             "data_description": {
               "check_every_hours": "Compares the installed games with the public build and depot manifests on Steam (the PC stays off). Also after every Steam download.",
               "stalled_minutes": "A push comes when a running Steam job shows no progress this long (checked every 10 min, at most every 30 min).",
-              "link": "Dashboard path opened when a Steam push is tapped.",
               "api_key": "Key from steamcommunity.com/dev/apikey. Used to list your owned games (not installed, new purchases).",
               "steam_id": "SteamID64 (17 digits, starts with 7656), the address of your Steam profile, or the name from its custom profile URL (steamcommunity.com/id/yourname). Saved as SteamID64.",
               "install_new_purchases": "Games newly bought on Steam are installed by themselves, inside the active hours if they are set. Needs the API key and the Steam ID. Off: the purchase push asks, with a button to install.",
@@ -333,7 +329,7 @@
               "notify_service": "Companion app notify service, e.g. mobile_app_yourphone (notify. in front is fine). \"No pushes\": nothing is sent; the events for your own automations stay.",
               "push_kinds": "Answers to a button of a push (e.g. \"Delete?\") always come.",
               "quiet_auto_updates": "Jobs of games with automatic updates push nothing while they run or when they went well. A push comes only when there was too little space, or when the second try failed too. The update push leaves them out.",
-              "link": "Dashboard path opened when the push is tapped."
+              "link": "Dashboard path opened when a push of Steam Engine is tapped."
             }
           },
           "auto_off": {
@@ -380,7 +376,6 @@
             "data": {
               "check_every_hours": "Check every",
               "stalled_minutes": "Download stalled after",
-              "link": "Link on tap",
               "api_key": "Steam Web API key",
               "steam_id": "Steam ID",
               "install_new_purchases": "Install new purchases automatically",
@@ -389,7 +384,6 @@
             "data_description": {
               "check_every_hours": "Compares the installed games with the public build and depot manifests on Steam (the PC stays off). Also after every Steam download.",
               "stalled_minutes": "A push comes when a running Steam job shows no progress this long (checked every 10 min, at most every 30 min).",
-              "link": "Dashboard path opened when a Steam push is tapped.",
               "api_key": "Key from steamcommunity.com/dev/apikey. Used to list your owned games (not installed, new purchases).",
               "steam_id": "SteamID64 (17 digits, starts with 7656), the address of your Steam profile, or the name from its custom profile URL (steamcommunity.com/id/yourname). Saved as SteamID64.",
               "install_new_purchases": "Games newly bought on Steam are installed by themselves, inside the active hours if they are set. Needs the API key and the Steam ID. Off: the purchase push asks, with a button to install.",

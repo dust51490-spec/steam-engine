@@ -92,8 +92,8 @@ from .agent_entities import AgentEntities, async_send_agent_command, library_gam
 from .const import (
     CONF_LAUNCH_UNLOCKED,
     CONF_LAUNCH_WAITS,
+    CONF_LINK,
     CONF_OVERFLOW_DRIVE,
-    CONF_STEAM_LINK,
     CONF_STREAMING_ENABLED,
     CONF_WAIT_MINUTES,
     LAUNCH_PENDING_VALID,
@@ -212,7 +212,7 @@ class SteamJobs(Part):
         self.progress = progress
         self.updates = updates
         self.notify: dict[str, Any] = options[SECTION_NOTIFY]
-        self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
+        self.link: str = options[SECTION_NOTIFY][CONF_LINK]
         # Start a game on a switched-off PC without the lock at logon (see async_launch)
         self.launch_unlocked = bool(options[SECTION_PC][CONF_LAUNCH_UNLOCKED])
         # How long the lock script looks for that note (sent to the PC in async_start)

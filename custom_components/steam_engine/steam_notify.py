@@ -43,7 +43,6 @@ from .const import (
     CONF_LINK,
     CONF_QUIET_AUTO_UPDATES,
     CONF_STALLED_MINUTES,
-    CONF_STEAM_LINK,
     PUSH_PROBLEMS,
     PUSH_PROGRESS,
     PUSH_RESULT,
@@ -106,9 +105,8 @@ class SteamNotify(Part):
         self.owned = owned
         self.notify: dict[str, Any] = options[SECTION_NOTIFY]
         self.quiet_auto = bool(self.notify[CONF_QUIET_AUTO_UPDATES])
-        self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
+        self.link: str = options[SECTION_NOTIFY][CONF_LINK]
         self.stalled_seconds: int = options[SECTION_STEAM][CONF_STALLED_MINUTES] * 60
-        self.agent_link: str = options[SECTION_NOTIFY][CONF_LINK]
         self._stopped = False
         self._stall_sent: datetime | None = None
         self._agent_warned = False
@@ -755,7 +753,7 @@ class SteamNotify(Part):
                     "tag": TAG_AGENT,
                     "channel": self.tx("channel_steam"),
                     "notification_icon": "mdi:lan-disconnect",
-                    "clickAction": self.agent_link,
+                    "clickAction": self.link,
                 },
             }
         )

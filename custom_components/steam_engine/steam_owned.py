@@ -21,11 +21,11 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from . import protocol
 from .agent_entities import AgentEntities, library_games
 from .const import (
-    DOMAIN,
     CONF_API_KEY,
     CONF_INSTALL_PURCHASES,
+    CONF_LINK,
     CONF_STEAM_ID,
-    CONF_STEAM_LINK,
+    DOMAIN,
     PUSH_PURCHASES,
     SECTION_NOTIFY,
     SECTION_STEAM,
@@ -79,7 +79,7 @@ class SteamOwned(Part):
         # New purchases are installed by themselves (setting of the Steam section)
         self.install_purchases: bool = bool(options[SECTION_STEAM].get(CONF_INSTALL_PURCHASES))
         self.notify: dict[str, Any] = options[SECTION_NOTIFY]
-        self.link: str = options[SECTION_STEAM][CONF_STEAM_LINK]
+        self.link: str = options[SECTION_NOTIFY][CONF_LINK]
         self._lock = asyncio.Lock()
         self._again = False
         self._empty_answers = 0  # empty answers of Steam in a row (profile_private hint)

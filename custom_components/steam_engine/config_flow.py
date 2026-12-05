@@ -57,7 +57,6 @@ from .const import (
     CONF_STALLED_MINUTES,
     CONF_START_ACTION,
     CONF_STEAM_ID,
-    CONF_STEAM_LINK,
     CONF_STOP_ACTION,
     CONF_STOP_MODE,
     CONF_STREAMING_ENABLED,
@@ -264,7 +263,6 @@ def _schema(hass: HomeAssistant, opts: dict[str, dict], names: PcNames = UNNAMED
                         ): _number(5, 180, minutes),
                         **dict(
                             [
-                                _text(CONF_STEAM_LINK, steam[CONF_STEAM_LINK]),
                                 _text(CONF_API_KEY, steam[CONF_API_KEY], password=True),
                                 _text(CONF_STEAM_ID, steam[CONF_STEAM_ID]),
                             ]

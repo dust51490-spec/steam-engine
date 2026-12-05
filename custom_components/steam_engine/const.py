@@ -90,7 +90,7 @@ BUSY_STALL_LIMIT = timedelta(hours=6)
 # Options. Sections group the settings page; values inside are stored per section.
 SECTION_NOTIFY = "notify"
 CONF_NOTIFY_SERVICE = "notify_service"  # empty: no pushes at all
-CONF_LINK = "link"
+CONF_LINK = "link"  # dashboard path a tap on any push opens
 CONF_PUSH_KINDS = "push_kinds"  # the kinds of pushes that are sent (push.py)
 CONF_QUIET_AUTO_UPDATES = "quiet_auto_updates"  # jobs of automatic updates only push on a failure
 # The value of "none" in a choice of the form (no pushes, no overflow drive), stored as ""
@@ -146,7 +146,6 @@ WAKE_ACTIONS = {"button": "press", "input_button": "press", "switch": "turn_on",
 
 SECTION_STEAM = "steam"
 CONF_CHECK_EVERY_HOURS = "check_every_hours"
-CONF_STEAM_LINK = "link"
 CONF_STALLED_MINUTES = "stalled_minutes"
 CONF_API_KEY = "api_key"
 CONF_STEAM_ID = "steam_id"
@@ -223,7 +222,6 @@ DEFAULT_OPTIONS: dict[str, dict] = {
     },
     SECTION_STEAM: {
         CONF_CHECK_EVERY_HOURS: 1,
-        CONF_STEAM_LINK: "",
         CONF_STALLED_MINUTES: 20,
         CONF_API_KEY: "",
         CONF_STEAM_ID: "",

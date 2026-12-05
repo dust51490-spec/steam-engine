@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.common import async_mock_service
 from custom_components.steam_engine.const import (
     CONF_NOTIFY_SERVICE,
     CONF_OVERFLOW_DRIVE,
-    CONF_STEAM_LINK,
+    CONF_LINK,
     SECTION_NOTIFY,
     SECTION_STEAM,
 )
@@ -43,8 +43,8 @@ from .test_space import DRIVES, LIBRARY_FREE
 
 def _options(overflow: str = "e", **extra: Any) -> dict[str, Any]:
     return {
-        SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE},
-        SECTION_STEAM: {CONF_STEAM_LINK: LINK, CONF_OVERFLOW_DRIVE: overflow},
+        SECTION_NOTIFY: {CONF_NOTIFY_SERVICE: PHONE, CONF_LINK: LINK},
+        SECTION_STEAM: {CONF_OVERFLOW_DRIVE: overflow},
         **extra,
     }
 

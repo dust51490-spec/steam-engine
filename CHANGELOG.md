@@ -4,6 +4,8 @@
 
 ### Changes
 
+- One *Link on tap* for every push, in the *Notifications* section; the second one of the *Steam*
+  section is gone (its value is no longer used).
 - *Install new purchases automatically* is a setting in the *Steam* section of the settings now
   (off by default) instead of the switch `switch.steam_engine_install_new_purchases`, which is
   gone; the card no longer shows it.
