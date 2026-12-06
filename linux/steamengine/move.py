@@ -111,17 +111,35 @@ def link_after_move(link: str, to: str, source_root: str, moving: tuple[str, ...
     - a relative link that stays in its folder, or leads into another folder that moves along (the
       game, its workshop content and its Proton folder keep their places to each other): as it is;
     - a link by its full path to a place that does not move: as it is;
-    - a relative link that leads out of the folders that move (to another game, to a Proton
-      install): the full path of that place, as the same relative link would name another place,
-      or none, from the new library;
+    - a relative link that climbs out of the folders that move with ".." (to another game, to a
+      Proton install): the full path of that place, as the same relative link would name another
+      place, or none, from the new library. One that leaves them through another link on its way
+      stays as it is: that link is copied too and leads to the same place from the copy;
     - a link by its full path into a folder that moves would name the deleted source: CopyError."""
     roots = (source_root, *moving)
+
+    def within(path: str) -> bool:
+        return any(_inside(path, root) for root in roots)
+
     if os.path.isabs(to):
-        if any(_inside(os.path.normpath(to), root) for root in roots):
+        if within(os.path.normpath(to)) or within(os.path.realpath(to)):
             raise CopyError(f"{link} is a link to {to} inside a folder that moves")
         return to
-    place = os.path.normpath(os.path.join(os.path.realpath(os.path.dirname(link)), to))
-    return to if any(_inside(place, root) for root in roots) else place
+    # The way the system walks the text: a link on the way is followed where it stands, ".." then
+    # goes up from where that link led, not from where it lies (the last name is not followed)
+    place = os.path.realpath(os.path.dirname(link))
+    names = [name for name in to.split("/") if name not in ("", ".")]
+    climbed_out = False
+    for index, name in enumerate(names):
+        if name == "..":
+            inside_before = within(place)
+            place = os.path.dirname(place) or "/"
+            climbed_out = climbed_out or (inside_before and not within(place))
+        else:
+            place = os.path.join(place, name)
+            if index + 1 < len(names) and os.path.islink(place):
+                place = os.path.realpath(place)
+    return place if climbed_out and not within(place) else to
 
 
 def mirror(src: str, dst: str, copied: Callable[[int], None], check: Callable[[], None], source_root: str = "", moving: tuple[str, ...] = ()) -> None:

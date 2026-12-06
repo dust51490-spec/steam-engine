@@ -855,6 +855,23 @@ def test_links_name_the_same_place_after_the_move(tmp_path: Path) -> None:
     for to in (str(game / "bin"), str(prefix / "pfx"), str(game)):
         with pytest.raises(move.CopyError):
             after(game / "bad", to)
+    # A link on the way is followed where it stands: ".." after it goes up from where it led, not
+    # from where it lies. Such a link leads to the same place from the copy (the link on the way is
+    # copied too), so it stays as it is ...
+    shared = tmp_path / "opt" / "shared" / "subdir"
+    shared.mkdir(parents=True)
+    (tmp_path / "opt" / "config").mkdir()
+    os.symlink(shared, game / "external")
+    assert after(game / "bin" / "link", "../external/../../config") == "../external/../../config"
+    assert os.path.realpath(game / "bin" / "../external/../../config") == str(tmp_path / "opt" / "config")
+    # ... also when the link on the way is a relative one that is itself written anew
+    os.symlink("../Proton 9", game / "tool_dir")
+    assert after(game / "tool_dir", "../Proton 9") == str(other)
+    assert after(game / "bin" / "dll", "../tool_dir/files") == "../tool_dir/files"
+    # A way that leads back into what moves through a link by its full path cannot be kept
+    os.symlink(game / "bin", shared / "back")
+    with pytest.raises(move.CopyError):
+        after(game / "bad", str(shared / "back" / "x"))
     # ... and the copy is made with it
     os.symlink("../../../common/Proton 9/files", prefix / "pfx" / "dll")
     os.symlink("../pfx", prefix / "pfx" / "self")
