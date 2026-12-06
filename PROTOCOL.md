@@ -575,6 +575,70 @@ lock out at the next automatic sign-in. With the option or *Use streaming* on, g
 Home Assistant's MQTT user and the PC's user write this topic, and only Home Assistant's user
 `steam/agent/config` (a long lock wait keeps the desktop open longer).
 
+## Linux agent
+
+The Linux PC side (`linux/`, see [linux/README.md](linux/README.md)) sends the same messages on the
+same topics and announces the same entities. What differs:
+
+- **Drives.** Linux has no drive letters, so the agent sends `mount` with every entry of `drives`
+  (see *Drives* above): that is the drive's name for a person. Where this document says letter, the
+  agent uses a drive ID of the same form, so that the messages stay the same: it gives every file
+  system it reports, with a Steam library or without one, a letter of its own (`C:`, `D:`, ... in
+  the order found, kept in `~/.config/steam-engine/drives.json` by the file system's UUID, so a USB
+  disk keeps its ID wherever it is mounted) and uses it in `drives[].drive`, `games[].drive`,
+  `no_space[].drive`, `from` and `drive` of `steam/move` and the `@<letter>` of a command. The
+  agent's own logs, reasons and `steam-engine status` name a drive by its mount point too, and a
+  job started by hand takes the mount point (`--drive /mnt/games`, `440@/mnt/games`). `library` is
+  the library's path as Steam lists it. `space_test_free_gb.txt` takes `/mnt/games=20`.
+- **Drives without a library**: a file system counts when it is a disk (`/dev/...`) with ext2/3/4,
+  Btrfs, XFS or F2FS, mounted to write and without `noexec`, at a place that is no part of the
+  system (not `/`, `/home`, `/var`, `/boot`, `/usr`, ...), the user may write its mount point and it
+  has at least 10 GB free. A USB disk or stick counts too (`bus` says `usb`). The letter is given
+  when the drive is first seen. They are looked for every round (the mounts are read, nothing is
+  written). The new library is `<mount point>/SteamLibrary`; its `libraryfolder.vdf` has no
+  `launcher`. Steam on Linux writes the line as `Loaded <n> apps from install folder
+  "<library>/steamapps\appmanifest_*.acf"`.
+- **`move:<appid>@<letter>`** as above, with these differences: the copy is done by the job itself
+  (no robocopy log); the Proton folder of a Windows game, `steamapps/compatdata/<appid>` (its Wine
+  prefix, with saves that are not in the Steam Cloud), moves with the game like the workshop
+  content (staging folder `steamapps/compatdata/.se-move-<appid>`, on a drive without a library
+  `<mount point>/.se-move-<appid>-compatdata`) and is part of the space needed and of
+  `target_exists`; symbolic links inside the folders are copied as links and never followed (a
+  link that names a place inside the moving folder by its full path gives `copy_failed`, and so
+  does a device file, socket or pipe); files are compared by count, bytes and number of links.
+  Whether Steam runs the game is told by its processes, not by a registry value. The journal is
+  `~/.local/state/steam-engine/move_pending_<appid>_<time>.json`, the agent starts
+  `steam-engine move --recover` when it finds one at its start.
+- **Update history**: `source` is `ha` by the same rule (a Steam Engine job finished the game within
+  20 minutes), told from the `OK:` lines of `install.log` and `uninstall.log`; there is no
+  `job_done.json`.
+- **`steam/launch_pending`** and **`steam/agent/config`** are not read: there is no lock at logon
+  to leave out, so no lock wait either.
+- **Streaming host**: only Sunshine (Apollo has no Linux version), looked for as a systemd user
+  service whose name starts with `sunshine` (also the Flatpak's
+  `app-dev.lizardbyte.app.Sunshine.service`; a masked one does not count), else as a running
+  `sunshine`. Its folder is that of the configuration file it was started with (its first
+  argument), else of `$XDG_CONFIG_HOME/sunshine` (`~/.config/sunshine`) and the Flatpak's
+  `~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine` the one whose `sunshine.log` was written
+  last. Log, state file, the two keys of `sunshine.conf`, the count and the entity are as above;
+  the search has not worked while `systemctl --user` fails.
+- **Updates when the client ignores `steam://validate`** (Big Picture mode): no sign of the game in
+  `content_log.txt` within 30 s of the command, and the job closes the client, sets *Update Required*
+  and *Update Started* in the game's manifest and starts the client again (`game_running` while a
+  game runs, `steam_did_not_exit` as for a first install).
+- **Input after an own Steam call**: as on Windows, a job's client start or `steam://` command
+  shows up as input (seen on KDE Plasma 3 s after a client start), and the agent does not report an
+  input within 30 s of one (noted in `own_steam_calls.txt`). `launch:<appid>` is not such a call.
+- **`last_input`** is `null` while the desktop gives no time of the last input (no source for this
+  kind of session); Home Assistant then does not count the PC as idle.
+- **`game_running` / `game_appid`** come from the launchers Steam starts its games with
+  (`reaper SteamLaunch AppId=<id>`), `game_appid` being the oldest of them; `close_games` ends the
+  processes below these launchers (asked first, stopped by force after 10 s).
+- **`run:<name>[:<arg>]`** starts the program named in `plugins.ini`; the argument is its last
+  argument.
+- Proton versions and the Steam Linux Runtime (apps with a manifest that are no games) are left out
+  of `steam/library` and `steam/depots`, like the Steamworks Common Redistributables.
+
 ## PC names
 
 All topics and entities above belong to the PC without a name, the first and usual one. The scripts

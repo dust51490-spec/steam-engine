@@ -1,6 +1,6 @@
-# Packs the PC side as SteamEngine-PC-<version>.zip and the integration as steam_engine-<version>.zip
-# (for installing without HACS: unzip into /config/custom_components) and attaches both to a
-# published release. Run by hand (Actions > Release package > Run workflow) it only builds the zips
+# Packs the PC side as SteamEngine-PC-<version>.zip (Windows) and SteamEngine-Linux-<version>.zip, and
+# the integration as steam_engine-<version>.zip (for installing without HACS: unzip into
+# /config/custom_components), and attaches them to a published release. Run by hand (Actions > Release package > Run workflow) it only builds the zips
 # as a workflow artifact.
 name: Release package
 
@@ -56,6 +56,18 @@ jobs:
           cp -r custom_components/steam_engine build/ha/
           cp LICENSE build/ha/steam_engine/
           (cd build/ha && zip -r -X "../$ha.zip" steam_engine -x '*/__pycache__/*')
+          # The Linux PC side: the agent, its scripts and examples, without the tests. The scripts
+          # keep their executable bit in the zip (unzip restores it; "bash install.sh" works either way)
+          linux="SteamEngine-Linux-${{ steps.version.outputs.version }}"
+          mkdir -p "build/$linux"
+          cp -r linux/steamengine linux/install.sh linux/uninstall.sh linux/README.md linux/settings.example.ini linux/plugins.example.ini "build/$linux/"
+          cp LICENSE "build/$linux/"
+          find "build/$linux" -name '__pycache__' -type d -prune -exec rm -rf {} +
+          chmod +x "build/$linux/install.sh" "build/$linux/uninstall.sh"
+          python3 -m compileall -q "build/$linux/steamengine" > /dev/null || { echo "::error::linux/steamengine does not compile"; exit 1; }
+          find "build/$linux" -name '__pycache__' -type d -prune -exec rm -rf {} +
+          (cd build && zip -r -X "$linux.zip" "$linux")
+          echo "ZIP_LINUX=build/$linux.zip" >> "$GITHUB_ENV"
           echo "ZIP_PC=build/$name.zip" >> "$GITHUB_ENV"
           echo "ZIP_HA=build/$ha.zip" >> "$GITHUB_ENV"
 
@@ -63,7 +75,7 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "$ZIP_PC" "$ZIP_HA" --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" "$ZIP_PC" "$ZIP_LINUX" "$ZIP_HA" --clobber
 
       - name: Keep as workflow artifact
         if: github.event_name == 'workflow_dispatch'
@@ -72,4 +84,5 @@ jobs:
           name: steam-engine-packages
           path: |
             ${{ env.ZIP_PC }}
+            ${{ env.ZIP_LINUX }}
             ${{ env.ZIP_HA }}
