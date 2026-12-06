@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.0 – 2026-12-06
+
+### New
+
+- **A PC side for Linux (experimental)**, contributed by [rc0923](https://github.com/rc0923) in #3:
+  a Python agent in `linux/` that speaks [PROTOCOL.md](PROTOCOL.md), packed as
+  `SteamEngine-Linux-<version>.zip` with each release. See [linux/README.md](linux/README.md) for
+  what it does and what it does not do yet, and the *Linux agent* section of PROTOCOL.md for where
+  it differs from the Windows side. The integration and the card are unchanged.
+
+### Changes
+
+- The text for the reason `drive_not_suitable` no longer names NTFS, which is true only on Windows.
+- PROTOCOL.md: `drive_not_suitable` lists the rules per system, and a move's end state that cannot
+  be sent is kept after about a minute (was wrongly "about 20 s"; the code has done so since 1.1.0).
+
+### For PC sides (agents on other systems)
+
+Nothing changes in the protocol.
+
 ## 1.1.1 – 2026-12-05
 
 ### For PC sides (agents on other systems)

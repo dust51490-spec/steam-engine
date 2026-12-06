@@ -259,7 +259,7 @@ Attributes:
 | `drive_unavailable` | the drive of the game's library is not there (for a first install: the target drive, else the drive of Steam's default library; the game never goes to another drive instead) |
 | `library_unreadable` | `libraryfolders.vdf` cannot be read: neither the library of an installed game nor one for a first install is known (updates and first installs; also for an uninstall, see there) |
 | `not_a_library` | a first install: the folder of the library Steam lists on the target drive is gone, or the folder of Steam's default library is gone (Steam still lists it) |
-| `drive_not_suitable` | a first install to a drive without a library: the drive cannot take a new one (not a fixed NTFS drive, or `<letter>:\SteamLibrary` is not empty or holds an old library) |
+| `drive_not_suitable` | a first install to a drive without a library: the drive cannot take a new one (on Windows: not a fixed NTFS drive, or `<letter>:\SteamLibrary` is not empty or holds an old library; on Linux: see *Linux agent*) |
 | `library_not_created` | a first install to a drive without a library: the new library could not be added, or Steam did not load it; `libraryfolders.vdf` was put back |
 | `library_config_lost` | a first install to a drive without a library: after the start Steam no longer listed a library from before; `libraryfolders.vdf` was put back from the backup (when the client did not exit, `reason` names the backups to put back by hand) |
 | `steam_busy` | `skipped`: the Steam client works on the game right now |
@@ -505,7 +505,7 @@ only while the Steam client exits there can be a gap of up to 2.5 minutes):
 | `steam_busy` | Steam works on the game: `StateFlags` not 4 or 6 (downloading, an update queued or paused, validating), files in `steamapps\downloading\<appid>`, also when that starts during the copy; the Steam client was started while it had to stay closed; or another manifest of the source library cannot be read, so it is not known whether another app shares the folder |
 | `game_running` | a game runs (Steam cannot be closed), Steam runs this game (`Running` = 1 under `HKCU\Software\Valve\Steam\Apps\<appid>`) or a program runs from its game folder, also one Steam did not start (checked before the copy and right before the switch), or a game was started during the copy or while the client was closed |
 | `same_drive` | the game is on the target drive already |
-| `drive_not_suitable` | the target drive cannot take a new library (not a fixed NTFS drive, `<letter>:\SteamLibrary` not empty or an old library, a library Steam lists there whose folder is gone) |
+| `drive_not_suitable` | the target drive cannot take a new library (a library Steam lists there whose folder is gone; on Windows also: not a fixed NTFS drive, or `<letter>:\SteamLibrary` not empty or an old library; on Linux: see *Linux agent*) |
 | `library_not_created` | the new library could not be added, or Steam did not load it; `libraryfolders.vdf` was put back |
 | `library_config_lost` | after the start Steam no longer listed a library from before; `libraryfolders.vdf` was put back |
 | `no_space` | not enough space on the target drive (with `needed_gb`, `target_free_gb`) |
@@ -521,7 +521,7 @@ A move interrupted by force (PC off) before the switch sends no end state: the s
 (the next move of the game mirrors it again, other moves delete it), the source is untouched. From
 the switch on the journal finishes or takes it back.
 
-An end state that cannot be sent within about 20 s (broker or network down) is kept in
+An end state that cannot be sent within about a minute (broker or network down) is kept in
 `jobs\move_final.json`, as it would have gone out plus `"late": true`. The next `move.ps1` sends it
 (retained) before anything else, under the job lock, and so does `report.ps1` while no Steam job runs;
 the file stays until it was sent. Home Assistant handles it once by `started`, `state`, `reason_code`
