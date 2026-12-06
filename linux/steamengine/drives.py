@@ -66,23 +66,29 @@ def mount_of(path: str, mounts: list[Mount]) -> Mount | None:
     return best
 
 
-def _uuid_by_device(by_uuid: str = "/dev/disk/by-uuid") -> dict[str, str]:
+def _names_by_device(folder: str) -> dict[str, str]:
+    """{device: name} of a folder of /dev/disk (by-uuid, by-partuuid, by-id); of several names of
+    one device the first in the alphabet, so that it is the same one every time."""
     found: dict[str, str] = {}
     try:
-        for name in os.listdir(by_uuid):
-            found[os.path.realpath(os.path.join(by_uuid, name))] = name
+        for name in sorted(os.listdir(folder), reverse=True):
+            found[os.path.realpath(os.path.join(folder, name))] = name
     except OSError:
         pass
     return found
 
 
-def drive_key(mount: Mount) -> str:
-    """What makes a file system the same drive next time: its UUID, else its kind and source
-    (a network share, a FUSE mount)."""
-    if mount.source.startswith("/dev/"):
-        uuid = _uuid_by_device().get(os.path.realpath(mount.source))
-        if uuid:
-            return f"uuid:{uuid}"
+def drive_key(mount: Mount, disk_dir: str = "/dev/disk") -> str:
+    """What makes a file system the same drive next time: its UUID; without one (rare) the UUID of
+    its partition or the name of its device by hardware, which stay the same when the disk is
+    plugged in again while /dev/sdX does not; else its kind and source (a network share, a FUSE
+    mount)."""
+    if mount.source.startswith("/"):  # a device (/dev/...); anything else has no name in disk_dir
+        device = os.path.realpath(mount.source)
+        for kind, folder in (("uuid", "by-uuid"), ("partuuid", "by-partuuid"), ("id", "by-id")):
+            name = _names_by_device(os.path.join(disk_dir, folder)).get(device)
+            if name:
+                return f"{kind}:{name}"
     return f"{mount.fstype}:{mount.source}"
 
 
@@ -198,6 +204,10 @@ class DriveMap:
         self._key = key
         self._mounts: list[Mount] = []
         self._data: dict[str, dict[str, str]] = {"letters": {}, "libraries": {}}
+        # Why drives.json cannot be used ('' when it can, or is not there yet): then no letter is
+        # given and nothing is written. Home Assistant may still know the letters from before, and
+        # a map started anew would hand one of them to another drive, so that a game goes there.
+        self.unreadable = ""
         self.refresh()
 
     def refresh(self) -> None:
@@ -207,14 +217,19 @@ class DriveMap:
 
     def _load(self) -> dict[str, dict[str, str]]:
         data: dict[str, dict[str, str]] = {"letters": {}, "libraries": {}}
+        self.unreadable = ""
+        if not os.path.lexists(self.file):
+            return data  # the first run
+        text = read_text(self.file)
         try:
-            raw = json.loads(read_text(self.file) or "{}")
+            raw = json.loads(text) if text and text.strip() else None
         except ValueError:
-            raw = {}
-        if isinstance(raw, dict):
-            for part in ("letters", "libraries"):
-                if isinstance(raw.get(part), dict):
-                    data[part] = {str(k): str(v) for k, v in raw[part].items()}
+            raw = None
+        if not isinstance(raw, dict) or not all(isinstance(raw.get(part, {}), dict) for part in ("letters", "libraries")):
+            self.unreadable = f"{self.file} cannot be read as the list of drive IDs; repair it, or delete it to give the drives new IDs"
+            return data
+        for part in ("letters", "libraries"):
+            data[part] = {str(k): str(v) for k, v in raw.get(part, {}).items()}
         return data
 
     def _change(self, change: Callable[[dict[str, dict[str, str]]], None]) -> None:
@@ -223,8 +238,10 @@ class DriveMap:
         locked = lock.acquire(5)
         try:
             data = self._load()
-            change(data)
             self._data = data
+            if self.unreadable:
+                return  # nothing is given, nothing is written over the file
+            change(data)
             try:
                 self.file.parent.mkdir(parents=True, exist_ok=True)
                 write_atomic(self.file, json.dumps(data, indent=2, sort_keys=True) + "\n")
@@ -290,6 +307,11 @@ class DriveMap:
 
     def mount_of_key(self, key: str | None) -> Mount | None:
         return next((m for m in self._mounts if key and self._key(m) == key), None)
+
+    def mounts_of_letter(self, letter: str) -> list[str]:
+        """Every place the drive with this letter is mounted at right now ([] when it is not there)."""
+        key = self.key_of_letter(letter)
+        return [m.mountpoint for m in self._mounts if key and self._key(m) == key]
 
     def key_of_mount(self, mount: Mount) -> str:
         return self._key(mount)
