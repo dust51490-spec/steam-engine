@@ -581,10 +581,11 @@ The Linux PC side (`linux/`, see [linux/README.md](linux/README.md)) sends the s
 same topics and announces the same entities. What differs:
 
 - **Drives.** Linux has no drive letters, so the agent sends `mount` with every entry of `drives`
-  (see *Drives* above): that is the drive's name for a person. Where this document says letter, the
+  (see `drives` under *Agent state* above): that is the drive's name for a person. Where this document says letter, the
   agent uses a drive ID of the same form, so that the messages stay the same: it gives every file
   system it reports, with a Steam library or without one, a letter of its own (`C:`, `D:`, ... in
-  the order found, kept in `~/.config/steam-engine/drives.json` by the file system's UUID, so a USB
+  the order found, kept in `~/.config/steam-engine/drives.json` by the file system's UUID (without
+  one by its partition's UUID or the name of its device under `/dev/disk/by-id`), so a USB
   disk keeps its ID wherever it is mounted) and uses it in `drives[].drive`, `games[].drive`,
   `no_space[].drive`, `from` and `drive` of `steam/move` and the `@<letter>` of a command. The
   agent's own logs, reasons and `steam-engine status` name a drive by its mount point too, and a
@@ -604,11 +605,16 @@ same topics and announces the same entities. What differs:
   content (staging folder `steamapps/compatdata/.se-move-<appid>`, on a drive without a library
   `<mount point>/.se-move-<appid>-compatdata`) and is part of the space needed and of
   `target_exists`; symbolic links inside the folders are copied as links and never followed (a
-  link that names a place inside the moving folder by its full path gives `copy_failed`, and so
-  does a device file, socket or pipe); files are compared by count, bytes and number of links.
+  link that names a place inside a moving folder by its full path gives `copy_failed`, and so
+  does a device file, socket or pipe; a relative link that leads out of the moving folders is
+  written with the full path of that place, so that it names the same place from the new
+  library); files are compared by count, bytes and number of symbolic links.
   Whether Steam runs the game is told by its processes, not by a registry value. The journal is
   `~/.local/state/steam-engine/move_pending_<appid>_<time>.json`, the agent starts
-  `steam-engine move --recover` when it finds one at its start.
+  `steam-engine move --recover` when it finds one at its start. A journal names where its two
+  drives were mounted: a drive that is back at another place is found by its ID and the journal's
+  paths follow it; while the target drive is not there, a move that is taken back keeps its
+  journal (phase `undo`) until the copy on it can be deleted.
 - **Update history**: `source` is `ha` by the same rule (a Steam Engine job finished the game within
   20 minutes), told from the `OK:` lines of `install.log` and `uninstall.log`; there is no
   `job_done.json`.

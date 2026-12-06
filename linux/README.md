@@ -105,7 +105,10 @@ next `D:`, and so on). It is only used inside the messages; you never need it.
   same drive for Home Assistant when it comes back at another place.
 - The sub-volumes of one Btrfs file system (`/` and `/home`) are one drive: they share their space.
 - The IDs are kept in `~/.config/steam-engine/drives.json`. Home Assistant stores them too (the
-  overflow drive), so do not delete that file without need.
+  overflow drive), so do not delete that file without need. If the file is damaged, the agent
+  gives no drive an ID and reports no drives (its log says so) instead of starting a new list, in
+  which an ID Home Assistant knows could name another drive: repair the file, or delete it to
+  start anew and then choose the overflow drive again.
 - A library whose disk is not mounted counts as "not there", like an unplugged drive on Windows:
   its games keep their last known state and are not reported as removed.
 

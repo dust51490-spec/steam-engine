@@ -73,3 +73,11 @@ def test_remove_waits_for_a_job_and_for_a_move_cut_off(removal: dict[str, Any], 
     journal.unlink()
     removal["unit"].unlink()
     assert setup_pc.remove() == 0
+
+
+def test_the_service_runs_from_the_agents_folder() -> None:
+    """Not from the home folder: Python looks for modules in the folder it is started in first."""
+    text = setup_pc.unit_text("graphical-session.target")
+    parent = str(Path(setup_pc.__file__).resolve().parent.parent)
+    assert f"WorkingDirectory={parent}\n" in text and f"Environment=PYTHONPATH={parent}\n" in text
+    assert text.index("WorkingDirectory=") < text.index("ExecStart=")

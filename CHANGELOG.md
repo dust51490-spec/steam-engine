@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Changes (Linux PC side)
+
+- A move taken back from its journal (after it was cut off) puts Steam's library list back from
+  its backups when Steam lost libraries after a new one, as the take-back of a running move does.
+- While the target drive is not there, a move that is taken back keeps its journal until the copy
+  on that drive can be deleted (it was dropped, and Steam showed the game twice once the drive was
+  back). A drive that comes back at another mount point is found by its ID.
+- Staging folders a cut-off move left on the root of a drive are removed by the next move also
+  when the drive has a library by now.
+- A damaged `drives.json` no longer starts a new list of drive IDs (an ID Home Assistant knows
+  could then name another drive): no drive gets an ID until the file is repaired or deleted. A
+  file system without a UUID is told by its partition's UUID or its device's name by hardware.
+- The service and `steam-engine` run from the agent's folder, not from the home folder. Set the PC
+  side up again (`bash install.sh`) to get the new service file.
+- A move writes a relative symbolic link that leads out of the moving folders with the full path
+  of its target; a link by its full path into the game's workshop or Proton folder stops the move
+  (`copy_failed`) like one into the game folder.
+
 ## 1.2.0 – 2026-12-06
 
 ### New
