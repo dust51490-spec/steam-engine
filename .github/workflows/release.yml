@@ -68,14 +68,14 @@ jobs:
           find "build/$linux" -name '__pycache__' -type d -prune -exec rm -rf {} +
           (cd build && zip -r -X "$linux.zip" "$linux")
           echo "ZIP_LINUX=build/$linux.zip" >> "$GITHUB_ENV"
-          echo "ZIP_PC=build/$name.zip" >> "$GITHUB_ENV"
+          echo "ZIP_WINDOWS=build/$name.zip" >> "$GITHUB_ENV"
           echo "ZIP_HA=build/$ha.zip" >> "$GITHUB_ENV"
 
       - name: Attach to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "$ZIP_PC" "$ZIP_LINUX" "$ZIP_HA" --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" "$ZIP_WINDOWS" "$ZIP_LINUX" "$ZIP_HA" --clobber
 
       - name: Keep as workflow artifact
         if: github.event_name == 'workflow_dispatch'
@@ -83,6 +83,6 @@ jobs:
         with:
           name: steam-engine-packages
           path: |
-            ${{ env.ZIP_PC }}
+            ${{ env.ZIP_WINDOWS }}
             ${{ env.ZIP_LINUX }}
             ${{ env.ZIP_HA }}
