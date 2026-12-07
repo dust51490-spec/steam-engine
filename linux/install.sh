@@ -46,6 +46,8 @@ fi
 # "steam-engine <command>" (status, setup, remove, ...) with the right Python, also from ~/.local/bin
 cat > "$target/steam-engine" <<WRAPPER
 #!/bin/sh
+# From the folder of the agent: Python looks for modules in the folder it is started in first
+cd "$target"
 PYTHONPATH="$target\${PYTHONPATH:+:\$PYTHONPATH}" exec "$python" -m steamengine "\$@"
 WRAPPER
 chmod +x "$target/steam-engine"

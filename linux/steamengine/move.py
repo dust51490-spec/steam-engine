@@ -63,6 +63,10 @@ def staging_name(app_id: str) -> str:
     return f".se-move-{app_id}"
 
 
+# A staging folder of any move: in a library, or on the root of a drive (staging_folders)
+_STAGING = re.compile(r"\.se-move-\d+(-workshop|-compatdata)?")
+
+
 def tree_stats(path: str) -> tuple[int, int, int]:
     """Files, their bytes and symbolic links of a folder (links are not followed)."""
     files = size = links = 0
@@ -97,13 +101,54 @@ def _copy_times(src: os.stat_result, dst: str, link: bool = False) -> None:
     os.utime(dst, ns=(src.st_atime_ns, src.st_mtime_ns), follow_symlinks=not link)
 
 
-def mirror(src: str, dst: str, copied: Callable[[int], None], check: Callable[[], None], source_root: str = "") -> None:
+def _inside(path: str, folder: str) -> bool:
+    return (path.rstrip("/") + "/").startswith(folder.rstrip("/") + "/")
+
+
+def link_after_move(link: str, to: str, source_root: str, moving: tuple[str, ...]) -> str:
+    """What a symbolic link must say in the copy so that it names the same place once the folders
+    have moved, by where it points to (the link itself is not followed, only its text is read):
+    - a relative link that stays in its folder, or leads into another folder that moves along (the
+      game, its workshop content and its Proton folder keep their places to each other): as it is;
+    - a link by its full path to a place that does not move: as it is;
+    - a relative link that climbs out of the folders that move with ".." (to another game, to a
+      Proton install): the full path of that place, as the same relative link would name another
+      place, or none, from the new library. One that leaves them through another link on its way
+      stays as it is: that link is copied too and leads to the same place from the copy;
+    - a link by its full path into a folder that moves would name the deleted source: CopyError."""
+    roots = (source_root, *moving)
+
+    def within(path: str) -> bool:
+        return any(_inside(path, root) for root in roots)
+
+    if os.path.isabs(to):
+        if within(os.path.normpath(to)) or within(os.path.realpath(to)):
+            raise CopyError(f"{link} is a link to {to} inside a folder that moves")
+        return to
+    # The way the system walks the text: a link on the way is followed where it stands, ".." then
+    # goes up from where that link led, not from where it lies (the last name is not followed)
+    place = os.path.realpath(os.path.dirname(link))
+    names = [name for name in to.split("/") if name not in ("", ".")]
+    climbed_out = False
+    for index, name in enumerate(names):
+        if name == "..":
+            inside_before = within(place)
+            place = os.path.dirname(place) or "/"
+            climbed_out = climbed_out or (inside_before and not within(place))
+        else:
+            place = os.path.join(place, name)
+            if index + 1 < len(names) and os.path.islink(place):
+                place = os.path.realpath(place)
+    return place if climbed_out and not within(place) else to
+
+
+def mirror(src: str, dst: str, copied: Callable[[int], None], check: Callable[[], None], source_root: str = "", moving: tuple[str, ...] = ()) -> None:
     """Makes dst the same as src: new and changed files are copied (size or time differs), what
-    src no longer has is deleted. Symbolic links are copied as links, never followed; one that
-    points into the folder by its full path would point to the deleted source later and stops the
-    copy, and so does anything that is neither file, folder nor link. copied(bytes) is called as
-    the copy goes on (also for files that are there already), check() now and then: it raises to
-    stop the copy. Raises CopyError."""
+    src no longer has is deleted. Symbolic links are copied as links, never followed, and say what
+    link_after_move gives (moving: the other folders that move along); one that points into a
+    folder that moves by its full path stops the copy, and so does anything that is neither file,
+    folder nor link. copied(bytes) is called as the copy goes on (also for files that are there
+    already), check() now and then: it raises to stop the copy. Raises CopyError."""
     source_root = source_root or os.path.realpath(src)
     try:
         os.makedirs(dst, exist_ok=True)
@@ -124,9 +169,7 @@ def mirror(src: str, dst: str, copied: Callable[[int], None], check: Callable[[]
             except FileNotFoundError:
                 have = None
             if stat.S_ISLNK(st.st_mode):
-                to = os.readlink(entry.path)
-                if os.path.isabs(to) and (os.path.normpath(to) + "/").startswith(source_root.rstrip("/") + "/"):
-                    raise CopyError(f"{entry.path} is a link to {to} inside the folder that moves")
+                to = link_after_move(entry.path, os.readlink(entry.path), source_root, moving)
                 if have is not None and not (stat.S_ISLNK(have.st_mode) and os.readlink(target) == to):
                     remove_folder(target, retry_sec=0)
                     have = None
@@ -139,7 +182,7 @@ def mirror(src: str, dst: str, copied: Callable[[int], None], check: Callable[[]
             elif stat.S_ISDIR(st.st_mode):
                 if have is not None and not stat.S_ISDIR(have.st_mode):
                     remove_folder(target, retry_sec=0)
-                mirror(entry.path, target, copied, check, source_root)
+                mirror(entry.path, target, copied, check, source_root, moving)
                 _copy_times(st, target)
             elif stat.S_ISREG(st.st_mode):
                 if have is not None and _same_file(st, have):
@@ -396,11 +439,17 @@ class _Run(MoveJob):
             raise Stop("shared_folder", f"appid={other[0]} ({other[1]}) has the same install folder {install_dir}")
 
     def clear_old_staging(self, libs: list[steam.Library], roots: list[str], keep: list[str]) -> None:
-        """Deletes staging folders other moves left behind; this move's own stay (mirrored again)."""
+        """Deletes staging folders other moves left behind; this move's own stay (mirrored again).
+        roots: the mount points of the drives without a library, where a move to a new library
+        stages its copy. The mount point of every library is looked at too: a move cut off during
+        its copy may have left one there before an install made the library."""
         folders: list[str] = []
         for lib in libs:
             if lib.ready:
                 folders += [os.path.join(lib.steamapps, "common"), os.path.join(lib.steamapps, "workshop", "content"), os.path.join(lib.steamapps, "compatdata")]
+                mount = self.ctx.drives.mount_of(lib.path)
+                if mount and mount.mountpoint not in roots:
+                    roots = [*roots, mount.mountpoint]
         for folder in folders + roots:
             try:
                 names = os.listdir(folder)
@@ -408,7 +457,8 @@ class _Run(MoveJob):
                 continue
             for name in names:
                 path = os.path.join(folder, name)
-                if not name.startswith(".se-move-") or path in keep:
+                # Only what a move names its staging folders, and only a real folder
+                if not _STAGING.fullmatch(name) or path in keep or os.path.islink(path) or not os.path.isdir(path):
                     continue
                 left = remove_folder(path, retry_sec=0)
                 if left:
@@ -498,6 +548,56 @@ class _Run(MoveJob):
             except (ValueError, KeyError, TypeError, OSError) as err:
                 self.log(f"Warning: journal {path.name} not dealt with: {err}")
 
+    def follow_drives(self, path: Path, journal: dict[str, Any]) -> None:
+        """A drive that is mounted at another place than when the move was cut off (a USB disk
+        that came back as .../LABEL1): the journal's paths on it are put to where it is now, found
+        by the drive's ID. Otherwise the journal would wait for the old place for ever, and keep
+        moves and an uninstall of its game from running."""
+        changed = False
+        for letter_key, mount_key, library_key, part_keys in (
+            ("from", "source_mount", "source_library", ("source",)),
+            ("drive", "target_mount", "target_library", ("staging", "final")),
+        ):
+            old, letter = journal.get(mount_key), journal.get(letter_key)
+            if not isinstance(old, str) or not old.startswith("/") or not letter:
+                continue  # a journal from before these were noted
+            now = self.ctx.drives.mounts_of_letter(str(letter))
+            if not now or old in now:
+                continue  # not there right now, or where it was
+            if len(now) != 1:
+                self.log(f"Journal {path.name}: the drive that was at {old} is mounted at several places now ({', '.join(now)}), its paths stay as they are.")
+                continue
+            new = now[0]
+
+            def moved(value: Any, old: str = old, new: str = new) -> Any:
+                if not isinstance(value, str) or not _inside(value, old):
+                    return value
+                return os.path.normpath(os.path.join(new, os.path.relpath(value, old)))
+
+            journal[library_key] = moved(journal[library_key])
+            for part in journal["parts"]:
+                for key in part_keys:
+                    part[key] = moved(part[key])
+            if letter_key == "drive" and isinstance(journal.get("new_library"), dict):
+                journal["new_library"]["path"] = moved(journal["new_library"].get("path"))
+            journal[mount_key] = new
+            changed = True
+            self.log(f"Journal {path.name}: the drive that was at {old} is at {new} now, the journal follows it.")
+        if changed:
+            self.save_journal(path, journal)
+
+    def target_there(self, journal: dict[str, Any]) -> bool:
+        """The target drive of a journal is there: its library's steamapps folder, or for a new
+        library that is gone again the place the drive was mounted at. Without the drive nothing at
+        the target can be deleted, and a journal dropped then would leave the copy and its manifest
+        on it: Steam would show the game twice once the drive is back."""
+        if os.path.isdir(os.path.join(journal["target_library"], "steamapps")):
+            return True
+        if not journal.get("new_library"):
+            return False
+        there = self.ctx.drives.mount_of(journal["target_library"])
+        return there is not None and os.path.normpath(there.mountpoint) == os.path.dirname(os.path.normpath(journal["target_library"]))
+
     def recover_one(self, path: Path, journal: dict[str, Any]) -> None:
         app_id = str(journal["appid"])
         # What is deleted is found by these two: never with a value that leads out of the game's
@@ -505,6 +605,7 @@ class _Run(MoveJob):
         if not app_id.isdigit() or not vdf.plain_folder_name(journal["installdir"]):
             raise ValueError(f"app ID or install folder not valid ({app_id[:20]!r}, {str(journal['installdir'])[:60]!r})")
         who = {"started": journal["started"], "app_id": app_id, "name": journal.get("name"), "source": journal.get("from"), "drive": journal.get("drive")}
+        self.follow_drives(path, journal)
         src_apps = os.path.join(journal["source_library"], "steamapps")
         dst_apps = os.path.join(journal["target_library"], "steamapps")
         src_manifest = os.path.join(src_apps, f"appmanifest_{app_id}.acf")
@@ -527,7 +628,7 @@ class _Run(MoveJob):
                 self.log(f"Journal {path.name}: appid={app_id} is installed in the target since, nothing deleted.")
                 path.unlink()
                 return
-            left = self.delete_copy(journal) if os.path.isdir(dst_apps) or journal.get("new_library") else "the target drive is not there"
+            left = self.delete_copy(journal) if self.target_there(journal) else "the target drive is not there"
             if left:
                 self.log(f"Journal {path.name}: still left at the target: {left}.")
             else:
@@ -578,9 +679,15 @@ class _Run(MoveJob):
                 self.write_source_manifest(journal)
             journal["phase"] = "undo"
             self.save_journal(path, journal)
-            left = self.delete_copy(journal) if has_dst or not os.path.isdir(game_final) else f"{game_final} stays (not this move's copy for sure)"
-            if journal.get("new_library") and not self.ctx.client.running() and not newlib.listed(self.ctx.steam_root, journal["target_library"]):
-                newlib.remove_folder(newlib.NewLibrary.from_dict(journal["new_library"]))
+            if not self.target_there(journal):
+                # Kept in phase undo: the copy goes once the drive is back
+                left = "the target drive is not there"
+            elif has_dst or not os.path.isdir(game_final):
+                left = self.delete_copy(journal)
+            else:
+                left = f"{game_final} stays (not this move's copy for sure)"
+            if journal.get("new_library") and not newlib.listed(self.ctx.steam_root, journal["target_library"]):
+                left = "; ".join(p for p in (left, self.take_library_back(newlib.NewLibrary.from_dict(journal["new_library"]))) if p)
             if not left:
                 path.unlink()
             self.log(f"Journal {path.name}: the move of appid={app_id} was taken back{f'; left at the target: {left}' if left else ''}.")
@@ -781,8 +888,9 @@ class _Run(MoveJob):
         loaded = False
         try:
             try:
+                moving = tuple(os.path.realpath(p.source) for p in parts)
                 for part in parts:
-                    mirror(part.source, part.staging, count, watch)
+                    mirror(part.source, part.staging, count, watch, moving=moving)
 
                 # --- 3. Steam closed: the rest, the compare, the switch ---
                 self.running("sync", force=True)
@@ -798,7 +906,7 @@ class _Run(MoveJob):
 
                 self._copied = 0
                 for part in parts:
-                    mirror(part.source, part.staging, count, closed)
+                    mirror(part.source, part.staging, count, closed, moving=moving)
                     a, b = self.meanwhile(lambda part=part: (tree_stats(part.source), tree_stats(part.staging)))  # type: ignore[misc]
                     if a != b:
                         raise CopyError(f"the copy differs from the source: {part.source} has {a[0]} files, {a[1]} bytes, {a[2]} links; {part.staging} has {b[0]}, {b[1]}, {b[2]}")
@@ -821,6 +929,11 @@ class _Run(MoveJob):
                     raise Stop(err.code, str(err)) from None
                 self.log(f"New library {added.path} added to libraryfolders.vdf (index {added.index}).")
             closed()
+
+            def mount_point(folder: str) -> str:
+                there = ctx.drives.mount_of(folder)
+                return there.mountpoint if there else ""
+
             journal = {
                 "appid": app_id,
                 "name": self.name,
@@ -830,6 +943,10 @@ class _Run(MoveJob):
                 "drive": self.drive,
                 "source_library": source.path,
                 "target_library": target_path,
+                # Where the two drives are mounted now: a drive that comes back at another place is
+                # found again by its ID (follow_drives)
+                "source_mount": mount_point(source.path),
+                "target_mount": mount_point(target_path),
                 "manifest": text,
                 "workshop_manifest": shop_text,
                 "new_library": added.as_dict() if added else None,
@@ -895,6 +1012,26 @@ class _Run(MoveJob):
         self.log(f"OK: appid={app_id} ({self.name}) moved from {source.path} to {target_path}.")
         self.end_ok(target_path, bool(added), source.path, left)
         return 0
+
+    def take_library_back(self, added: newlib.NewLibrary) -> str:
+        """For a move taken back from its journal: a new library Steam does not list goes again,
+        and when Steam lost libraries it had before (it resets its list when it cannot read the
+        file with the new one), both libraryfolders.vdf are put back from their backups, as the
+        take-back of a running move does. Returns what could not be done ('')."""
+        ctx = self.ctx
+        lost = newlib.lost_libraries(ctx.steam_root, added.old_paths, tries=1)
+        if lost == []:
+            newlib.remove_folder(added)
+            return ""
+        what = f"Steam no longer lists {', '.join(lost)}" if lost else "libraryfolders.vdf cannot be read"
+        if ctx.client.running() or not newlib.restore_config(added):
+            # Not while the client runs (it would write its own list over it), or the backups are gone
+            newlib.set_restore_pending(added, f"{what} after a move that was cut off")
+            self.log(f"Warning: {what}; libraryfolders.vdf NOT restored, see {newlib.restore_pending_file(ctx.steam_root)}.")
+            return f"libraryfolders.vdf not restored, see {newlib.restore_pending_file(ctx.steam_root)}"
+        self.log(f"{what}: libraryfolders.vdf put back as it was before the new library {added.path}.")
+        newlib.remove_folder(added)
+        return ""
 
     def take_back(self, journal_path: Path | None, journal: dict[str, Any], parts: list[Part], added: newlib.NewLibrary | None, library_taken: bool, dst_manifest: str) -> str:
         """Takes a failed move back. Returns '' when all is as before, 'moved' when it counts as

@@ -396,3 +396,55 @@ def test_a_drive_mounted_at_several_places_has_one_name(tmp_path: Path) -> None:
     # A drive without a library: where it is mounted
     assert steam.drive_name(dm, [], "C:") in {str(tmp_path / "data"), str(tmp_path / "home")}
     assert steam.drive_name(dm, libs, "Q:") == "a drive that is not there"
+
+
+def test_a_damaged_list_of_drive_ids_gives_no_ids(tmp_path: Path) -> None:
+    """Home Assistant keeps the IDs too (the overflow drive, a queued install): a list started
+    anew could hand one of them to another drive. Nothing is given and nothing written over the
+    file until it is repaired or deleted."""
+    file = tmp_path / "drives.json"
+    mounts = [Mount("/", "ext4", "/dev/root"), Mount("/mnt/games", "ext4", "/dev/games")]
+    dm = DriveMap(file, mounts=lambda: list(mounts), key=lambda m: m.source)
+    assert not dm.unreadable and dm.letter_of_path("/") == "C:" and dm.letter_of_path("/mnt/games/x") == "D:"
+    good = file.read_text()
+    for damaged in ("{ cut off", "[]", "", '{"letters": []}'):
+        file.write_text(damaged)
+        dm = DriveMap(file, mounts=lambda: list(mounts), key=lambda m: m.source)
+        assert "cannot be read" in dm.unreadable
+        assert dm.letter_of_path("/mnt/games/x") == "" and dm.letter_of_target("/mnt/games") == ""
+        assert dm.library("/mnt/games/SteamLibrary").letter == "" and dm.mounts_of_letter("D:") == []
+        assert file.read_text() == damaged
+    # Repaired: the same IDs as before; deleted: a new list
+    file.write_text(good)
+    dm.refresh()
+    assert not dm.unreadable and dm.letter_of_path("/mnt/games/x") == "D:" and dm.mounts_of_letter("d") == ["/mnt/games"]
+    file.unlink()
+    dm.refresh()
+    assert not dm.unreadable and dm.letter_of_path("/mnt/games/x") == "C:"
+
+
+def test_drive_key_without_a_file_system_uuid(tmp_path: Path) -> None:
+    """/dev/sdX is another disk after the next plug: a file system without a UUID is told by its
+    partition's UUID, else by the name of its device by hardware."""
+    from steamengine.drives import drive_key
+
+    dev = tmp_path / "dev"
+    for folder in ("by-uuid", "by-partuuid", "by-id"):
+        (dev / "disk" / folder).mkdir(parents=True)
+    for name in ("sda1", "sdb1", "sdc1", "sdd1"):
+        (dev / name).write_text("")
+    os.symlink(dev / "sda1", dev / "disk" / "by-uuid" / "1111-2222")
+    os.symlink(dev / "sda1", dev / "disk" / "by-partuuid" / "aaaa-01")
+    os.symlink(dev / "sdb1", dev / "disk" / "by-partuuid" / "bbbb-01")
+    os.symlink(dev / "sdc1", dev / "disk" / "by-id" / "usb-Stick_123-part1")
+    os.symlink(dev / "sdc1", dev / "disk" / "by-id" / "wwn-0x5000-part1")
+    disk = str(dev / "disk")
+
+    def key(name: str) -> str:
+        return drive_key(Mount("/mnt/x", "ext4", str(dev / name)), disk)
+
+    assert key("sda1") == "uuid:1111-2222"
+    assert key("sdb1") == "partuuid:bbbb-01"
+    assert key("sdc1") == "id:usb-Stick_123-part1"  # of several names always the same one
+    assert key("sdd1") == f"ext4:{dev / 'sdd1'}"
+    assert drive_key(Mount("/mnt/n", "nfs4", "server:/games"), disk) == "nfs4:server:/games"

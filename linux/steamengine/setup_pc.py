@@ -56,6 +56,10 @@ After={target}
 
 [Service]
 Type=simple
+# From the folder of the agent, not from the home folder: Python looks for modules in the folder it
+# is started in first, and a file there with the name of one would be taken for it. The jobs the
+# agent starts run in the same folder.
+WorkingDirectory={package_parent}
 ExecStart={sys.executable} -m steamengine agent
 Environment=PYTHONPATH={package_parent}
 Environment=PYTHONUNBUFFERED=1

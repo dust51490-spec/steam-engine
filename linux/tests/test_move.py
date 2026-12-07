@@ -469,7 +469,7 @@ def test_progress_goes_on_while_folders_are_deleted(ctx: context.Context, sent: 
 # --- journals -------------------------------------------------------------------------------------
 
 
-def cut_off_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def cut_off_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drive: str = "d") -> Path:
     """A move that dies right after its switch (PC off): the journal is all that tells of it."""
     manifest = add_game(fake)
 
@@ -487,7 +487,7 @@ def cut_off_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Pa
         patch.setattr(move._Run, "start_client", off)
         patch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: None)
         with pytest.raises(KeyboardInterrupt):
-            make_move(ctx, tmp_path, "440", "d").run()
+            make_move(ctx, tmp_path, "440", drive).run()
     ctx.client.is_running = True  # type: ignore[attr-defined]
     assert len(move.journals(ctx.state)) == 1 and not manifest.exists()
     assert move.switch_journal_of(ctx.state, "440") and not move.switch_journal_of(ctx.state, "441")
@@ -583,9 +583,9 @@ def test_install_to_a_drive_without_a_library(fake_steam: FakeSteam, ctx: contex
     assert GB  # the space check ran against the drive, not the folder that was not there yet
 
 
-def journal_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dict[str, Any], list[dict[str, Any]]]:
+def journal_after_the_switch(fake: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drive: str = "d") -> tuple[Path, dict[str, Any], list[dict[str, Any]]]:
     """The journal of a move cut off after its switch, and what recovery sends from here on."""
-    cut_off_after_the_switch(fake, ctx, tmp_path, monkeypatch)
+    cut_off_after_the_switch(fake, ctx, tmp_path, monkeypatch, drive)
     messages: list[dict[str, Any]] = []
     monkeypatch.setattr(context.Context, "publish", lambda self, kind, topic, payload, retain=False: messages.append(json.loads(payload)))
     journal = move.journals(ctx.state)[0]
@@ -732,3 +732,151 @@ def test_a_move_that_cannot_be_taken_back_keeps_both_and_its_journal(fake_steam:
     assert not (fake_steam.root / "steamapps" / "common" / "Team Fortress 2").exists()
     assert (fake_steam.second / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
     assert not move.journals(ctx.state)
+
+
+# --- recovery when a drive is gone, or back at another place ----------------------------------------
+
+
+def test_take_back_waits_for_a_target_drive_that_is_unplugged(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the drive its copy cannot be deleted: the journal stays, or Steam would show the
+    game twice once the drive is back."""
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    source_manifest = fake_steam.root / "steamapps" / "appmanifest_440.acf"
+    source_manifest.write_text(data["manifest"])  # a take-back cut off before it noted its phase
+    plugged, away = tmp_path / "mnt" / "games", tmp_path / "mnt" / "games.away"
+    os.rename(plugged, away)
+    games = fake_steam.mounts.pop()
+    assert recover(ctx, tmp_path) == 0
+    assert messages[-1]["reason_code"] == "interrupted" and "the target drive is not there" in messages[-1]["reason"]
+    kept = json.loads(journal.read_text())
+    assert kept["phase"] == "undo" and (away / "SteamLibrary" / "steamapps" / "appmanifest_440.acf").exists()
+    # Still away: nothing new is sent, the journal waits
+    sent_so_far = len(messages)
+    assert recover(ctx, tmp_path) == 0
+    assert len(messages) == sent_so_far and move.journals(ctx.state) == [journal]
+    # Back: only now the copy and its manifest go
+    os.rename(away, plugged)
+    fake_steam.mounts.append(games)
+    assert recover(ctx, tmp_path) == 0
+    target = fake_steam.second / "steamapps"
+    assert not (target / "appmanifest_440.acf").exists() and not (target / "common" / "Team Fortress 2").exists()
+    assert source_manifest.exists() and (fake_steam.root / "steamapps" / "common" / "Team Fortress 2" / "game.bin").exists()
+    assert not move.journals(ctx.state)
+
+
+def test_journal_follows_a_drive_to_where_it_is_mounted_now(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A USB disk that comes back at another place (.../games1): the journal finds it by its ID
+    instead of waiting for the old place for ever. Steam does not list the library there, so the
+    move is taken back, with the copy deleted where the drive is now."""
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch)
+    assert data["target_mount"] == str(tmp_path / "mnt" / "games") and data["source_mount"] == "/"
+    old, new = tmp_path / "mnt" / "games", tmp_path / "mnt" / "games1"
+    os.rename(old, new)
+    fake_steam.mounts[-1] = Mount(str(new), "ext4", "/dev/games")
+    assert recover(ctx, tmp_path) == 0
+    assert messages[-1]["reason_code"] == "interrupted"
+    assert "the journal follows it" in (tmp_path / "move.log").read_text()
+    assert not (new / "SteamLibrary" / "steamapps" / "appmanifest_440.acf").exists()
+    assert not (new / "SteamLibrary" / "steamapps" / "common" / "Team Fortress 2").exists()
+    assert (fake_steam.root / "steamapps" / "appmanifest_440.acf").read_text() == data["manifest"]
+    assert not move.journals(ctx.state) and not old.exists()
+
+
+def test_take_back_from_a_journal_puts_the_library_list_back(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A move to a new library cut off after its switch, and Steam has since lost the libraries
+    it had (it resets its list when it cannot read it): both libraryfolders.vdf come back from
+    their backups, as when a running move is taken back."""
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    before = (fake_steam.root / "config" / "libraryfolders.vdf").read_text()
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch, drive="e")
+    assert data["new_library"] and newlib.listed(ctx.steam_root, str(stick / "SteamLibrary"))
+    fake_steam.write_folders(paths=[str(fake_steam.root)])  # Steam's reset list
+    assert recover(ctx, tmp_path) == 0
+    assert messages[-1]["reason_code"] == "interrupted"
+    assert (fake_steam.root / "config" / "libraryfolders.vdf").read_text() == before
+    assert (fake_steam.root / "steamapps" / "libraryfolders.vdf").read_text() == before
+    assert os.listdir(stick) == [] and not move.journals(ctx.state)
+    assert not os.path.exists(newlib.restore_pending_file(ctx.steam_root))
+    assert (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
+
+
+def test_library_list_that_cannot_be_put_back_is_left_for_the_user(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    empty_drive(fake_steam, ctx, tmp_path)
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch, drive="e")
+    fake_steam.write_folders(paths=[str(fake_steam.root)])
+    monkeypatch.setattr(newlib, "restore_config", lambda lib: False)
+    assert recover(ctx, tmp_path) == 0
+    assert "libraryfolders.vdf not restored" in messages[-1]["reason"]
+    assert os.path.exists(newlib.restore_pending_file(ctx.steam_root)) and move.journals(ctx.state) == [journal]
+
+
+def test_staging_left_on_the_root_of_a_drive_that_has_a_library_now(fake_steam: FakeSteam, ctx: context.Context, sent: list, tmp_path: Path) -> None:
+    """A move cut off during its copy to a drive without a library leaves its copy on the drive's
+    root; an install may make the library there before the next move looks."""
+    add_game(fake_steam)
+    drive = tmp_path / "mnt" / "games"
+    for name in (".se-move-999", ".se-move-999-compatdata"):
+        (drive / name / "sub").mkdir(parents=True)
+        (drive / name / "sub" / "file").write_text("x")
+    (drive / ".se-move-notes").mkdir()  # not a name a move gives
+    (drive / "precious").mkdir()
+    (drive / "precious" / "keep").write_text("keep")
+    os.symlink(drive / "precious", drive / ".se-move-5")  # a link is never followed nor removed
+    ctx.client.on_start = lambda: loaded_line(fake_steam, fake_steam.second / "steamapps")  # type: ignore[attr-defined]
+    steam.read_libraries(ctx.steam_root, ctx.drives)
+    assert make_move(ctx, tmp_path, "440", "d").run() == 0
+    assert sorted(os.listdir(drive)) == [".se-move-5", ".se-move-notes", "SteamLibrary", "precious"]
+    assert (drive / "precious" / "keep").read_text() == "keep"
+
+
+# --- links -------------------------------------------------------------------------------------------
+
+
+def test_links_name_the_same_place_after_the_move(tmp_path: Path) -> None:
+    apps = tmp_path / "lib" / "steamapps"
+    game, prefix, other = apps / "common" / "Game", apps / "compatdata" / "440", apps / "common" / "Proton 9"
+    for folder in (game / "bin", prefix / "pfx", other / "files"):
+        folder.mkdir(parents=True)
+    moving = (str(game), str(prefix))
+
+    def after(link: Path, to: str, root: Path = game) -> str:
+        return move.link_after_move(str(link), to, str(root), moving)
+
+    # Inside its own folder, or into a folder that moves along: as it is
+    assert after(game / "bin" / "link", "../data") == "../data"
+    assert after(game / "saves", "../../compatdata/440/pfx") == "../../compatdata/440/pfx"
+    # A full path to a place that stays where it is: as it is
+    assert after(prefix / "pfx" / "z", "/", prefix) == "/"
+    assert after(game / "tool", str(other / "files")) == str(other / "files")
+    # A relative link out of what moves would name another place from the new library: its full path
+    assert after(prefix / "pfx" / "dll", "../../../common/Proton 9/files", prefix) == str(other / "files")
+    assert after(game / "up", "../..") == str(apps)
+    # A full path into a folder that moves would name the deleted source
+    for to in (str(game / "bin"), str(prefix / "pfx"), str(game)):
+        with pytest.raises(move.CopyError):
+            after(game / "bad", to)
+    # A link on the way is followed where it stands: ".." after it goes up from where it led, not
+    # from where it lies. Such a link leads to the same place from the copy (the link on the way is
+    # copied too), so it stays as it is ...
+    shared = tmp_path / "opt" / "shared" / "subdir"
+    shared.mkdir(parents=True)
+    (tmp_path / "opt" / "config").mkdir()
+    os.symlink(shared, game / "external")
+    assert after(game / "bin" / "link", "../external/../../config") == "../external/../../config"
+    assert os.path.realpath(game / "bin" / "../external/../../config") == str(tmp_path / "opt" / "config")
+    # ... also when the link on the way is a relative one that is itself written anew
+    os.symlink("../Proton 9", game / "tool_dir")
+    assert after(game / "tool_dir", "../Proton 9") == str(other)
+    assert after(game / "bin" / "dll", "../tool_dir/files") == "../tool_dir/files"
+    # A way that leads back into what moves through a link by its full path cannot be kept
+    os.symlink(game / "bin", shared / "back")
+    with pytest.raises(move.CopyError):
+        after(game / "bad", str(shared / "back" / "x"))
+    # ... and the copy is made with it
+    os.symlink("../../../common/Proton 9/files", prefix / "pfx" / "dll")
+    os.symlink("../pfx", prefix / "pfx" / "self")
+    copy = tmp_path / "elsewhere" / ".se-move-440-compatdata"
+    for _twice in range(2):  # the second pass (Steam closed) finds the links right and leaves them
+        move.mirror(str(prefix), str(copy), lambda n: None, lambda: None, moving=moving)
+        assert os.readlink(copy / "pfx" / "dll") == str(other / "files") and os.readlink(copy / "pfx" / "self") == "../pfx"
+    assert move.tree_stats(str(prefix)) == move.tree_stats(str(copy))

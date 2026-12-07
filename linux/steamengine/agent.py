@@ -212,6 +212,7 @@ class Agent:
         unplugged) is left out."""
         ctx = self.ctx
         ctx.drives.refresh()
+        self.log.problem("drives", f"no drive gets an ID: {ctx.drives.unreadable}" if ctx.drives.unreadable else "", "The list of drive IDs can be read again.")
         try:
             libs = steam.read_libraries(ctx.steam_root, ctx.drives)
             self._last_libs = libs
