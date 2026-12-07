@@ -2,7 +2,7 @@
 # the HACS validation, the translations, the tests in tests/ (pytest-homeassistant-custom-component,
 # against the pinned Home Assistant (requirements_test.txt) and the oldest supported one
 # (requirements_test_min.txt)), the dashboard card (syntax and the
-# tests of its pure functions in tests/js, node:test without npm packages) and the PC side in pc/. The
+# tests of its pure functions in tests/js, node:test without npm packages) and the PC side in windows/. The
 # release workflow runs it too before it packs.
 name: Validate
 
@@ -95,21 +95,21 @@ jobs:
       - name: Tests
         run: node --test tests/js/*.test.mjs
 
-  pc:
-    # Windows PowerShell 5.1 reads a .ps1 without BOM as ANSI, so pc/ stays ASCII; cmd.exe needs CRLF
+  windows:
+    # Windows PowerShell 5.1 reads a .ps1 without BOM as ANSI, so windows/ stays ASCII; cmd.exe needs CRLF
     # in the .cmd files
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: ASCII only
         run: |
-          if LC_ALL=C grep -rnP '[\x80-\xFF]' pc --include='*.ps1' --include='*.psd1' --include='*.cmd'; then
-            echo "::error::Non-ASCII characters in pc/ (see above)"
+          if LC_ALL=C grep -rnP '[\x80-\xFF]' windows --include='*.ps1' --include='*.psd1' --include='*.cmd'; then
+            echo "::error::Non-ASCII characters in windows/ (see above)"
             exit 1
           fi
       - name: CRLF in the .cmd files
         run: |
-          for f in pc/*.cmd; do
+          for f in windows/*.cmd; do
             grep -qU $'\r$' "$f" || { echo "::error file=$f::no CRLF line endings"; exit 1; }
           done
 
@@ -137,10 +137,10 @@ jobs:
       - name: Shell scripts parse
         run: bash -n linux/install.sh && bash -n linux/uninstall.sh
 
-  pc-syntax:
+  windows-syntax:
     # Every script must parse in Windows PowerShell 5.1, which runs them on the PC. Not pwsh: PowerShell
     # 7 also accepts syntax that 5.1 refuses (&&, ||, ??, ?., the ternary operator). Then the tests in
-    # pc/tests run in it.
+    # windows/tests run in it.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -150,7 +150,7 @@ jobs:
           if ($PSVersionTable.PSVersion.Major -ne 5) { Write-Output "::error::not Windows PowerShell 5.1 ($($PSVersionTable.PSVersion))"; exit 1 }
           $failed = $false
           $base = (Get-Location).Path.TrimEnd('\') + '\'
-          $files = @(Get-ChildItem pc -Recurse -File -Include *.ps1, *.psd1)
+          $files = @(Get-ChildItem windows -Recurse -File -Include *.ps1, *.psd1)
           foreach ($f in $files) {
             $tokens = $null; $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errors)
@@ -162,18 +162,18 @@ jobs:
           }
           if ($failed) { exit 1 }
           Write-Output "$($files.Count) files parse in PowerShell $($PSVersionTable.PSVersion)."
-      - name: PC tests (Windows PowerShell 5.1)
-        # Plain scripts in pc/tests, no test module: each prints its failures and exits with 1
+      - name: Windows tests (Windows PowerShell 5.1)
+        # Plain scripts in windows/tests, no test module: each prints its failures and exits with 1
         shell: powershell
         run: |
           $failed = $false
-          $tests = @(Get-ChildItem pc/tests -Filter *.Tests.ps1 -File)
-          if ($tests.Count -eq 0) { Write-Output "::error::no tests in pc/tests"; exit 1 }
+          $tests = @(Get-ChildItem windows/tests -Filter *.Tests.ps1 -File)
+          if ($tests.Count -eq 0) { Write-Output "::error::no tests in windows/tests"; exit 1 }
           foreach ($t in $tests) {
             Write-Output "== $($t.Name)"
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $t.FullName
             if ($LASTEXITCODE -ne 0) {
-              Write-Output "::error file=pc/tests/$($t.Name)::tests failed"
+              Write-Output "::error file=windows/tests/$($t.Name)::tests failed"
               $failed = $true
             }
           }

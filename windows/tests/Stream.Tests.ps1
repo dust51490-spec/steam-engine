@@ -2,7 +2,7 @@
 # a Sunshine log (Update-SteamStreamClients), following a log that grows and is rotated
 # (Update-SteamStreamWatch), and the log path from sunshine.conf (New-SteamStreamHost).
 # Plain Windows PowerShell 5.1, no test module: run it with
-#   powershell -NoProfile -ExecutionPolicy Bypass -File pc\tests\Stream.Tests.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\Stream.Tests.ps1
 # Exit code 0 when all tests pass, 1 otherwise. Works in a temporary folder only.
 # The log lines have the exact form of Sunshine's log, but made up: no address, path or ID of a real one.
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).

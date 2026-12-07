@@ -4,7 +4,7 @@
 # Runs in the background, started by the scheduled task "Steam Engine Agent" at logon. Also starts the
 # library report (library\report.ps1) regularly, and reports how many clients a streaming host
 # (Sunshine, Apollo) on this PC has, when there is one.
-# Lives in %LOCALAPPDATA%\SteamEngine\agent (see pc/setup/Install-SteamEngine.ps1).
+# Lives in %LOCALAPPDATA%\SteamEngine\agent (see windows/setup/Install-SteamEngine.ps1).
 # Only a deliberate exit ends it: errors while collecting data are logged, errors of the MQTT
 # connection lead to a new connection.
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).

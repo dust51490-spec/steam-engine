@@ -778,7 +778,7 @@
   "issues": {
     "agent_missing": {
       "title": "{pc}Die PC-Seite der Steam Engine hat sich noch nicht gemeldet",
-      "description": "Home Assistant hat den Steam-Agenten des PCs noch nicht gesehen. Richte die PC-Seite ein: die SteamEngine-PC-ZIP des Release (SteamEngine-PC-x.y.z.zip) auf dem Spiele-PC entpacken und Install.cmd doppelklicken (siehe README). Die Steam Engine lädt sich nach dem ersten Start des Agenten innerhalb einer Minute selbst neu, dann verschwindet dieser Hinweis."
+      "description": "Home Assistant hat den Steam-Agenten des PCs noch nicht gesehen. Richte die PC-Seite ein: die SteamEngine-Windows-ZIP des Release (SteamEngine-Windows-x.y.z.zip) auf dem Spiele-PC entpacken und Install.cmd doppelklicken (siehe README). Die Steam Engine lädt sich nach dem ersten Start des Agenten innerhalb einer Minute selbst neu, dann verschwindet dieser Hinweis."
     },
     "api_key_invalid": {
       "title": "{pc}Steam lehnt den Steam-Web-API-Schlüssel ab",

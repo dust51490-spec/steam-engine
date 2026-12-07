@@ -12,7 +12,7 @@ running job; left behind, it tells the report that the job was interrupted. A co
 games another job has or just had leaves them (HA sends a command again when it does not see the job
 start). Every job ends with done or done_with_errors on steam/job, also after an unexpected error.
 
-The Linux counterpart of pc/jobs/install.ps1. A first install to a drive without a Steam library
+The Linux counterpart of windows/jobs/install.ps1. A first install to a drive without a Steam library
 makes a new one there (newlib.py).
 """
 
@@ -53,7 +53,7 @@ JOB_LOCK_STEP_SEC = 5
 REPORT_MAX_SEC = 300
 ROUND_SEC = 10
 # Reserve for the space check: 10 % of the game size, at least 5 GB (the same as
-# pc/common/mqtt_publish.ps1)
+# windows/common/mqtt_publish.ps1)
 RESERVE_SHARE = 0.10
 RESERVE_MIN = 5 * GB
 # StateFlags of a manifest written for a first install: Steam starts the download right away

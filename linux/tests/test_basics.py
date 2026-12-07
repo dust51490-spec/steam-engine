@@ -100,7 +100,7 @@ def test_vdf_values_and_parse() -> None:
     assert vdf.value_of(text, "appid") == "440"
     assert vdf.number_of(text, "appid") == 440
     assert vdf.value_of(text, "missing") is None
-    # As pc/tests/Vdf.Tests.ps1: escaped quotes resolved, keys without case, a size over 4 GB, the
+    # As windows/tests/Vdf.Tests.ps1: escaped quotes resolved, keys without case, a size over 4 GB, the
     # first of two equal keys, and a value the text is cut off in is missing (not 0)
     assert vdf.value_of(text, "name") == 'Team "F" 2' and vdf.value_of(text, "NAME") == 'Team "F" 2'
     assert vdf.number_of('"SizeOnDisk"\t\t"12345678901"', "SizeOnDisk") == 12345678901
@@ -280,7 +280,7 @@ def test_discovery_matches_the_protocol() -> None:
 def test_discovery_matches_the_windows_agent() -> None:
     """Every key and every plain value of our configs is in the PowerShell that announces the same
     entities, so the two agents cannot drift apart unnoticed."""
-    source = (REPO / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
+    source = (REPO / "windows" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
     source = source[source.index("function Get-SteamEngineDiscovery") :]
     for _topic, cfg in discovery.entities(Names("")) + discovery.plugin_entities(Names(""), ["backup"], ["backup"]):
         for key, value in cfg.items():
@@ -297,7 +297,7 @@ def test_space_rule_matches_the_windows_agent() -> None:
     space sensor has it as an attribute, and the uninstall clears the same retained topics."""
     from steamengine import install
 
-    source = (REPO / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
+    source = (REPO / "windows" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
     assert install.SPACE_RESERVE == {"share": 0.1, "min_gb": 5}
     assert "$SteamSpaceReserve = [ordered]@{ share = 0.10; min_gb = 5 }" in source
     assert install.space_reserve(10 * install.GB) == 5 * install.GB
@@ -318,7 +318,7 @@ def test_plugin_discovery() -> None:
 
 
 def test_stream_discovery_matches_the_windows_agent() -> None:
-    """The entity "Streaming" as Get-SteamEngineStreamDiscovery in pc/common/mqtt_publish.ps1 sends it."""
+    """The entity "Streaming" as Get-SteamEngineStreamDiscovery in windows/common/mqtt_publish.ps1 sends it."""
     names = Names("")
     topic, config = discovery.stream_entity(names)
     assert topic == discovery.stream_topic(names) == "homeassistant/binary_sensor/steam_pc_streaming/config"
@@ -329,7 +329,7 @@ def test_stream_discovery_matches_the_windows_agent() -> None:
     # Unavailable while the agent is offline: a PC shut down during a stream is not streamed to
     assert config["availability_topic"] == "steam/agent/status"
     assert (config["payload_available"], config["payload_not_available"]) == ("online", "offline")
-    source = (Path(__file__).resolve().parents[2] / "pc" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parents[2] / "windows" / "common" / "mqtt_publish.ps1").read_text(encoding="utf-8")
     for key in ("value_template", "json_attributes_template", "icon", "device_class"):
         assert f"'{config[key]}'" in source, key
     assert discovery.stream_topic(Names("Kids PC")) == "homeassistant/binary_sensor/steam_pc_kidspc_streaming/config"

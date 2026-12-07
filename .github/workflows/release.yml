@@ -1,4 +1,4 @@
-# Packs the PC side as SteamEngine-PC-<version>.zip (Windows) and SteamEngine-Linux-<version>.zip, and
+# Packs the PC side as SteamEngine-Windows-<version>.zip and SteamEngine-Linux-<version>.zip, and
 # the integration as steam_engine-<version>.zip (for installing without HACS: unzip into
 # /config/custom_components), and attaches them to a published release. Run by hand (Actions > Release package > Run workflow) it only builds the zips
 # as a workflow artifact.
@@ -38,9 +38,9 @@ jobs:
 
       - name: Build the zips
         run: |
-          name="SteamEngine-PC-${{ steps.version.outputs.version }}"
+          name="SteamEngine-Windows-${{ steps.version.outputs.version }}"
           mkdir -p "build/$name"
-          cp -r pc/. "build/$name/"
+          cp -r windows/. "build/$name/"
           # The tests of the PC side stay in the repository
           rm -rf "build/$name/tests"
           cp LICENSE "build/$name/"

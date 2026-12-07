@@ -271,7 +271,7 @@ $copies = @(
     @('jobs\move.ps1', $dirJobs),
     @('library\report.ps1', $dirLibrary))
 foreach ($c in $copies) {
-    if (-not (Test-Path -LiteralPath (Join-Path $repoPc $c[0]))) { throw "Source missing: $(Join-Path $repoPc $c[0]). Start the script from the folder setup of the extracted package (pc\setup in the repository)." }
+    if (-not (Test-Path -LiteralPath (Join-Path $repoPc $c[0]))) { throw "Source missing: $(Join-Path $repoPc $c[0]). Start the script from the folder setup of the extracted package (windows\setup in the repository)." }
 }
 
 # --- 2. Copy scripts ------------------------------------------------------------------

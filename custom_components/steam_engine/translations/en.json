@@ -778,7 +778,7 @@
   "issues": {
     "agent_missing": {
       "title": "{pc}The PC side of Steam Engine has not reported yet",
-      "description": "Home Assistant has not seen the Steam agent of the PC yet. Set up the PC side: unzip the SteamEngine-PC zip of the release (SteamEngine-PC-x.y.z.zip) on the gaming PC and double-click Install.cmd (see the README). Steam Engine reloads by itself within a minute after the agent's first start, and this message goes away."
+      "description": "Home Assistant has not seen the Steam agent of the PC yet. Set up the PC side: unzip the SteamEngine-Windows zip of the release (SteamEngine-Windows-x.y.z.zip) on the gaming PC and double-click Install.cmd (see the README). Steam Engine reloads by itself within a minute after the agent's first start, and this message goes away."
     },
     "api_key_invalid": {
       "title": "{pc}Steam rejects the Steam Web API key",

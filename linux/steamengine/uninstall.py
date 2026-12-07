@@ -6,7 +6,7 @@ and sends the library then.
 One Steam job at a time: the job lock is shared with the install and the move job. The Steam client is closed for
 the uninstall and always started again afterwards, also when it exits late.
 
-The Linux counterpart of pc/jobs/uninstall.ps1; the messages are the same.
+The Linux counterpart of windows/jobs/uninstall.ps1; the messages are the same.
 """
 
 from __future__ import annotations

@@ -86,7 +86,7 @@ settings page (see below).
 On Linux (experimental): see [linux/README.md](linux/README.md). The rest of this section is about
 Windows.
 
-Download `SteamEngine-PC-<version>.zip` from the
+Download `SteamEngine-Windows-<version>.zip` from the
 [releases](https://github.com/dust51490-spec/steam-engine/releases) (the same version as the
 integration), extract it into a folder under your user profile, e.g. `C:\Users\<you>\SteamEngine`,
 and double-click **`Install.cmd`** in the extracted folder. Not directly under `C:\` or on another
@@ -105,9 +105,9 @@ there); `Install.cmd` is the same as:
 powershell -ExecutionPolicy Bypass -File setup\Install-SteamEngine.ps1
 ```
 
-Instead of the zip you can also use the `pc` folder of a clone of this repository (cloned into a
+Instead of the zip you can also use the `windows` folder of a clone of this repository (cloned into a
 folder under your user profile too): it holds the same files, so from the repository's root the commands start with
-`pc\setup\` instead of `setup\`.
+`windows\setup\` instead of `setup\`.
 
 Options of the setup (below) can be given to `Install.cmd` too, e.g. `Install.cmd -Update -MqttLogin`
 in a command prompt (without `-Update` it runs the whole setup again). The setup asks for the MQTT broker address and login and tries the login with the
@@ -132,7 +132,7 @@ powershell -ExecutionPolicy Bypass -File setup\Install-SteamEngine.ps1 -Update -
 
 The setup changes only that value in `%LOCALAPPDATA%\SteamEngine\settings.psd1` and keeps the old
 file as `.bak_<time>`. You can also edit the file (all keys are in
-[`pc/setup/settings.example.psd1`](pc/setup/settings.example.psd1)), or run the setup with `-New`,
+[`windows/setup/settings.example.psd1`](windows/setup/settings.example.psd1)), or run the setup with `-New`,
 which asks for everything again, the MQTT login too.
 
 New games go to Steam's default library: the one with the star in Steam under *Settings → Storage*.
@@ -237,7 +237,7 @@ new purchases by itself. A dashboard card shows one PC: add a card per PC and se
 Update the integration in the Marketplace (HACS before Home Assistant 2026.11; the manual way: replace
 the folder) and restart Home Assistant (then reload the browser page so the dashboard card is the
 new one too). Then update the PC side with the scripts
-of the same version: extract the new `SteamEngine-PC-<version>.zip` (in your user profile, as
+of the same version: extract the new `SteamEngine-Windows-<version>.zip` (in your user profile, as
 above; keep this folder instead of the old one) and double-click `Install.cmd` (it keeps your
 settings and MQTT login), or run in that folder:
 
@@ -1131,7 +1131,7 @@ Everything lives in `%LOCALAPPDATA%\SteamEngine`:
 
 | Path | Content |
 |---|---|
-| `settings.psd1` | MQTT address and port, the PC's name (all keys: `pc/setup/settings.example.psd1`) |
+| `settings.psd1` | MQTT address and port, the PC's name (all keys: `windows/setup/settings.example.psd1`) |
 | `mqtt_credentials.txt` | MQTT user and password, the password encrypted for your Windows user (DPAPI); use an MQTT user just for this |
 | `agent\` | `steam-agent.ps1`, `plugins.psd1`, `announced_plugins.txt` (plugin entities and the sensor *Streaming* announced to Home Assistant), `steam-agent.log`, `lock-at-logon.ps1` and `lock-at-logon.log` (task "Steam Engine Lock", only with `-LockAtLogon on`), `task_backup\` (definitions of replaced or removed scheduled tasks, the newest three per task) |
 | `jobs\` | `install.ps1`, `uninstall.ps1`, `move.ps1`, `install.log`, `uninstall.log`, `move.log` and `move_robocopy.log`, `move.lock` (names the running move), `move_pending_<appid>_<time>.json` (one per move between its switch and its end, or with its old folder not fully deleted yet; finished or taken back by the next start), `install.lock` (names the running install job; left behind by an interrupted one), `install_last.txt` (the games of the last job, so a command sent again does not run them twice), `install_final.json` (an end state of a job that could not be sent yet), `move_final.json` (the same for a move), `pending_manifest_cleanup.txt` (manifests of failed first installs, removed by the next job), `job_done.json` (when a job last installed, updated or uninstalled each game: the source `ha` of the update history) |
@@ -1145,7 +1145,7 @@ The logs are the first place to look when something does not work. They are UTF-
 Every push runs the workflow *Validate*: hassfest, the HACS validation (the checks of the Marketplace
 catalog; once the repository is public), the tests in `tests/`, the tests of the dashboard card (`tests/js`, Node without npm
 packages: `node --test tests/js/*.test.mjs`), and checks of the PC side (every `.ps1`/`.psd1`
-parses, `pc/` is ASCII only, the `.cmd` files have CRLF line endings). To run the Python tests
+parses, `windows/` is ASCII only, the `.cmd` files have CRLF line endings). To run the Python tests
 yourself (Python 3.14):
 
 ```

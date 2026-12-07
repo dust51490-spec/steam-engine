@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changes
+
+- The Windows PC side moved from `pc/` to `windows/` in the repository, next to `linux/`, and its
+  package is now `SteamEngine-Windows-<version>.zip` (was `SteamEngine-PC-<version>.zip`). What it
+  contains is the same: extract it and run `Install.cmd` as before. From a clone, the setup is now
+  `windows\setup\Install-SteamEngine.ps1`. In Home Assistant everything stays "PC": MQTT topics,
+  entity IDs and the device name.
+
 ### Changes (Linux PC side)
 
 - A move taken back from its journal (after it was cut off) puts Steam's library list back from
@@ -19,6 +27,11 @@
 - A move writes a relative symbolic link that leads out of the moving folders with the full path
   of its target; a link by its full path into the game's workshop or Proton folder stops the move
   (`copy_failed`) like one into the game folder.
+
+### For PC sides (agents on other systems)
+
+Nothing changes in the protocol. Comments and tests in `linux/` that named files of the Windows
+side (`pc/common/mqtt_publish.ps1`, `pc/jobs/...`) now name them under `windows/`.
 
 ## 1.2.0 – 2026-12-06
 

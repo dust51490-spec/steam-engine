@@ -1,7 +1,7 @@
 # Tests of the vdf/acf readers in common\mqtt_publish.ps1: ConvertFrom-SteamVdf (strict and tolerant),
 # Get-SteamAcf, Get-SteamAcfNumber and Get-SteamLibraryBlocks.
 # Plain Windows PowerShell 5.1, no test module: run it with
-#   powershell -NoProfile -ExecutionPolicy Bypass -File pc\tests\Vdf.Tests.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\Vdf.Tests.ps1
 # Exit code 0 when all tests pass, 1 otherwise. Works on text only, no files.
 # The samples have the form Steam writes, with made-up values.
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).

@@ -8,7 +8,7 @@ deleted. A failure before that takes everything back. From the switch on a journ
 (move_pending_<appid>_<time>.json) says what was done, so a move cut off there is finished or taken
 back by the next move, or by "move --recover", which the agent starts when it finds a journal.
 
-The Linux counterpart of pc/jobs/move.ps1; the messages are the same. What is different here:
+The Linux counterpart of windows/jobs/move.ps1; the messages are the same. What is different here:
 the Proton folder of a Windows game (steamapps/compatdata/<appid>, with saves that are not in the
 Steam Cloud) moves along with the game, and symbolic links inside the folders are copied as links.
 """

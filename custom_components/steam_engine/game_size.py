@@ -4,7 +4,7 @@ The card asks for it (WebSocket command steam_engine/game_size, websocket.py) wh
 not installed is opened, so the size can be shown before the install dialog. The size comes from
 api.steamcmd.net, the same source and client as the update check (steam_updates.py), and is counted
 by the same rule as the space check of the install job on the PC (Get-DepotSize in
-pc/jobs/install.ps1) for a first install without DLC: the size on disk of the public branch.
+windows/jobs/install.ps1) for a first install without DLC: the size on disk of the public branch.
 
 Answers are kept per app ID, in memory and in a store of their own, for KEEP_FOR (a size not given
 by the API for KEEP_UNKNOWN_FOR), so reopening a game does not ask again. Requests for the same
@@ -60,7 +60,7 @@ def install_size(app: Any) -> tuple[int, int | None] | None:
     """(size on disk, download) in bytes of a first install without DLC, from the app info of
     api.steamcmd.net (data.<appid>); None when no depot gives a size.
 
-    The rule of Get-DepotSize in pc/jobs/install.ps1 with no installed depots and without DLC: the
+    The rule of Get-DepotSize in windows/jobs/install.ps1 with no installed depots and without DLC: the
     sum of manifests.public.size of every depot with a numeric ID, leaving out DLC depots
     (dlcappid), depots for another OS (config.oslist without windows), for another language than
     English (config.language) and low-violence depots. Depots without a public manifest (shared

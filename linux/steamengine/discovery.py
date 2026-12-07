@@ -1,6 +1,6 @@
 """The entities the agent announces to Home Assistant by MQTT discovery.
 
-The same configs as the Windows agent sends (Get-SteamEngineDiscovery in pc/common/mqtt_publish.ps1,
+The same configs as the Windows agent sends (Get-SteamEngineDiscovery in windows/common/mqtt_publish.ps1,
 see "Entities by MQTT discovery" in PROTOCOL.md): the integration finds the agent's entities by
 their unique IDs, so these must not differ between the two.
 """

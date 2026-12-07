@@ -7,7 +7,7 @@ libraryfolders.vdf. Only while the Steam client is closed. Both files are backed
 Steam does not load the library after its start, or no longer lists one from before, the caller
 puts them back (restore_config) and removes what was created (remove_folder).
 
-The Linux counterpart of New-SteamLibrary and its helpers in pc/common/mqtt_publish.ps1.
+The Linux counterpart of New-SteamLibrary and its helpers in windows/common/mqtt_publish.ps1.
 """
 
 from __future__ import annotations

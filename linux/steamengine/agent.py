@@ -5,7 +5,7 @@ run:<plugin>[:<arg>]. Runs in the background as a systemd user service and also 
 report regularly. Only a deliberate stop ends it: errors while collecting data are logged, a lost
 MQTT connection is connected again.
 
-The Linux counterpart of pc/agent/steam-agent.ps1; the messages are the same.
+The Linux counterpart of windows/agent/steam-agent.ps1; the messages are the same.
 """
 
 from __future__ import annotations

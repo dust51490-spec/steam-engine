@@ -1,6 +1,6 @@
 """The streaming host: the count from its log, where it is looked for, and what the agent sends.
 
-The cases of count_clients are those of pc/tests/Stream.Tests.ps1, so both agents count alike.
+The cases of count_clients are those of windows/tests/Stream.Tests.ps1, so both agents count alike.
 """
 
 from __future__ import annotations

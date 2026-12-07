@@ -1,6 +1,6 @@
 """A streaming host on this PC (Sunshine): how many clients are connected to it.
 
-The same as the Windows agent does (the functions *-SteamStream* in pc/common/mqtt_publish.ps1, see
+The same as the Windows agent does (the functions *-SteamStream* in windows/common/mqtt_publish.ps1, see
 "Streaming host" in PROTOCOL.md): the agent follows the host's log and reports only a number and
 the kind of host (stream_clients and stream_host in steam/agent/state). No line of the log, no
 address, no client name and no path ever leaves this module. Besides, the host's own ID goes out

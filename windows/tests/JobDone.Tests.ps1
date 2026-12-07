@@ -1,7 +1,7 @@
 # Tests of job_done.json in common\mqtt_publish.ps1 (Add-SteamJobDone, Get-SteamJobDone): the times
 # report.ps1 takes the source 'ha' of the update history from.
 # Plain Windows PowerShell 5.1, no test module: run it with
-#   powershell -NoProfile -ExecutionPolicy Bypass -File pc\tests\JobDone.Tests.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File windows\tests\JobDone.Tests.ps1
 # Exit code 0 when all tests pass, 1 otherwise. Works in a temporary folder only.
 # ASCII only in this file (Windows PowerShell 5.1 reads .ps1 without BOM as ANSI).
 $ErrorActionPreference = 'Stop'

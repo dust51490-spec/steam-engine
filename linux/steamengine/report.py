@@ -5,7 +5,7 @@ PROTOCOL.md). Also notices a Steam job that was interrupted and reports it as 'a
 every 30 minutes, when a manifest is gone, on its command 'library') and by the install job at the
 end of a job that installed or updated a game; one run at a time.
 
-The Linux counterpart of pc/library/report.ps1; the messages are the same.
+The Linux counterpart of windows/library/report.ps1; the messages are the same.
 """
 
 from __future__ import annotations

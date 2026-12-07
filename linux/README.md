@@ -1,6 +1,6 @@
 # Steam Engine on a Linux PC
 
-The PC side of Steam Engine for Linux: the same job the PowerShell scripts in [`pc/`](../pc) do on
+The PC side of Steam Engine for Linux: the same job the PowerShell scripts in [`windows/`](../windows) do on
 Windows, speaking the same MQTT messages ([PROTOCOL.md](../PROTOCOL.md)). The Home Assistant
 integration does not know which of the two it talks to.
 

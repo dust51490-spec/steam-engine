@@ -65,7 +65,7 @@ function Get-SteamEngineClientId([string]$Part) {
 }
 
 # Shared local settings of Steam Engine. Install-SteamEngine.ps1 creates them:
-# %LOCALAPPDATA%\SteamEngine\settings.psd1, e.g. (all keys: pc/setup/settings.example.psd1)
+# %LOCALAPPDATA%\SteamEngine\settings.psd1, e.g. (all keys: windows/setup/settings.example.psd1)
 # @{ MqttHost = 'homeassistant.local'; MqttPort = 1883 }
 # Without the file or a value the default applies. SteamRoot comes from the registry of the Steam client.
 # ConfigProblem says why the file could not be used (fully or in part); empty when it is fine or
@@ -1311,7 +1311,7 @@ function Start-SteamClient([int]$WaitExitSec = 0) {
 # default), else the lines that count are not written and no client counts as connected.
 
 # Counts the clients connected after $Lines (lines of the host's log, oldest first), starting from
-# $Clients. A pure function, tested in pc/tests:
+# $Clients. A pure function, tested in windows/tests:
 #   [<time>]: Info: CLIENT CONNECTED                                         +1
 #   [<time>]: Info: CLIENT DISCONNECTED                                      -1, never below 0
 #   [<time>]: Info: New streaming session started [active sessions: <n>]     at most <n> - 1
