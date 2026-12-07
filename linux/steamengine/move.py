@@ -590,7 +590,13 @@ class _Run(MoveJob):
         """The target drive of a journal is there: its library's steamapps folder, or for a new
         library that is gone again the place the drive was mounted at. Without the drive nothing at
         the target can be deleted, and a journal dropped then would leave the copy and its manifest
-        on it: Steam would show the game twice once the drive is back."""
+        on it: Steam would show the game twice once the drive is back. Another drive that is mounted
+        where the target was does not count: nothing on it is this move's."""
+        letter = journal.get("drive")
+        if letter and isinstance(journal.get("target_mount"), str):  # not a journal from before these were noted
+            at = self.ctx.drives.mount_of(journal["target_library"])
+            if at is None or at.mountpoint not in self.ctx.drives.mounts_of_letter(str(letter)):
+                return False
         if os.path.isdir(os.path.join(journal["target_library"], "steamapps")):
             return True
         if not journal.get("new_library"):
@@ -629,6 +635,9 @@ class _Run(MoveJob):
                 path.unlink()
                 return
             left = self.delete_copy(journal) if self.target_there(journal) else "the target drive is not there"
+            if not left and journal.get("new_library") and not newlib.listed(self.ctx.steam_root, journal["target_library"]):
+                # A new library whose folder had to wait for its drive
+                newlib.remove_folder(newlib.NewLibrary.from_dict(journal["new_library"]))
             if left:
                 self.log(f"Journal {path.name}: still left at the target: {left}.")
             else:
@@ -679,7 +688,8 @@ class _Run(MoveJob):
                 self.write_source_manifest(journal)
             journal["phase"] = "undo"
             self.save_journal(path, journal)
-            if not self.target_there(journal):
+            there = self.target_there(journal)
+            if not there:
                 # Kept in phase undo: the copy goes once the drive is back
                 left = "the target drive is not there"
             elif has_dst or not os.path.isdir(game_final):
@@ -687,7 +697,7 @@ class _Run(MoveJob):
             else:
                 left = f"{game_final} stays (not this move's copy for sure)"
             if journal.get("new_library") and not newlib.listed(self.ctx.steam_root, journal["target_library"]):
-                left = "; ".join(p for p in (left, self.take_library_back(newlib.NewLibrary.from_dict(journal["new_library"]))) if p)
+                left = "; ".join(p for p in (left, self.take_library_back(newlib.NewLibrary.from_dict(journal["new_library"]), there)) if p)
             if not left:
                 path.unlink()
             self.log(f"Journal {path.name}: the move of appid={app_id} was taken back{f'; left at the target: {left}' if left else ''}.")
@@ -1013,15 +1023,19 @@ class _Run(MoveJob):
         self.end_ok(target_path, bool(added), source.path, left)
         return 0
 
-    def take_library_back(self, added: newlib.NewLibrary) -> str:
+    def take_library_back(self, added: newlib.NewLibrary, there: bool = True) -> str:
         """For a move taken back from its journal: a new library Steam does not list goes again,
         and when Steam lost libraries it had before (it resets its list when it cannot read the
         file with the new one), both libraryfolders.vdf are put back from their backups, as the
-        take-back of a running move does. Returns what could not be done ('')."""
+        take-back of a running move does. there: the target drive is there; without it the folder
+        of the new library is left alone (what lies at its path then is not this move's, another
+        drive may be mounted there), it goes with the copy once the drive is back. Returns what
+        could not be done ('')."""
         ctx = self.ctx
         lost = newlib.lost_libraries(ctx.steam_root, added.old_paths, tries=1)
         if lost == []:
-            newlib.remove_folder(added)
+            if there:
+                newlib.remove_folder(added)
             return ""
         what = f"Steam no longer lists {', '.join(lost)}" if lost else "libraryfolders.vdf cannot be read"
         if ctx.client.running() or not newlib.restore_config(added):
@@ -1030,7 +1044,8 @@ class _Run(MoveJob):
             self.log(f"Warning: {what}; libraryfolders.vdf NOT restored, see {newlib.restore_pending_file(ctx.steam_root)}.")
             return f"libraryfolders.vdf not restored, see {newlib.restore_pending_file(ctx.steam_root)}"
         self.log(f"{what}: libraryfolders.vdf put back as it was before the new library {added.path}.")
-        newlib.remove_folder(added)
+        if there:
+            newlib.remove_folder(added)
         return ""
 
     def take_back(self, journal_path: Path | None, journal: dict[str, Any], parts: list[Part], added: newlib.NewLibrary | None, library_taken: bool, dst_manifest: str) -> str:

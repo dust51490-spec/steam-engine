@@ -800,6 +800,42 @@ def test_take_back_from_a_journal_puts_the_library_list_back(fake_steam: FakeSte
     assert (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
 
 
+def test_another_drive_where_the_new_library_was_is_left_alone(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stick with the new library is unplugged and another disk is mounted in its place, with
+    a library and the same game at the same paths: nothing on it is this move's. The folder of the
+    new library goes with the copy once the stick is back."""
+    stick = empty_drive(fake_steam, ctx, tmp_path)
+    journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch, drive="e")
+    fake_steam.write_folders()  # Steam's list without the new library, the old ones are there
+    away = tmp_path / "mnt" / "stick.away"
+    os.rename(stick, away)
+    ours = fake_steam.mounts.pop()
+    other = stick / "SteamLibrary"
+    (other / "steamapps" / "common" / "Team Fortress 2").mkdir(parents=True)
+    (other / "steamapps" / "common" / "Team Fortress 2" / "game.bin").write_text("the other disk's")
+    (other / "steamapps" / "appmanifest_440.acf").write_text(data["manifest"])
+    (other / "libraryfolder.vdf").write_text("the other disk's")
+    fake_steam.mounts.append(Mount(str(stick), "ext4", "/dev/other", "rw,nosuid,nodev,relatime"))
+    ctx.drives.refresh()
+    for _run in range(2):  # the take-back, then the journal in phase undo
+        assert recover(ctx, tmp_path) == 0
+        assert (other / "libraryfolder.vdf").read_text() == "the other disk's"
+        assert (other / "steamapps" / "appmanifest_440.acf").exists()
+        assert (other / "steamapps" / "common" / "Team Fortress 2" / "game.bin").read_text() == "the other disk's"
+        assert json.loads(journal.read_text())["phase"] == "undo"
+    assert "the target drive is not there" in messages[-1]["reason"] and len(messages) == 1
+    assert (away / "SteamLibrary" / "libraryfolder.vdf").exists()
+    # The stick is back at its place
+    fake_steam.mounts.pop()
+    os.rename(stick, tmp_path / "mnt" / "other")
+    os.rename(away, stick)
+    fake_steam.mounts.append(ours)
+    ctx.drives.refresh()
+    assert recover(ctx, tmp_path) == 0
+    assert os.listdir(stick) == [] and not move.journals(ctx.state)
+    assert (fake_steam.root / "steamapps" / "appmanifest_440.acf").exists()
+
+
 def test_library_list_that_cannot_be_put_back_is_left_for_the_user(fake_steam: FakeSteam, ctx: context.Context, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     empty_drive(fake_steam, ctx, tmp_path)
     journal, data, messages = journal_after_the_switch(fake_steam, ctx, tmp_path, monkeypatch, drive="e")

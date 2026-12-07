@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changes (Linux PC side)
+
+- A move to a new library that is taken back from its journal while the target drive is not there
+  leaves the folder of that library alone; it goes with the copy once the drive is back. Another
+  drive that is mounted where the target was does not count as the target: nothing on it is
+  deleted.
+- Note on 1.2.1: a file system without a UUID that had a drive ID before 1.2.1 gets a new one once
+  after the update (it is told by its partition's UUID or its device's name by hardware now, no
+  longer by `/dev/sdX`), so such a drive can show up under another ID in Home Assistant. The old
+  ID stays unused in `drives.json`.
+
 ## 1.2.1 – 2026-12-07
 
 ### Changes
