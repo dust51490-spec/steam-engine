@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1.1 – 2026-12-08
 
 ### Changes (Linux PC side)
 
