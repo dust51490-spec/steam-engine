@@ -449,6 +449,12 @@ class InstallJob:
             return "error", "the manifest of the game cannot be read", "unexpected_error"
         wanted = flags | steam.UPDATE_REQUIRED | steam.UPDATE_STARTED
         changed = re.sub(r'("StateFlags"\s+)"\d+"', lambda m: f'{m.group(1)}"{wanted}"', text, count=1)
+        # Steam puts an update it found by itself off to a time of its own (at night, or days
+        # later) and then leaves the flags above alone until that time: asked for here means now
+        planned = vdf.number_of(text, "ScheduledAutoUpdate")
+        if planned:
+            changed = re.sub(r'("ScheduledAutoUpdate"\s+)"\d+"', lambda m: f'{m.group(1)}"0"', changed, count=1)
+            self.log(f"appid={app_id}: Steam had put this update off (ScheduledAutoUpdate={planned}), that time is taken out of the manifest.")
         try:
             write_atomic(manifest, changed)
         except OSError as err:

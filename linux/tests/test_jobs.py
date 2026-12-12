@@ -237,8 +237,9 @@ def test_update_waits_for_a_client_that_has_not_signed_in(fake_steam: FakeSteam,
 
 def test_update_when_the_client_ignores_validate(fake_steam: FakeSteam, ctx: context.Context, sent: list, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Steam in Big Picture mode takes steam://validate and does nothing: the job asks for the
-    update in the manifest and restarts the client instead."""
-    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED)
+    update in the manifest and restarts the client instead. A time Steam had put the update off
+    to goes from the manifest: until then the client would leave the game alone."""
+    manifest = fake_steam.add_game("440", "Team Fortress 2", flags=steam.FULLY_INSTALLED, extra='\t"ScheduledAutoUpdate"\t\t"1797069415"\n')
     monkeypatch.setattr(steam, "client_io", lambda proc="/proc": (77, 0, 0))
     ctx.client.on_url = None  # type: ignore[attr-defined]
     seen: dict[str, Any] = {}
@@ -247,6 +248,7 @@ def test_update_when_the_client_ignores_validate(fake_steam: FakeSteam, ctx: con
         # The client takes the update up as soon as it runs, and a game without changes is done
         # at once: all of it is in the log before the job has seen the client sign in
         seen["flags"] = int(manifest.read_text().split('"StateFlags"')[1].split('"')[1])
+        seen["planned"] = manifest.read_text().split('"ScheduledAutoUpdate"')[1].split('"')[1]
         fake_steam.log("AppID 440 has no changes, 1 active: 441 (1), 1 target: 441 (1),")
         fake_steam.log("AppID 440 scheduler finished : removed from schedule (result No Error, state 0xc) ")
         manifest.write_text(manifest_text("440", "Team Fortress 2", "Team Fortress 2"))
@@ -258,6 +260,7 @@ def test_update_when_the_client_ignores_validate(fake_steam: FakeSteam, ctx: con
     assert clock.now - began < 120
     assert ctx.client.urls == ["steam://validate/440"] and ctx.client.calls == ["stop", "start"]  # type: ignore[attr-defined]
     assert seen["flags"] == steam.FULLY_INSTALLED | steam.UPDATE_REQUIRED | steam.UPDATE_STARTED
+    assert seen["planned"] == "0" and "ScheduledAutoUpdate=1797069415" in (tmp_path / "install.log").read_text()
     assert '"installdir"\t\t"Team Fortress 2"' in manifest.read_text()
     assert sent[-1][2]["ok"] == ["440"] and sent[-1][2]["new"] == []
     assert "did not act on steam://validate" in (tmp_path / "install.log").read_text()
