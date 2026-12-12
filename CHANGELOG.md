@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes (Linux PC side)
+
+- An update asked for from Home Assistant starts at once also when Steam had put it off to a time
+  of its own (it does so with updates it finds by itself: to the night, or days later). With Steam
+  in Big Picture mode such an update ended with "the Steam client did not start the download".
+
 ## 1.2.1.1 – 2026-12-08
 
 ### Changes (Linux PC side)
